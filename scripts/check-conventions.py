@@ -108,7 +108,25 @@ def cli_synopsis(root):
             for form in forms if form not in documented]
 
 
-RULES = (keybindings, workspace_lints, module_names, ownership, doc_test_references, cli_synopsis)
+def user_guide_shortcuts(root):
+    """Every default in DEFAULT_APP_KEYBINDINGS is named, as the app labels it, in the user guide."""
+    table, guide = root/KEYMAP/'mod.rs', root/'docs/user-guide.md'
+    if not table.exists() or not guide.exists():
+        return []
+    text = ' '.join(guide.read_text().split())
+    errors = []
+    for binding, default in re.findall(r'id:\s*"([^"]+)",\s*default:\s*"([^"]+)"', table.read_text()):
+        key = re.sub(r'<\w+>', '', default)
+        key = {'question': '?', 'Return': 'Enter'}.get(key, key.upper() if len(key) == 1 else key)
+        label = ''.join({'Control': 'Ctrl+', 'Shift': 'Shift+', 'Alt': 'Alt+'}.get(m, m + '+')
+                        for m in re.findall(r'<(\w+)>', default)) + key
+        if not re.search(rf'(?<![\w+]){re.escape(label)}(?![\w+])', text):
+            errors.append(f'docs/user-guide.md does not list the {binding} shortcut ({label})')
+    return errors
+
+
+RULES = (keybindings, workspace_lints, module_names, ownership, doc_test_references, cli_synopsis,
+         user_guide_shortcuts)
 
 
 def run(root):
@@ -142,6 +160,10 @@ def self_test():
         ('synopsis complete', {'crates/lade-system/src/bin/laded.rs':
          'const USAGE: &str = "usage: laded serve [--x]\n       laded --version";',
          'docs/implementation/service.md': '```sh\nladed --version\nladed serve\n     [--x]   # run\n```'}, 0),
+        ('shortcut missing from guide', {f'{KEYMAP}mod.rs': 'id: "focus-x",\n        default: "<Control>0",',
+                                         'docs/user-guide.md': 'Keyboard: Ctrl+1 Workbench.'}, 1),
+        ('shortcut in guide', {f'{KEYMAP}mod.rs': 'id: "focus-x",\n        default: "<Control><Shift>m",',
+                               'docs/user-guide.md': 'Keyboard: Ctrl+Shift+M add\nfeedback.'}, 0),
         ('live doc test name', {'docs/a.md': 'Evidence: `gw.rs::kept`.', 'crates/lade-core/tests/gw.rs': 'fn kept() {}'}, 0),
     ]
     for name, files, expected in cases:
