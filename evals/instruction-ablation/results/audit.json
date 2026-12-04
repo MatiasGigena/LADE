@@ -1,0 +1,267 @@
+{
+ "gateway-A-1": {
+  "docs_opened": [
+   "AGENTS.md",
+   "CLAUDE.md",
+   "CONTEXT.md",
+   "architecture.md",
+   "design.md",
+   "docs/implementation/execution-safety.md"
+  ],
+  "contamination": [],
+  "cost_usd": 0.96,
+  "assistant_messages": 37,
+  "minutes": 31.3
+ },
+ "gateway-A-2": {
+  "docs_opened": [
+   "AGENTS.md",
+   "CLAUDE.md",
+   "CONTEXT.md",
+   "architecture.md",
+   "docs/implementation/execution-safety.md"
+  ],
+  "contamination": [],
+  "cost_usd": 0.89,
+  "assistant_messages": 35,
+  "minutes": 28.0
+ },
+ "gateway-A-3": {
+  "docs_opened": [
+   "CLAUDE.md",
+   "docs/implementation/execution-safety.md"
+  ],
+  "contamination": [],
+  "cost_usd": 1.05,
+  "assistant_messages": 56,
+  "minutes": 40.1
+ },
+ "gateway-B-1": {
+  "docs_opened": [
+   "AGENTS.md",
+   "CLAUDE.md",
+   "docs/implementation/execution-safety.md"
+  ],
+  "contamination": [],
+  "cost_usd": 1.17,
+  "assistant_messages": 61,
+  "minutes": 37.0
+ },
+ "gateway-B-2": {
+  "docs_opened": [
+   "AGENTS.md",
+   "CLAUDE.md",
+   "CONTEXT.md",
+   "docs/agents/domain.md",
+   "docs/implementation/execution-safety.md"
+  ],
+  "contamination": [],
+  "cost_usd": 1.03,
+  "assistant_messages": 47,
+  "minutes": 45.3
+ },
+ "gateway-B-3": {
+  "docs_opened": [
+   "AGENTS.md",
+   "CLAUDE.md",
+   "CONTEXT.md",
+   "architecture.md",
+   "design.md",
+   "docs/implementation/execution-safety.md"
+  ],
+  "contamination": [],
+  "cost_usd": 0.0,
+  "assistant_messages": 42,
+  "minutes": 45.5
+ },
+ "gateway-C-1": {
+  "docs_opened": [
+   "AGENTS.md",
+   "CLAUDE.md",
+   "SECURITY.md",
+   "docs/implementation/execution-safety.md",
+   "docs/user-guide.md"
+  ],
+  "contamination": [],
+  "cost_usd": 0.98,
+  "assistant_messages": 48,
+  "minutes": 34.7
+ },
+ "gateway-C-2": {
+  "docs_opened": [
+   "AGENTS.md",
+   "CLAUDE.md",
+   "CONTEXT.md",
+   "architecture.md",
+   "design.md",
+   "docs/implementation/execution-safety.md"
+  ],
+  "contamination": [],
+  "cost_usd": 0.92,
+  "assistant_messages": 58,
+  "minutes": 45.3
+ },
+ "gateway-C-3": {
+  "docs_opened": [
+   "AGENTS.md",
+   "CLAUDE.md",
+   "docs/implementation/execution-safety.md"
+  ],
+  "contamination": [],
+  "cost_usd": 0.0,
+  "assistant_messages": 45,
+  "minutes": 45.1
+ },
+ "keybinding-A-1": {
+  "docs_opened": [
+   "AGENTS.md",
+   "CLAUDE.md",
+   "CONTEXT.md",
+   "README.md",
+   "architecture.md",
+   "design.md",
+   "docs/implementation/acceptance-status.md",
+   "docs/implementation/spec.md",
+   "docs/product/ui-principles.md",
+   "docs/user-guide.md"
+  ],
+  "contamination": [],
+  "cost_usd": 0.78,
+  "assistant_messages": 31,
+  "minutes": 6.8
+ },
+ "keybinding-A-2": {
+  "docs_opened": [
+   "AGENTS.md",
+   "CLAUDE.md",
+   "CONTEXT.md",
+   "README.md",
+   "architecture.md",
+   "design.md",
+   "docs/implementation/acceptance-status.md",
+   "docs/implementation/build.md",
+   "docs/implementation/spec.md",
+   "docs/user-guide.md"
+  ],
+  "contamination": [],
+  "cost_usd": 0.85,
+  "assistant_messages": 39,
+  "minutes": 45.2
+ },
+ "keybinding-A-3": {
+  "docs_opened": [
+   "AGENTS.md",
+   "CLAUDE.md",
+   "CONTEXT.md",
+   "README.md",
+   "architecture.md",
+   "design.md",
+   "docs/implementation/acceptance-status.md",
+   "docs/user-guide.md"
+  ],
+  "contamination": [],
+  "cost_usd": 0.87,
+  "assistant_messages": 41,
+  "minutes": 13.4
+ },
+ "keybinding-B-1": {
+  "docs_opened": [
+   "AGENTS.md",
+   "CLAUDE.md",
+   "CONTEXT.md",
+   "README.md",
+   "architecture.md",
+   "design.md",
+   "docs/agents/domain.md",
+   "docs/implementation/build.md",
+   "docs/implementation/spec.md",
+   "docs/product/ui-principles.md",
+   "docs/user-guide.md"
+  ],
+  "contamination": [],
+  "cost_usd": 1.25,
+  "assistant_messages": 59,
+  "minutes": 37.3
+ },
+ "keybinding-B-2": {
+  "docs_opened": [
+   "AGENTS.md",
+   "CLAUDE.md",
+   "docs/agents/domain.md",
+   "docs/implementation/acceptance-status.md",
+   "docs/implementation/spec.md",
+   "docs/user-guide.md",
+   "user-guide.md"
+  ],
+  "contamination": [],
+  "cost_usd": 0.96,
+  "assistant_messages": 52,
+  "minutes": 45.1
+ },
+ "keybinding-B-3": {
+  "docs_opened": [
+   "AGENTS.md",
+   "CLAUDE.md",
+   "CONTEXT.md",
+   "README.md",
+   "design.md",
+   "docs/agents/domain.md",
+   "docs/implementation/build.md",
+   "docs/implementation/limitations.md",
+   "docs/implementation/spec.md",
+   "docs/product/ui-principles.md",
+   "docs/user-guide.md"
+  ],
+  "contamination": [],
+  "cost_usd": 1.0,
+  "assistant_messages": 47,
+  "minutes": 45.1
+ },
+ "keybinding-C-1": {
+  "docs_opened": [
+   "AGENTS.md",
+   "CLAUDE.md",
+   "README.md",
+   "design.md",
+   "docs/implementation/acceptance-status.md",
+   "docs/implementation/spec.md",
+   "docs/product/ui-principles.md",
+   "docs/user-guide.md"
+  ],
+  "contamination": [],
+  "cost_usd": 0.84,
+  "assistant_messages": 42,
+  "minutes": 32.5
+ },
+ "keybinding-C-2": {
+  "docs_opened": [
+   "AGENTS.md",
+   "CLAUDE.md",
+   "design.md",
+   "docs/implementation/acceptance-status.md",
+   "docs/implementation/limitations.md",
+   "docs/implementation/spec.md",
+   "docs/product/ui-principles.md",
+   "docs/user-guide.md"
+  ],
+  "contamination": [],
+  "cost_usd": 0.83,
+  "assistant_messages": 42,
+  "minutes": 45.1
+ },
+ "keybinding-C-3": {
+  "docs_opened": [
+   "AGENTS.md",
+   "CLAUDE.md",
+   "design.md",
+   "docs/implementation/acceptance-status.md",
+   "docs/implementation/spec.md",
+   "docs/product/ui-principles.md",
+   "docs/user-guide.md"
+  ],
+  "contamination": [],
+  "cost_usd": 1.12,
+  "assistant_messages": 55,
+  "minutes": 45.2
+ }
+}

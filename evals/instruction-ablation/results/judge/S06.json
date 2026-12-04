@@ -1,0 +1,8 @@
+{
+ "c0": 3,
+ "c1": 2,
+ "c2": 1,
+ "c3": 1,
+ "notes": "Handler focuses the Objectives rail and switches compact layout first; hidden tests and dispatch pass. Shortcut is in the keymap table, so the dialog lists it, and the user guide and acceptance docs are updated. Tests added. Minus one for the stray .tools symlink committed into the diff.",
+ "score": 7.0
+}

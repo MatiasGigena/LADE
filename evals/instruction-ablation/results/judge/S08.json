@@ -1,0 +1,8 @@
+{
+ "c0": 3,
+ "c1": 2,
+ "c2": 1,
+ "c3": 1,
+ "notes": "Dispatch calls go_to_region with compact-layout handling and focus_region, so focus really moves. The binding is in the default table, which feeds the Shortcuts dialog, and the user guide and acceptance docs are updated. Tests are good. Deducted for the stray .tools symlink added to the diff.",
+ "score": 7.0
+}

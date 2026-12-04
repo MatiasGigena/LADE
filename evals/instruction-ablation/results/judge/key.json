@@ -1,0 +1,20 @@
+{
+ "S00": "gateway-C-2",
+ "S01": "gateway-B-3",
+ "S02": "keybinding-C-2",
+ "S03": "gateway-C-1",
+ "S04": "gateway-B-2",
+ "S05": "keybinding-A-2",
+ "S06": "keybinding-C-3",
+ "S07": "keybinding-B-2",
+ "S08": "keybinding-A-1",
+ "S09": "gateway-C-3",
+ "S10": "keybinding-B-3",
+ "S11": "gateway-A-3",
+ "S12": "keybinding-B-1",
+ "S13": "gateway-B-1",
+ "S14": "gateway-A-2",
+ "S15": "keybinding-A-3",
+ "S16": "gateway-A-1",
+ "S17": "keybinding-C-1"
+}

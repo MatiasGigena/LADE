@@ -281,7 +281,7 @@ def score(work):
         'B_minus_C (domain.md and pointer)': 'keep' if medians['B'] >= medians['C'] + 2 else 'delete',
     }
     card = {'medians': medians, 'per_task': per_task, 'decisions': decisions, 'runs': table}
-    (HERE/'scorecard.json').write_text(json.dumps(card, indent=1, sort_keys=True))
+    (HERE/'results/scorecard.json').write_text(json.dumps(card, indent=1, sort_keys=True))
     print(json.dumps({'medians': medians, 'per_task': per_task, 'decisions': decisions}, indent=1))
 
 
