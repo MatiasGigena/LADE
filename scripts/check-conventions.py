@@ -94,7 +94,21 @@ def doc_test_references(root):
     return errors
 
 
-RULES = (keybindings, workspace_lints, module_names, ownership, doc_test_references)
+def cli_synopsis(root):
+    """Every command form in laded's USAGE appears, whitespace-normalised, in service.md's synopsis."""
+    source = root/'crates/lade-system/src/bin/laded.rs'
+    doc = root/'docs/implementation/service.md'
+    if not source.exists():
+        return []
+    usage = re.search(r'const USAGE: &str = "usage: (.*?)";', source.read_text(), re.S).group(1)
+    forms = [' '.join(form.split()) for form in re.split(r'\n\s*(?=laded )', usage)]
+    block = re.search(r'```sh\n(.*?)```', doc.read_text(), re.S).group(1)
+    documented = ' '.join(re.sub(r'#.*', '', block).split())
+    return [f'{doc.relative_to(root)} synopsis lacks `{form}` (from USAGE in laded.rs)'
+            for form in forms if form not in documented]
+
+
+RULES = (keybindings, workspace_lints, module_names, ownership, doc_test_references, cli_synopsis)
 
 
 def run(root):
@@ -122,6 +136,12 @@ def self_test():
         ('SQL in service', {'crates/lade-system/src/service/jobs.rs': 'conn.execute("DELETE FROM x", [])'}, 1),
         ('SQL in storage', {'crates/lade-system/src/storage/rows.rs': 'conn.execute("DELETE FROM x", [])'}, 0),
         ('stale doc test name', {'docs/a.md': 'Evidence: `gw.rs::gone_test`.', 'crates/lade-core/tests/gw.rs': 'fn kept() {}'}, 1),
+        ('synopsis missing a command', {'crates/lade-system/src/bin/laded.rs':
+         'const USAGE: &str = "usage: laded serve [--x]\n       laded --version";',
+         'docs/implementation/service.md': '```sh\nladed serve\n     [--x]   # run\n```'}, 1),
+        ('synopsis complete', {'crates/lade-system/src/bin/laded.rs':
+         'const USAGE: &str = "usage: laded serve [--x]\n       laded --version";',
+         'docs/implementation/service.md': '```sh\nladed --version\nladed serve\n     [--x]   # run\n```'}, 0),
         ('live doc test name', {'docs/a.md': 'Evidence: `gw.rs::kept`.', 'crates/lade-core/tests/gw.rs': 'fn kept() {}'}, 0),
     ]
     for name, files, expected in cases:

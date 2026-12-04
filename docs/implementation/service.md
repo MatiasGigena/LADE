@@ -9,6 +9,7 @@ Source: `crates/lade-system/src/{bin/laded.rs,service,storage,transport}`.
 laded --version
 laded serve [--state-dir DIR] [--runtime-dir DIR] [--max-workers N] [--max-terminals N]
             [--storage-warn-mib N] [--storage-reserve-mib N]
+laded credentials set|clear <provider> [--variable NAME]   # provider key in the Secret Service
 laded store info [--state-dir DIR]                 # schema this build understands, database schema, backups
 laded store restore --schema N [--state-dir DIR]   # rollback restore (used by scripts/install --rollback)
 laded diagnostics export OUT [--state-dir DIR]     # redacted diagnostics bundle, new 0600 file
@@ -21,7 +22,9 @@ Defaults: state `$XDG_STATE_HOME/lade` (`~/.local/state/lade`), runtime `$XDG_RU
 `$STATE/run`). Both must be absolute. Exit statuses: `0` version, `64` usage, `78` refused to start (unsafe directory,
 unopenable/corrupt/newer store, pre-migration backup failed, another instance holds the state directory), `70`
 internal; `store restore`: `75` while a service holds the state directory, `1` refused (no intact backup of that
-schema, or the database is not newer); `diagnostics export`: `73` the output exists (never overwritten), `74` I/O. The process sets umask
+schema, or the database is not newer); `diagnostics export`: `73` the output exists (never overwritten), `74` I/O; `credentials`: `65` the key could not be
+read or is not one non-empty line of at most 64 KiB, `69` the Secret Service is unavailable (the message names the
+`credentials.env` fallback). The process sets umask
 `077`. It runs until the controlling client asks it to stop (`service.stop`, explicit Exit or logout: exit status
 `0`, see [Lifetime](#lifetime-close-exit-logout)) or until killed; `SIGTERM` is not trapped (no `unsafe` signal
 handlers) — workers and terminals die with their sandbox (`--die-with-parent`) and the next start recovers.
