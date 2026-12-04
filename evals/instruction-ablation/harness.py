@@ -178,7 +178,7 @@ def audit(work):
     """Docs each run opened, contamination (reads of the real repository, the eval or another replicate) and cost."""
     rows = {}
     forbidden = (str(REPO), str(work))
-    for d in sorted((work/'runs').glob('*-*-*')):
+    for d in sorted(d for d in (work/'runs').glob('*-*-*') if (d/'status.json').exists()):
         repo = str(d/'repo')
         opened, foreign = set(), []
         cost, turns = 0.0, 0
@@ -201,10 +201,10 @@ def audit(work):
                     opened.update(f.replace(repo + '/', '').removeprefix('./')
                                   for f in re.findall(r'([\w./-]+\.md)\b', args['command']))
         started = (d/'repo/.git/description').stat().st_mtime
-        ended = (d/'status.json').stat().st_mtime if (d/'status.json').exists() else None
+        ended = (d/'status.json').stat().st_mtime
         rows[d.name] = {'docs_opened': sorted(o for o in opened if o.endswith('.md')),
                         'contamination': sorted(set(foreign)), 'cost_usd': round(cost, 2), 'assistant_messages': turns,
-                        'minutes': ended and round((ended - started) / 60, 1)}
+                        'minutes': round((ended - started) / 60, 1)}
     (work/'audit.json').write_text(json.dumps(rows, indent=1))
     return rows
 
