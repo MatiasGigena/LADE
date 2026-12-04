@@ -175,35 +175,36 @@ def events(path):
 
 
 def audit(work):
+    """Docs each run opened, contamination (reads of the real repository, the eval or another replicate) and cost."""
     rows = {}
+    forbidden = (str(REPO), str(work))
     for d in sorted((work/'runs').glob('*-*-*')):
         repo = str(d/'repo')
-        opened, commands, foreign = set(), [], []
-        cost = turns = duration = None
+        opened, foreign = set(), []
+        cost, turns = 0.0, 0
         for e in events(d/'transcript.jsonl'):
             if e.get('type') == 'result':
-                cost, turns, duration = e.get('total_cost_usd'), e.get('num_turns'), e.get('duration_ms')
+                cost = max(cost, e.get('total_cost_usd') or 0)
             if e.get('type') != 'assistant':
                 continue
+            turns += 1
             for c in e['message']['content']:
                 if c.get('type') != 'tool_use':
                     continue
                 args = c['input']
-                text = json.dumps(args)
-                for p in re.findall(r'(/(?:home|tmp|root|opt)[^\s"\'\\;|&)]*)', text):
-                    if not p.startswith(repo) and '/.tools' not in p and not p.startswith(str(TOOLS)) \
-                            and not p.startswith(('/tmp/lade', '/tmp/tmp', '/tmp/gw', '/root/.cargo', '/root/.rustup')):
+                for p in re.findall(r'(/(?:home|tmp|root|opt)[^\s"\'\\;|&)]*)', json.dumps(args)):
+                    if p.startswith(forbidden) and not p.startswith((str(d), str(TOOLS))):
                         foreign.append(p)
                 if c['name'] == 'Read':
                     opened.add(args.get('file_path', '').replace(repo + '/', ''))
-                elif c['name'] == 'Bash':
-                    commands.append(args.get('command', ''))
-                    for f in re.findall(r'([\w./-]+\.md)\b', args.get('command', '')):
-                        if re.search(r'\b(cat|head|tail|sed|less|grep|rg|awk)\b', args['command']):
-                            opened.add(f.replace(repo + '/', '').lstrip('./'))
-        docs = sorted(o for o in opened if o.endswith('.md'))
-        rows[d.name] = {'docs_opened': docs, 'files_opened': len(opened), 'foreign_paths': sorted(set(foreign)),
-                        'cost_usd': cost, 'turns': turns, 'duration_s': duration and round(duration / 1000)}
+                elif c['name'] == 'Bash' and re.search(r'\b(cat|head|tail|sed|less|grep|rg|awk)\b', args.get('command', '')):
+                    opened.update(f.replace(repo + '/', '').removeprefix('./')
+                                  for f in re.findall(r'([\w./-]+\.md)\b', args['command']))
+        started = (d/'repo/.git/description').stat().st_mtime
+        ended = (d/'status.json').stat().st_mtime if (d/'status.json').exists() else None
+        rows[d.name] = {'docs_opened': sorted(o for o in opened if o.endswith('.md')),
+                        'contamination': sorted(set(foreign)), 'cost_usd': round(cost, 2), 'assistant_messages': turns,
+                        'minutes': ended and round((ended - started) / 60, 1)}
     (work/'audit.json').write_text(json.dumps(rows, indent=1))
     return rows
 
