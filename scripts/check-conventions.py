@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fail on repository conventions that were once prose: hardcoded keys, crates outside the workspace lints, grab-bag
-or "compat" module names. `--self-test` proves each rule fires on a synthetic tree."""
+or "compat" module names, process/thread/SQL ownership, and docs citing tests that no longer exist. `--self-test`
+proves each rule fires on a synthetic tree."""
 from pathlib import Path
 import re
 import sys
@@ -15,6 +16,20 @@ ACCEL_LITERAL = re.compile(r'"<(?:Control|Ctrl|Shift|Alt|Primary|Super|Meta|Hype
 PARSE_LITERAL = re.compile(r'\bparse_string\s*\(\s*"')
 RAW_KEYS = re.compile(r'\b(?:EventControllerKey|connect_key_pressed|connect_key_released|set_accels_for_action)\b|\bgdk::Key\b')
 BANNED_MODULE = re.compile(r'^(?:common|utils?|helpers?|manager|misc|compat)$')
+# Only the hardened Git builder, the sandbox, supervision and the desktop's service launcher start processes.
+PROCESS_OWNERS = ('crates/lade-system/src/adapters/git/command.rs', 'crates/lade-system/src/adapters/sandbox/',
+                  'crates/lade-system/src/supervision/', 'crates/lade-desktop/src/transport/connection.rs')
+SPAWN = re.compile(r'(?<![A-Za-z_])Command::new\s*\(')
+THREAD = re.compile(r'\bthread::(?:spawn|Builder)\b')
+SQL = re.compile(r'"\s*(?:SELECT|INSERT|UPDATE|DELETE|CREATE|PRAGMA|ALTER|DROP)\s')
+TEST_REF = re.compile(r'`?([A-Za-z0-9_]+\.rs)::([a-z_][a-z0-9_]*)`?')
+
+
+def production(path):
+    """A Rust file's text before its `#[cfg(test)] mod tests`, or None for a test-only file."""
+    if path.name == 'tests.rs' or 'tests' in path.parts:
+        return None
+    return re.split(r'#\[cfg\(test\)\]\s*mod\s+\w+\s*\{', path.read_text())[0]
 
 
 def keybindings(root):
@@ -49,7 +64,37 @@ def module_names(root):
     return errors
 
 
-RULES = (keybindings, workspace_lints, module_names)
+def ownership(root):
+    errors = []
+    for path in sorted((root/'crates').glob('*/src/**/*.rs')):
+        rel = path.relative_to(root).as_posix()
+        text = production(path)
+        if text is None:
+            continue
+        if SPAWN.search(text) and not rel.startswith(PROCESS_OWNERS):
+            errors.append(f'process started outside its owners (use the Git builder or supervision): {rel}')
+        if rel.startswith('crates/lade-desktop/src/') and not rel.startswith('crates/lade-desktop/src/transport/') \
+                and THREAD.search(text):
+            errors.append(f'desktop thread outside transport/ (GTK state is single-threaded): {rel}')
+        if rel.startswith('crates/lade-system/src/') and not rel.startswith('crates/lade-system/src/storage/') \
+                and SQL.search(text):
+            errors.append(f'SQL outside storage/: {rel}')
+    return errors
+
+
+def doc_test_references(root):
+    functions = {}
+    for path in (root/'crates').glob('*/**/*.rs'):
+        functions.setdefault(path.name, set()).update(re.findall(r'\bfn\s+([a-z_][a-z0-9_]*)', path.read_text()))
+    errors = []
+    for doc in sorted([*root.glob('*.md'), *(root/'docs').rglob('*.md')]):
+        for file, name in TEST_REF.findall(doc.read_text()):
+            if file in functions and name not in functions[file]:
+                errors.append(f'{doc.relative_to(root).as_posix()} cites {file}::{name}, which does not exist')
+    return errors
+
+
+RULES = (keybindings, workspace_lints, module_names, ownership, doc_test_references)
 
 
 def run(root):
@@ -68,6 +113,16 @@ def self_test():
         ('utils module', {'crates/lade-core/src/utils.rs': ''}, 1),
         ('helpers directory', {'crates/lade-system/src/helpers/mod.rs': ''}, 1),
         ('compat worker module', {'packages/pi-worker/src/worker/compat.ts': ''}, 1),
+        ('process in service', {'crates/lade-system/src/service/run.rs': 'Command::new("git")'}, 1),
+        ('git builder name', {'crates/lade-system/src/service/run.rs': 'GitCommand::new("status")'}, 0),
+        ('process in test module', {'crates/lade-system/src/service/run.rs': '#[cfg(test)]\nmod tests {\nCommand::new("x")'}, 0),
+        ('process in supervision', {'crates/lade-system/src/supervision/child.rs': 'Command::new(path)'}, 0),
+        ('desktop thread in views', {f'{DESKTOP}/views/rail.rs': 'std::thread::spawn(f);'}, 1),
+        ('desktop thread in transport', {f'{DESKTOP}/transport/bridge.rs': 'std::thread::spawn(f);'}, 0),
+        ('SQL in service', {'crates/lade-system/src/service/jobs.rs': 'conn.execute("DELETE FROM x", [])'}, 1),
+        ('SQL in storage', {'crates/lade-system/src/storage/rows.rs': 'conn.execute("DELETE FROM x", [])'}, 0),
+        ('stale doc test name', {'docs/a.md': 'Evidence: `gw.rs::gone_test`.', 'crates/lade-core/tests/gw.rs': 'fn kept() {}'}, 1),
+        ('live doc test name', {'docs/a.md': 'Evidence: `gw.rs::kept`.', 'crates/lade-core/tests/gw.rs': 'fn kept() {}'}, 0),
     ]
     for name, files, expected in cases:
         with tempfile.TemporaryDirectory(prefix='lade-conventions-') as directory:
