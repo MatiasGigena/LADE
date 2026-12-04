@@ -125,7 +125,36 @@ def user_guide_shortcuts(root):
     return errors
 
 
-RULES = (keybindings, workspace_lints, module_names, ownership, doc_test_references, cli_synopsis,
+def heading_anchors(path):
+    """GitHub's anchors for a Markdown file's headings."""
+    anchors, seen = set(), {}
+    for heading in re.findall(r'^#{1,6}\s+(.*?)\s*#*$', re.sub(r'```.*?```', '', path.read_text(), flags=re.S), re.M):
+        heading = re.sub(r'\[([^\]]*)\]\([^)]*\)', r'\1', heading.replace('`', ''))
+        slug = re.sub(r'[^\w\- ]', '', heading.lower()).replace(' ', '-')
+        anchors.add(slug if slug not in seen else f'{slug}-{seen[slug]}')
+        seen[slug] = seen.get(slug, 0) + 1
+    return anchors
+
+
+def doc_links(root):
+    """Relative Markdown links point at files that exist and headings that exist."""
+    errors = []
+    skip = {'node_modules', 'target', '.git', 'vendor', '.tools', 'evals'}
+    for doc in sorted(p for p in root.rglob('*.md') if not skip & set(p.relative_to(root).parts)):
+        for link in re.findall(r'\]\(([^)\s]+)\)', re.sub(r'```.*?```', '', doc.read_text(), flags=re.S)):
+            if re.match(r'[a-z]+:', link):
+                continue
+            file, _, anchor = link.partition('#')
+            target = (doc.parent/file).resolve() if file else doc
+            rel = doc.relative_to(root).as_posix()
+            if not target.exists():
+                errors.append(f'{rel} links to a missing file: {link}')
+            elif anchor and target.suffix == '.md' and anchor not in heading_anchors(target):
+                errors.append(f'{rel} links to a missing heading: {link}')
+    return errors
+
+
+RULES = (doc_links, keybindings, workspace_lints, module_names, ownership, doc_test_references, cli_synopsis,
          user_guide_shortcuts)
 
 
@@ -164,6 +193,10 @@ def self_test():
                                          'docs/user-guide.md': 'Keyboard: Ctrl+1 Workbench.'}, 1),
         ('shortcut in guide', {f'{KEYMAP}mod.rs': 'id: "focus-x",\n        default: "<Control><Shift>m",',
                                'docs/user-guide.md': 'Keyboard: Ctrl+Shift+M add\nfeedback.'}, 0),
+        ('broken anchor', {'docs/a.md': 'See [b](b.md#imp-011).', 'docs/b.md': '### IMP-011 — Pi compatibility\n'}, 1),
+        ('github anchor', {'docs/a.md': 'See [b](b.md#imp-011--pi-compatibility).',
+                           'docs/b.md': '### IMP-011 — Pi compatibility\n'}, 0),
+        ('missing link target', {'docs/a.md': 'See [c](c.md).'}, 1),
         ('live doc test name', {'docs/a.md': 'Evidence: `gw.rs::kept`.', 'crates/lade-core/tests/gw.rs': 'fn kept() {}'}, 0),
     ]
     for name, files, expected in cases:
