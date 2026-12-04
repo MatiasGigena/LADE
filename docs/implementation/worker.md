@@ -293,7 +293,7 @@ must re-run that test.
   agents are routed through the gateway (`src/worker/gateway.ts`). SDKs that bring their own agent
   (or `agent: false`), raw sockets and other runtimes have no network in the sandbox. TLS through the
   real gateway is tested against a local origin with a test-generated certificate, for both `fetch`
-  and `node:https` (`supervision_gateway.rs::worker_https_reaches_a_local_tls_origin_through_the_gateway`, skipped
+  and `node:https` (`supervision_gateway.rs::worker_https_and_wss_reach_a_local_tls_origin_through_the_gateway`, skipped
   without openssl), and the worker's own tunnel for `fetch`, `node:https` and `wss` in `test/worker-gateway.test.ts`.
 - **Tool output isolation**: pi's `bash` tool spawns children with piped stdout, but nothing in the
   worker stops a hostile process from writing to the worker's inherited fd 1 via `/proc`; the
