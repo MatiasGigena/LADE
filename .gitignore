@@ -1,5 +1,6 @@
-/.tools/
+/.tools
 /target/
 **/node_modules/
 /evidence-local/
 /dist/
+__pycache__/
