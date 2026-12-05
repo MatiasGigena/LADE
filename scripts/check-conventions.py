@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fail on repository conventions that were once prose: hardcoded keys, crates outside the workspace lints, grab-bag
-or "compat" module names, process/thread/SQL ownership, and docs citing tests that no longer exist. `--self-test`
+or "compat" module names, process/thread/SQL ownership, docs citing tests that no longer exist, and design.md's
+type and spacing tokens. `--self-test`
 proves each rule fires on a synthetic tree."""
 from pathlib import Path
 import re
@@ -23,6 +24,9 @@ SPAWN = re.compile(r'(?<![A-Za-z_])Command::new\s*\(')
 THREAD = re.compile(r'\bthread::(?:spawn|Builder)\b')
 SQL = re.compile(r'"\s*(?:SELECT|INSERT|UPDATE|DELETE|CREATE|PRAGMA|ALTER|DROP)\s')
 TEST_REF = re.compile(r'`?([A-Za-z0-9_]+\.rs)::([a-z_][a-z0-9_]*)`?')
+STYLE = f'{DESKTOP}/assets/style.css'
+MIN_FONT_PX = 12
+BOX_GAP = re.compile(r'\b(?:[hv]box|set_spacing)\(\s*(\d+)\s*\)|\bBox::new\([^,()]+,\s*(\d+)\s*\)')
 
 
 def production(path):
@@ -125,6 +129,35 @@ def user_guide_shortcuts(root):
     return errors
 
 
+def desktop_style(root):
+    """design.md: no text below the 12px metadata size, and Fragment Mono always with its ligatures off."""
+    style = root/STYLE
+    if not style.exists():
+        return []
+    errors = []
+    for selector, body in re.findall(r'([^{}]+)\{([^{}]*)\}', re.sub(r'/\*.*?\*/', '', style.read_text(), flags=re.S)):
+        selector = ' '.join(selector.split())
+        for size in re.findall(r'font-size:\s*([\d.]+)px', body):
+            if float(size) < MIN_FONT_PX:
+                errors.append(f'{STYLE}: {selector} sets font-size {size}px, below the {MIN_FONT_PX}px minimum')
+        if 'Fragment Mono' in body and not re.search(r'"liga"\s+0,\s*"calt"\s+0', body):
+            errors.append(f'{STYLE}: {selector} uses Fragment Mono without font-feature-settings: "liga" 0, "calt" 0')
+    return errors
+
+
+def box_gaps(root):
+    """Gaps between desktop widgets come from views::widgets::space, not literals."""
+    errors = []
+    for path in sorted((root/DESKTOP).rglob('*.rs')):
+        text = production(path)
+        for match in BOX_GAP.finditer(text or ''):
+            if int(match.group(1) or match.group(2)):
+                errors.append(f'literal widget gap {match.group(0)} (use views::widgets::space): '
+                              f'{path.relative_to(root).as_posix()}')
+    return errors
+
+
+
 def heading_anchors(path):
     """GitHub's anchors for a Markdown file's headings."""
     anchors, seen = set(), {}
@@ -155,7 +188,7 @@ def doc_links(root):
 
 
 RULES = (doc_links, keybindings, workspace_lints, module_names, ownership, doc_test_references, cli_synopsis,
-         user_guide_shortcuts)
+         user_guide_shortcuts, desktop_style, box_gaps)
 
 
 def run(root):
@@ -198,6 +231,12 @@ def self_test():
                            'docs/b.md': '### IMP-011 — Pi compatibility\n'}, 0),
         ('missing link target', {'docs/a.md': 'See [c](c.md).'}, 1),
         ('live doc test name', {'docs/a.md': 'Evidence: `gw.rs::kept`.', 'crates/lade-core/tests/gw.rs': 'fn kept() {}'}, 0),
+        ('small text', {STYLE: '.dot {\n  font-size: 11px;\n}'}, 1),
+        ('mono with ligatures', {STYLE: '.gutter { font-family: "Fragment Mono", monospace; }'}, 1),
+        ('mono without ligatures', {STYLE: '/* 9px */ .m { font-family: "Fragment Mono"; font-feature-settings: '
+                                           '"liga" 0, "calt" 0; font-size: 12.5px; }'}, 0),
+        ('literal gap', {f'{DESKTOP}/views/rail.rs': 'let row = hbox(6);'}, 1),
+        ('token and zero gaps', {f'{DESKTOP}/views/rail.rs': 'hbox(space::ITEM); gtk::Box::new(o, 0); vbox(0);'}, 0),
     ]
     for name, files, expected in cases:
         with tempfile.TemporaryDirectory(prefix='lade-conventions-') as directory:
