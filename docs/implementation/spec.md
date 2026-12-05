@@ -1,6 +1,6 @@
 # LADE implementation specification and execution backlog
 
-Status: **approved specification**. Technical details identified below as implementation proposals remain subject to ratification at their named increments.
+Status: **approved specification**, implemented; per-increment status, including what remains open, is in [acceptance status](acceptance-status.md). Technical details identified below as implementation proposals remain subject to ratification at their named increments.
 
 Baseline: planning commit `60118474b226d1d1d518bd445d25977aa2b6cce3`, the implementation blueprint, and the client-decision and release-boundary resolutions. Product planning is complete. Do not reopen the old map or repeat client/agent research merely to begin implementation.
 

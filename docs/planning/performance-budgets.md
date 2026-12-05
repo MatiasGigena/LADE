@@ -1,6 +1,6 @@
 # GTK4 performance targets and acceptance handoff
 
-**Accepted provisional engineering targets and evidence handoff—not measured production guarantees.** The maintainer explicitly approved the proposal and handoff in the client decision's resolution, based on the draft at local commit `ae606b3`. [GTK4 selection](client-architecture.md) and the approved interaction remain unchanged. Approval resolves the planning decision by accepting targets and assigning implementation/release evidence—not by pretending the miniature already passes them. Production implementation still requires separate authorization after the release boundary.
+**Accepted provisional engineering targets and evidence handoff—not measured production guarantees.** The maintainer explicitly approved the proposal and handoff in the client decision's resolution, based on the draft at local commit `ae606b3`. [GTK4 selection](client-architecture.md) and the approved interaction remain unchanged. Approval resolves the planning decision by accepting targets and assigning implementation/release evidence—not by pretending the miniature already passes them. The system has since been implemented; [acceptance status](../implementation/acceptance-status.md) (A19) records which targets were measured, breached or remain unverified. `scripts/e2e-perf` and `scripts/perf-report.py` print measurements beside these targets and give no pass/fail verdict, and CI does not gate on them: they are acceptance targets, not kill thresholds, and Xvfb numbers do not transfer to the supported host.
 
 ## Evidence versus allocation
 
@@ -38,7 +38,7 @@ These are acceptance targets, **not automatic kill thresholds**. A breach trigge
 
 ## Accepted initial transient bounds and overflow behavior
 
-These are design allocations, not measured transport guarantees. Concrete schemas and adversarial allocation tests precede implementation of the boundary.
+As built, the frame and per-link outbound bounds are enforced in code and tested ([protocol](../implementation/protocol-v1.md#chunk-ownership-and-queue-budgets), [service](../implementation/service.md#admission-transport)). There is no replay cache, so its bound holds trivially: an interrupted client resyncs from `snapshot`.
 
 | Resource | Initial bound | Required behavior at the boundary |
 | --- | --- | --- |
