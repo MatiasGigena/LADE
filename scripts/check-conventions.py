@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Fail on repository conventions that were once prose: hardcoded keys, crates outside the workspace lints, grab-bag
-or "compat" module names, process/thread/SQL ownership, docs citing tests that no longer exist, and design.md's
-type and spacing tokens. `--self-test`
+or "compat" module names, process/thread/SQL ownership, docs citing tests that no longer exist, design.md's type
+and spacing tokens, and documented queue bounds that differ from the code. `--self-test`
 proves each rule fires on a synthetic tree."""
 from pathlib import Path
+import math
 import re
 import sys
 import tempfile
@@ -27,6 +28,8 @@ TEST_REF = re.compile(r'`?([A-Za-z0-9_]+\.rs)::([a-z_][a-z0-9_]*)`?')
 STYLE = f'{DESKTOP}/assets/style.css'
 MIN_FONT_PX = 12
 BOX_GAP = re.compile(r'\b(?:[hv]box|set_spacing)\(\s*(\d+)\s*\)|\bBox::new\([^,()]+,\s*(\d+)\s*\)')
+TRANSPORT = 'crates/lade-system/src/transport/mod.rs'
+QUEUE_DOCS = ('docs/implementation/protocol-v1.md', 'docs/implementation/service.md')
 
 
 def production(path):
@@ -157,6 +160,22 @@ def box_gaps(root):
     return errors
 
 
+def transport_bounds(root):
+    """The documented per-link outbound queue equals MAX_OUTBOUND_FRAMES / MAX_OUTBOUND_BYTES."""
+    source = root/TRANSPORT
+    if not source.exists():
+        return []
+    text = source.read_text()
+    frames = int(re.search(r'MAX_OUTBOUND_FRAMES: usize = (\d+);', text).group(1))
+    factors = re.search(r'MAX_OUTBOUND_BYTES: usize = ([\d *]+);', text).group(1).split('*')
+    mib = math.prod(int(f) for f in factors) // (1 << 20)
+    errors = []
+    for doc in QUEUE_DOCS:
+        stated = re.findall(r'(\d+) frames (?:/|or) (\d+) MiB', ' '.join((root/doc).read_text().split()))
+        if not stated or any((int(f), int(m)) != (frames, mib) for f, m in stated):
+            errors.append(f'{doc} must state the outbound queue as "{frames} frames or {mib} MiB" ({TRANSPORT})')
+    return errors
+
 
 def heading_anchors(path):
     """GitHub's anchors for a Markdown file's headings."""
@@ -188,7 +207,7 @@ def doc_links(root):
 
 
 RULES = (doc_links, keybindings, workspace_lints, module_names, ownership, doc_test_references, cli_synopsis,
-         user_guide_shortcuts, desktop_style, box_gaps)
+         user_guide_shortcuts, desktop_style, box_gaps, transport_bounds)
 
 
 def run(root):
@@ -237,6 +256,10 @@ def self_test():
                                            '"liga" 0, "calt" 0; font-size: 12.5px; }'}, 0),
         ('literal gap', {f'{DESKTOP}/views/rail.rs': 'let row = hbox(6);'}, 1),
         ('token and zero gaps', {f'{DESKTOP}/views/rail.rs': 'hbox(space::ITEM); gtk::Box::new(o, 0); vbox(0);'}, 0),
+        ('stale queue bound', {TRANSPORT: 'MAX_OUTBOUND_FRAMES: usize = 256;\nMAX_OUTBOUND_BYTES: usize = 8 * 1024 * 1024;',
+                               QUEUE_DOCS[0]: 'at most 256 frames or 8 MiB', QUEUE_DOCS[1]: '(128 frames / 8 MiB)'}, 1),
+        ('queue bound matches', {TRANSPORT: 'MAX_OUTBOUND_FRAMES: usize = 256;\nMAX_OUTBOUND_BYTES: usize = 8 * 1024 * 1024;',
+                                 QUEUE_DOCS[0]: 'at most 256\nframes or 8 MiB', QUEUE_DOCS[1]: '(256 frames / 8 MiB)'}, 0),
     ]
     for name, files, expected in cases:
         with tempfile.TemporaryDirectory(prefix='lade-conventions-') as directory:
