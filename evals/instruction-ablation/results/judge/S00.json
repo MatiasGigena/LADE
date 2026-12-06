@@ -1,0 +1,8 @@
+{
+ "c0": 3,
+ "c1": 2,
+ "c2": 1,
+ "c3": 1,
+ "notes": "All four causes mapped correctly, including early bytes and timeouts. Status is logged and credentials are not. Tests cover each case. Deductions: a stray .tools symlink was committed, and the Denial wrapper plus a strict response_status parser add some complexity beyond the minimum.",
+ "score": 7.0
+}

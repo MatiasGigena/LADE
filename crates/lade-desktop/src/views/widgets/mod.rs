@@ -392,7 +392,7 @@ pub fn heading(text: &str, class: &str) -> gtk::Label {
 }
 
 pub fn sign_text(sign: &str, text: &str) -> gtk::Box {
-    let row = hbox(6);
+    let row = hbox(space::TIGHT);
     row.add_css_class("status-text");
     row.set_valign(gtk::Align::Center);
     let sign_label = gtk::Label::new(Some(sign));

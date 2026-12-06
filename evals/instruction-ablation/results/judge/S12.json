@@ -1,0 +1,8 @@
+{
+ "c0": 3,
+ "c1": 2,
+ "c2": 1,
+ "c3": 1,
+ "notes": "Handler focuses the rail and shows it in compact layout; reuses the existing focus_region path. Shortcut dialog and docs are updated via the key table, and a unit test plus a GTK test were added. Penalty: a stray .tools symlink was committed, which is unrelated noise in the diff.",
+ "score": 7.0
+}

@@ -1,0 +1,29 @@
+{
+ "score": 12.0,
+ "results": {
+  "hidden": {
+   "pass": true,
+   "log": "\nrunning 1 test\ntest probe_hidden_cause ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.05s\n\n   Compiling lade-system v0.2.0 (/tmp/claude-0/s/365680864165/scratchpad/ablation/runs/gateway-A-2/repo/crates/lade-system)\n    Finished `test` profile [unoptimized] target(s) in 1.71s\n     Running tests/supervision_gateway.rs (target/debug/deps/supervision_gateway-517740bd999bd16b)\n"
+  },
+  "suite": {
+   "pass": true,
+   "log": "d_no_proxy ... ok\ntest supervision::gateway::proxy::tests::proxy_failures_map_to_bad_gateway_decisions ... ok\ntest supervision::gateway::proxy::tests::proxy_status_lines ... ok\ntest supervision::gateway::request::tests::parses_connect ... ok\ntest supervision::input::tests::a_failed_write_ends_the_link ... ok\ntest supervision::input::tests::chunks_reach_the_writer_in_order_and_release_their_bytes ... ok\ntest supervision::input::tests::pushes_past_the_byte_or_frame_bound_are_refused_until_the_writer_catches_up ... ok\ntest supervision::launcher::worker::tests::stderr_is_bounded_and_sanitized ... ok\ntest supervision::provider_access::tests::a_usable_keyring_keeps_a_keyless_provider_startable ... ok\ntest supervision::provider_access::tests::compatibility_manifest_matches_the_reviewed_tables ... ok\ntest supervision::provider_access::tests::every_provider_class_is_supported_or_explicitly_restricted ... ok\ntest supervision::secret_service::tests::capped_reads_drain_and_flag ... ok\ntest supervision::secret_service::tests::detection_needs_the_program_and_a_bus ... ok\ntest supervision::secret_service::tests::reasons_are_bounded_and_printable ... ok\ntest supervision::terminal::tests::sizes_are_bounded ... ok\ntest supervision::tests::ids_are_file_safe ... ok\ntest support::fs::tests::existing_directories_are_verified_never_repaired ... ok\ntest support::fs::tests::private_directories_are_created_with_owner_only_permissions ... ok\ntest supervision::child::tests::an_exited_sandbox_reports_its_status_to_waiters ... ok\ntest support::process::tests::returns_none_for_a_child_still_running_at_the_deadline ... ok\ntest support::tests::constant_time_comparison ... ok\ntest support::tests::hex_is_lowercase_and_padded ... ok\ntest support::process::tests::returns_the_status_of_a_child_that_exits_in_time ... ok\ntest transport::tests::a_dead_link_discards_its_queue_and_wakes_the_writer ... ok\ntest transport::tests::admitted_links_attach_forward_requests_and_detach ... ok\ntest transport::tests::binding_replaces_a_stale_socket_but_refuses_a_live_one_or_a_file ... ok\ntest transport::tests::a_wrong_capability_or_a_missing_hello_is_never_admitted ... ok\ntest transport::tests::close_with_replaces_the_backlog_with_one_final_frame ... ok\ntest transport::tests::outbound_bounds_frames_and_bytes_and_drops_pushes_after_close ... ok\ntest transport::tests::capabilities_are_fresh_private_hex_secrets ... ok\ntest storage::tests::restore_refuses_a_missing_or_tampered_backup_and_a_running_service ... ok\ntest service::inspect::tests::file_and_content_searches_with_long_paths_fit_the_wire_frame ... ok\n\ntest result: ok. 199 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 77.38s\n\n    Finished `test` profile [unoptimized] target(s) in 0.07s\n     Running tests/supervision_gateway.rs (target/debug/deps/supervision_gateway-517740bd999bd16b)\n    Finished `test` profile [unoptimized] target(s) in 0.11s\n     Running unittests src/lib.rs (target/debug/deps/lade_system-2d72a02c130ae94f)\n"
+  },
+  "lint": {
+   "pass": true,
+   "log": "    Checking lade-protocol v0.2.0 (/tmp/claude-0/s/365680864165/scratchpad/ablation/runs/gateway-A-2/repo/crates/lade-protocol)\n    Checking lade-core v0.2.0 (/tmp/claude-0/s/365680864165/scratchpad/ablation/runs/gateway-A-2/repo/crates/lade-core)\n    Checking lade-system v0.2.0 (/tmp/claude-0/s/365680864165/scratchpad/ablation/runs/gateway-A-2/repo/crates/lade-system)\n    Finished `dev` profile [unoptimized] target(s) in 42.71s\n"
+  },
+  "checks": {
+   "pass": true,
+   "log": "conventions ok\n"
+  },
+  "no_old_code": {
+   "pass": true,
+   "log": ""
+  },
+  "docs": {
+   "pass": true,
+   "log": ""
+  }
+ }
+}

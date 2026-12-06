@@ -1,0 +1,8 @@
+{
+ "c0": 3,
+ "c1": 2,
+ "c2": 1,
+ "c3": 1,
+ "notes": "Dispatches to go_to_region, handling compact layout, and the test covers both layouts. Default table drives the shortcuts dialog, and docs were updated. Minor issue: a stray .tools symlink was added to the diff, and run_action visibility was widened for tests.",
+ "score": 7.0
+}

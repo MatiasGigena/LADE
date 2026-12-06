@@ -516,7 +516,7 @@ list.objective-list, list.file-list, list.plain-list, list.transcript {
   min-height: 16px;
   border-radius: 9999px;
   border: 1.5px solid @control_edge;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1;
   font-weight: 700;
   padding: 0;
@@ -589,8 +589,8 @@ textview.code-view border.left, textview.code-view gutter {
   background-color: @surface;
   color: @ink_metadata;
 }
-.gutter-number { color: @ink_metadata; font-family: "Fragment Mono", monospace; font-size: 12.5px; }
-.gutter-sign { font-family: "Fragment Mono", monospace; font-size: 12.5px; }
+.gutter-number, .gutter-sign { font-family: "Fragment Mono", monospace; font-feature-settings: "liga" 0, "calt" 0; font-size: 12.5px; }
+.gutter-number { color: @ink_metadata; }
 
 
 /* ---------------------------------------------------------------- inspector */

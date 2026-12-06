@@ -103,11 +103,11 @@ packaging/                      # matched component bundle and user-service setu
 scripts/                        # build, verification and generator scripts
 ```
 
-`storage` and `supervision` are adapters too, but they sit beside `adapters/` because each is a subsystem with its own state (the database and its migrations; worker processes and their gateways) rather than a single external seam. Lower modules never import `service`: shared primitives live in `support`, and provider facts that profile import and supervision both need live in `adapters/providers.rs`; `supervision/provider_access.rs` only classifies access and egress from those facts. Constants live in, and are imported from, the module that owns them, never through a re-export.
+`storage` and `supervision` are adapters too, but they sit beside `adapters/` because each is a subsystem with its own state (the database and its migrations; worker processes and their gateways) rather than a single external seam. Lower modules never import `service`: shared primitives live in `support`, and provider facts that profile import and supervision both need live in `adapters/providers.rs`; `supervision/provider_access.rs` only classifies access and egress from those facts.
 
 Split a module into another crate only for a real dependency/test/reuse boundary. `lade-core` has no platform dependencies. `lade-desktop` depends on `lade-protocol`, never on `lade-system` or its SQLite connection. `lade-system` maps protocol data into core transitions. The protocol crate is independent of core and contains no approval authority. Cargo dependency checks enforce crate boundaries. Inside a crate, `scripts/check-architecture.py` fails when `storage`, `supervision`, `adapters`, `transport` or `support` import `service`, or when the desktop's `presentation` imports GTK, `views` or `transport`; focused review covers the rest.
 
-**Proposed implementation choices:** Rust/gtk4-rs for the client; TypeScript for the Node adapter; GtkSourceView 5 as the first read-only text-control candidate; VTE's GTK4 variant only as a terminal presentation candidate. No Libadwaita requirement, web engine or custom-drawn whole UI. Pin runtime, bindings and native libraries in IMP-001; validate rich controls in IMP-002 and terminal ownership in IMP-012. These were not selected by the client decision's C benchmark.
+**Proposed implementation choices:** Rust/gtk4-rs for the client; TypeScript for the Node adapter; GtkSourceView 5 as the first read-only text-control candidate; the terminal rendered by the client's own screen model in a GTK text view (VTE was a candidate and is not used). No Libadwaita requirement, web engine or custom-drawn whole UI. Pin runtime, bindings and native libraries in IMP-001; validate rich controls in IMP-002 and terminal ownership in IMP-012. These were not selected by the client decision's C benchmark.
 
 The four-crate boundary uses Rust/gtk4-rs, locked build inputs and protocol fixtures. See the [wire contract](docs/implementation/protocol-v1.md), [service admission](docs/implementation/service.md#admission-transport) and [remaining release gates](docs/implementation/limitations.md).
 
@@ -154,7 +154,7 @@ Maintain distinct trusted client, worker and helper admission routes. Worker-con
 
 Contain code before loading extensions/providers or running tools. No home directory, other Objective, common writable Git metadata, host control sockets or unrestricted bus access by default. Retain explicit immutable extension trust and the accepted in-process credential exposure. Destination filtering is not data-loss prevention. Permission revocation takes effect only when retained handles, connections and descendants no longer carry the old authority.
 
-The service owns the PTY and process lifecycle. A future VTE widget renders the terminal; it does not launch an unrestricted shell or supply an alternate authority path. Closing the GUI does not end authorized background execution; Exit LADE and loss of the service have their separately specified effects. Worker/session continuity cannot be promised across a security-driven recreation.
+The service owns the PTY and process lifecycle. The client renders it with its own screen model (`presentation/terminal`) in a GTK text view (`views/terminal.rs`); it does not launch an unrestricted shell or supply an alternate authority path. Closing the GUI does not end authorized background execution; Exit LADE and loss of the service have their separately specified effects. Worker/session continuity cannot be promised across a security-driven recreation.
 
 For Git integration, separate candidate construction, observed verification, human approval and explicit integration. Freeze or exclude every relevant writer using the enforcement boundary, not UI state. Recheck exact candidate and target at integration, journal the intended commit and expected target, and preserve the original candidate for historical comparison.
 
@@ -191,7 +191,7 @@ The architectural style is settled for this handoff. The following are bounded i
 | Decision | Proposed direction / latest gate |
 | --- | --- |
 | Client language, bindings, dependency versions | Rust/gtk4-rs proposed; pin supported dependency set in IMP-001 |
-| Native text/diff and terminal composition | GtkSourceView 5 / service-owned PTY with VTE candidates; validate in IMP-002 / IMP-012 |
+| Native text/diff and terminal composition | GtkSourceView 5 / service-owned PTY rendered by the client's screen model, not VTE; validated in IMP-002 / IMP-012 |
 | Wire/schema identity encoding and request limits below aggregate caps | Initial examples in spec; ratify/generated-schema checks in IMP-001 before IPC code |
 | Artifact/database ordering, storage reserves and migrations | Above proposal; concrete fault matrix in IMP-003/004 before those effects |
 | Hard process, CPU, memory and writable-storage defaults/mechanism | Driver proposes and the maintainer approves in IMP-006 before untrusted launch |
