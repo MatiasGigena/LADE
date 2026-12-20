@@ -49,6 +49,16 @@ for layer in ('storage', 'supervision', 'adapters', 'transport', 'support'):
 for path in (root/'crates/lade-desktop/src/presentation').rglob('*.rs'):
     if re.search(r'\b(?:gtk4|gtk|glib|gio|sourceview5)\s*::|\buse\s+(?:gtk4|gtk|glib|gio|sourceview5)\b|\bcrate::(?:views|transport)\b|\bcrate::\{[^}]*\b(?:views|transport)\b', path.read_text()):
         errors.append(f'layer boundary (presentation imports GTK, views or transport): {path.relative_to(root)}')
+desktop_src = root/'crates/lade-desktop/src'
+# App shortcuts come from DEFAULT_APP_KEYBINDINGS through the keymap; only the terminal reads raw keys,
+# to forward them to the child process.
+raw_keys = {desktop_src/'views/terminal.rs'}
+for path in desktop_src.rglob('*.rs'):
+    text = path.read_text()
+    if path not in raw_keys and re.search(r'\bgdk::Key\b|\bKey::\w|\bEventControllerKey\b|\bconnect_key_(?:pressed|released)\b', text):
+        errors.append(f'hardcoded key handling (add an AppAction to DEFAULT_APP_KEYBINDINGS): {path.relative_to(root)}')
+    if re.search(r'\bShortcutTrigger::parse_string\(\s*"', text):
+        errors.append(f'literal accelerator (add an AppAction to DEFAULT_APP_KEYBINDINGS): {path.relative_to(root)}')
 for path in (root/'crates').glob('*/src/**/*.rs'):
     if path.with_suffix('').is_dir():
         errors.append(f'module root outside mod.rs (use {path.stem}/mod.rs): {path.relative_to(root)}')
