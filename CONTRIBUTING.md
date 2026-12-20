@@ -60,10 +60,11 @@ The full list is in [AGENTS.md](AGENTS.md). The main points:
   suppression that stops applying fails the build. New crate dependency edges, and platform imports in the domain crate, must pass the
   reviewed allowlist in `scripts/check-architecture.py`.
   A module with submodules keeps its root in `foo/mod.rs`, never `foo.rs` beside `foo/`; the same script checks it.
-- **TypeScript.** The worker runs under Node's type stripping, so use only erasable syntax: no `enum`, `namespace`,
-  parameter properties, `import =`/`export =`. No `any` unless absolutely necessary. Top-level imports only (no
-  inline `import("pkg").Type`). External input is validated at the protocol boundaries without coercion.
+- **TypeScript.** The worker runs under Node's type stripping, so only erasable syntax compiles (`erasableSyntaxOnly`).
+  oxlint rejects `any` and inline `import("pkg").Type` annotations. External input is validated at the protocol
+  boundaries without coercion.
 - **Keybindings** are never hardcoded; add defaults to `DEFAULT_APP_KEYBINDINGS` in `crates/lade-desktop/src/presentation/keys/mod.rs`.
+  `scripts/check-architecture.py` rejects raw key handling outside the terminal view.
 - **Keep it small.** Inline one-line helpers with a single call site. No backward-compatibility shims unless needed.
   Ask before removing behaviour that looks intentional.
 - **Docs.** When behaviour, limits or guarantees change, update the matching document (user guide, the
