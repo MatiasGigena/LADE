@@ -6,8 +6,6 @@
 //! this covers every path to the bound. Lifecycle changes go through `transition`, the primitive
 //! the review module calls, so the explored states are a superset of those review allows.
 
-use std::collections::{HashSet, VecDeque};
-
 use super::*;
 use crate::testing::{defined_objective, model, session_id, ts};
 
@@ -127,12 +125,16 @@ fn shape(objective: &Objective) -> String {
 
 #[test]
 fn every_reachable_objective_survives_a_reload_and_keeps_its_invariants() {
+    // lade-core may not name `std`, so the worklist is a Vec read in order and `seen` is searched
+    // linearly; the explored space is a few hundred states.
     let start = defined_objective();
-    let mut seen = HashSet::from([shape(&start)]);
-    let mut reached = HashSet::from([start.lifecycle()]);
-    let mut frontier = VecDeque::from([(start, Vec::<Command>::new())]);
+    let mut seen = vec![shape(&start)];
+    let mut reached = vec![start.lifecycle()];
+    let mut frontier = vec![(start, Vec::<Command>::new())];
+    let mut next_index = 0;
     let mut steps = 0_usize;
-    while let Some((objective, path)) = frontier.pop_front() {
+    while let Some((objective, path)) = frontier.get(next_index).cloned() {
+        next_index += 1;
         if path.len() == DEPTH {
             continue;
         }
@@ -176,18 +178,23 @@ fn every_reachable_objective_survives_a_reload_and_keeps_its_invariants() {
                     trace()
                 );
             }
-            reached.insert(next.lifecycle());
-            if seen.insert(shape(&next)) {
+            if !reached.contains(&next.lifecycle()) {
+                reached.push(next.lifecycle());
+            }
+            let next_shape = shape(&next);
+            if !seen.contains(&next_shape) {
+                seen.push(next_shape);
                 let mut longer = path.clone();
                 longer.push(command);
-                frontier.push_back((next, longer));
+                frontier.push((next, longer));
             }
         }
     }
-    assert_eq!(
-        reached,
-        HashSet::from(Lifecycle::ALL),
-        "the exploration must reach every lifecycle to mean anything"
+    assert!(
+        Lifecycle::ALL
+            .iter()
+            .all(|lifecycle| reached.contains(lifecycle)),
+        "the exploration must reach every lifecycle to mean anything; reached {reached:?}"
     );
     assert!(
         seen.len() > 50,
