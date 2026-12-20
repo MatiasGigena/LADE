@@ -28,6 +28,10 @@ cases = [
      'export function result(): unknown { throw new Error("unavailable"); }\n', 'no-unknown-returns'),
     ('unknown-alias', 'src/schema.ts',
      'export type Input = unknown;\n', 'no-unknown-type-aliases'),
+    ('explicit-any', 'test/sample.test.ts',
+     'export function pass(value: any): string { return String(value); }\n', 'typescript(no-explicit-any)'),
+    ('inline-import-type', 'src/internal.ts',
+     'export function stat(): import("node:fs").Stats | null { return null; }\n', 'typescript(consistent-type-imports)'),
     ('reflect-get', 'src/schema.ts',
      'export function read(value: { name: string }): string { return Reflect.get(value, "name"); }\n', 'no-reflect-get'),
 ]
@@ -37,13 +41,14 @@ with tempfile.TemporaryDirectory(prefix='lade-lint-') as directory:
     (scratch / 'tools').symlink_to(worker / 'tools', target_is_directory=True)
     (scratch / 'node_modules').symlink_to(worker / 'node_modules', target_is_directory=True)
     (scratch / 'src').mkdir()
+    (scratch / 'test').mkdir()
     for name, path, code, rule in cases:
         (scratch / path).write_text(code)
         command = [str(worker / 'node_modules/.bin/oxlint'), '-c', '.oxlintrc.json', '--format', 'json', path]
         result = subprocess.run(command, cwd=scratch, text=True, capture_output=True, check=False)
         report = json.loads(result.stdout)
         diagnostics = report['diagnostics']
-        expected = [] if rule is None else ['anti-slop(' + rule + ')']
+        expected = [] if rule is None else [rule if '(' in rule else 'anti-slop(' + rule + ')']
         actual = [item['code'] for item in diagnostics]
         assert result.returncode == (0 if rule is None else 1), (name, result.stdout, result.stderr)
         assert actual == expected, (name, result.stdout, result.stderr)

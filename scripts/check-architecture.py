@@ -58,8 +58,6 @@ pi_ai = root/'packages/pi-worker/node_modules/@earendil-works/pi-ai/dist/index.j
 worker_builtins = {'node:console', 'node:crypto', 'node:events', 'node:fs', 'node:http', 'node:https', 'node:net', 'node:path', 'node:stream', 'node:timers/promises', 'node:tls'}
 for path in worker_src.rglob('*.ts'):
     text = path.read_text()
-    if re.search(r'\bany\b|import\s*\(', text):
-        errors.append(f'unreviewed TS escape: {path.relative_to(root)}')
     imports = re.findall(r'(?:from|import)\s+["\']([^"\']+)["\']', text)
     is_worker = path in (worker_src/'worker.ts', worker_src/'catalog.ts') or worker_src/'worker' in path.parents
     def reviewed(x):
@@ -71,7 +69,7 @@ for path in worker_src.rglob('*.ts'):
         return x == 'node:crypto' or (is_worker and (x in worker_packages or x in worker_builtins))
     if not all(reviewed(x) for x in imports):
         errors.append(f'unreviewed worker dependency: {path.relative_to(root)}')
-    if re.search(r'\b(?:require|eval|Function)\s*\(', text):
+    if re.search(r'\b(?:require|eval|Function|import)\s*\(', text):
         errors.append(f'unreviewed runtime loader: {path.relative_to(root)}')
 if errors:
     raise SystemExit('\n'.join(errors))
