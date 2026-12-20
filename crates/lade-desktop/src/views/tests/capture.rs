@@ -194,12 +194,54 @@ fn populate_activity(app: &App) {
 
 fn shoot(window: &gtk::Window, dir: &std::path::Path, name: &str) {
     settle(SETTLE);
-    let paintable = gtk::WidgetPaintable::new(Some(window));
-    let (width, height) = (window.width(), window.height());
+    render(window.upcast_ref(), dir, name);
+}
+
+/// The current inspector page at its full height, including what is scrolled out of view, so a
+/// change below the fold shows up in a capture.
+fn shoot_inspector_page(app: &App, dir: &std::path::Path, name: &str) {
+    settle(SETTLE);
+    let pages = &app.inspector.pages;
+    let scroll = pages
+        .nth_page(pages.current_page())
+        .and_then(|page| page.downcast::<gtk::ScrolledWindow>().ok())
+        .expect("inspector page scrolls");
+    let content = scroll
+        .child()
+        .and_then(|viewport| viewport.first_child())
+        .expect("inspector page content");
+    render(&content, dir, &format!("{name}-page"));
+}
+
+/// The sheet colour the inspector pages are drawn on, read from the stylesheet so a restyle is
+/// followed; the page content itself is transparent.
+fn surface() -> gtk::gdk::RGBA {
+    let value = CSS
+        .lines()
+        .find_map(|line| line.strip_prefix("@define-color surface "))
+        .and_then(|rest| rest.strip_suffix(';'))
+        .expect("style.css defines @surface");
+    gtk::gdk::RGBA::parse(value).expect("@surface is a colour")
+}
+
+fn render(widget: &gtk::Widget, dir: &std::path::Path, name: &str) {
+    let paintable = gtk::WidgetPaintable::new(Some(widget));
+    let (width, height) = (widget.width(), widget.height());
     let snapshot = gtk::Snapshot::new();
+    if !widget.is::<gtk::Window>() {
+        snapshot.append_color(
+            &surface(),
+            &gtk::graphene::Rect::new(
+                0.0,
+                0.0,
+                f32::from(u16::try_from(width).unwrap()),
+                f32::from(u16::try_from(height).unwrap()),
+            ),
+        );
+    }
     paintable.snapshot(&snapshot, f64::from(width), f64::from(height));
-    let node = snapshot.to_node().expect("window paints");
-    let renderer = window.native().unwrap().renderer().unwrap();
+    let node = snapshot.to_node().expect("widget paints");
+    let renderer = widget.native().unwrap().renderer().unwrap();
     let texture = renderer.render_texture(
         &node,
         Some(&gtk::graphene::Rect::new(
@@ -232,10 +274,13 @@ fn capture_fixture_views() {
             settle(SETTLE);
             shoot(&window, &dir, &format!("workbench-{suffix}"));
             app.controller.show_region(Region::Inspector);
+            shoot_inspector_page(&app, &dir, &format!("overview-{suffix}"));
             app.controller.set_inspector_tab(InspectorTab::Evidence);
             shoot(&window, &dir, &format!("evidence-{suffix}"));
+            shoot_inspector_page(&app, &dir, &format!("evidence-{suffix}"));
             app.controller.set_inspector_tab(InspectorTab::Feedback);
             shoot(&window, &dir, &format!("feedback-{suffix}"));
+            shoot_inspector_page(&app, &dir, &format!("feedback-{suffix}"));
             app.controller.set_inspector_tab(InspectorTab::Overview);
             app.controller.show_region(Region::Main);
             app.controller.set_view(MainView::Activity);
