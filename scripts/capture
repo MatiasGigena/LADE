@@ -1,0 +1,36 @@
+#!/bin/sh
+# Screenshot the desktop client's views from fixture state, headless. Use it to see a UI change:
+# run it, open the PNG for the view you touched, compare with the same file from before the change.
+set -eu
+case ${1:-} in -h | --help)
+  echo 'usage: scripts/capture [OUT_DIR]   (default: <repo>/evidence-local/captures)'
+  exit 0
+  ;;
+esac
+root=$(cd "$(dirname "$0")/.." && pwd)
+out=$(mkdir -p "${1:-$root/evidence-local/captures}" && cd "${1:-$root/evidence-local/captures}" && pwd)
+cd "$root"
+command -v xvfb-run >/dev/null || { echo 'capture: xvfb-run is required (apt package xvfb)' >&2; exit 2; }
+rm -f "$out"/*.png
+# The test only writes when LADE_CAPTURE_DIR is set; it lays out the real GTK widgets from
+# presentation/test_fixture.rs plus the Change Set, diff and activity in views/tests/capture.rs.
+LADE_CAPTURE_DIR=$out xvfb-run -a ./scripts/cargo test -p lade-desktop --locked \
+  views::tests::capture::capture_fixture_views -- --ignored --exact >"$out/capture.log" 2>&1 ||
+  { tail -30 "$out/capture.log" >&2; echo "capture: failed; full log in $out/capture.log" >&2; exit 1; }
+# Shot (wide 1440x900 and compact 800x550; *-page.png is a whole inspector page)  ->  its source.
+missing=0
+while read -r shot source; do
+  for file in "$out/$shot"*.png; do
+    [ -e "$file" ] || { echo "capture: missing $shot (renamed in views/tests/capture.rs?)" >&2; missing=1; continue; }
+    printf '%-40s %s\n' "$file" "$source"
+  done
+done <<'MAP'
+empty-          views/workbench.rs, views/rail.rs (no Objective selected)
+workbench-      views/workbench.rs, views/viewer.rs, views/inspector/overview.rs
+overview-       views/inspector/overview.rs (*-page: the whole page, scrolled-out parts too)
+evidence-       views/inspector/evidence.rs
+feedback-       views/inspector/feedback.rs
+activity-       views/activity/
+new-objective   views/dialogs.rs (new_objective)
+MAP
+exit $missing

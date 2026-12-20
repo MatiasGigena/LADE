@@ -14,6 +14,10 @@ This repository uses a single-context domain-doc layout. See `docs/agents/domain
 conventions (no `any`, no `import()` types, erasable TypeScript, configurable keybindings, layer boundaries, panic-free
 Rust); their errors say what to do.
 
+To see a desktop UI change, run `./scripts/capture` (headless, about a minute): it screenshots every view from fixture
+state, including whole inspector pages, and prints which source draws each PNG. Open the shot for the view you changed
+and compare it with one from before the change. CI uploads the same set as the `desktop-captures` artifact.
+
 ## Code Quality
 
 - Read files in full before wide-ranging changes, before editing files you have not fully inspected, and when asked to investigate or audit. Do not rely on search snippets for broad changes.
