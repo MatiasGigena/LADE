@@ -1,4 +1,7 @@
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "shared by several test crates; each uses a different subset of the helpers"
+)]
 
 use std::ffi::OsStr;
 use std::fs;

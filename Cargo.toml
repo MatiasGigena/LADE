@@ -24,6 +24,14 @@ sourceview5 = { version = "=0.11.2", default-features = false, features = ["v5_1
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+
 [profile.dev]
 debug = 0
 

@@ -19,6 +19,10 @@ use crate::transport::{agent_session, convert};
 
 /// The effects of a successful reply. Every reply kind has its own arm, so a new one must be
 /// classified here; a reply whose [`Context`] does not match its kind is logged and dropped.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one arm per ReplyData variant, each a conversion or a delegation"
+)]
 pub fn reply_effects(context: &Context, data: &ReplyData) -> Effects {
     let mut effects = command_settled(context);
     let updates = &mut effects.updates;
@@ -122,8 +126,6 @@ pub fn reply_effects(context: &Context, data: &ReplyData) -> Effects {
             }),
             _ => mismatched(context, data),
         },
-        // The candidate or approval reaches the store with the `objective.detail` that follows.
-        ReplyData::ReviewFreeze(_) | ReplyData::ReviewRefresh(_) | ReplyData::ReviewApprove(_) => {}
         ReplyData::ReviewVerify(v) => {
             updates.push(StoreUpdate::VerificationChanged(convert::verification(v)));
         }
@@ -173,9 +175,13 @@ pub fn reply_effects(context: &Context, data: &ReplyData) -> Effects {
             )));
         }
         ReplyData::ProfileImport(result) => profile_imported(result, &mut effects),
+        // The candidate or approval reaches the store with the `objective.detail` that follows.
         // An operation status is read by recovery itself; terminal input, resizes and closes
         // report through terminal events, and a dialog answer through the next extension event.
-        ReplyData::OperationGet(_)
+        ReplyData::ReviewFreeze(_)
+        | ReplyData::ReviewRefresh(_)
+        | ReplyData::ReviewApprove(_)
+        | ReplyData::OperationGet(_)
         | ReplyData::TerminalInput(_)
         | ReplyData::TerminalResize(_)
         | ReplyData::TerminalClose(_)

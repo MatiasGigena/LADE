@@ -1,4 +1,8 @@
-#![allow(dead_code, unused_imports)]
+#![allow(
+    dead_code,
+    unused_imports,
+    reason = "shared by several test crates; each uses a different subset of the helpers"
+)]
 
 #[path = "../adapters_support/mod.rs"]
 pub mod adapters_support;

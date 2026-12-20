@@ -55,7 +55,9 @@ The full list is in [AGENTS.md](AGENTS.md). The main points:
   always use `--ignore-scripts`.
 - **Do not downgrade to fix type errors.** If an outdated dependency causes a type error, upgrade it instead of
   removing or weakening code. Check the dependency's own types in `node_modules`; do not guess APIs.
-- **Rust.** `unsafe` is forbidden workspace-wide. New crate dependency edges, and platform imports in the domain crate, must pass the
+- **Rust.** `unsafe` is forbidden workspace-wide. `[workspace.lints.clippy]` in `Cargo.toml` turns on `pedantic`,
+  `unwrap_used`, `expect_used`, `panic` and `allow_attributes`: suppress with `#[expect(lint, reason = "…")]`, so a
+  suppression that stops applying fails the build. New crate dependency edges, and platform imports in the domain crate, must pass the
   reviewed allowlist in `scripts/check-architecture.py`.
   A module with submodules keeps its root in `foo/mod.rs`, never `foo.rs` beside `foo/`; the same script checks it.
 - **TypeScript.** The worker runs under Node's type stripping, so use only erasable syntax: no `enum`, `namespace`,

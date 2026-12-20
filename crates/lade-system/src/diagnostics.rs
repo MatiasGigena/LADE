@@ -456,8 +456,7 @@ fn write_export(
     );
     let _ = writeln!(
         text,
-        "supported_schema={} database_schema={database}",
-        SCHEMA_VERSION
+        "supported_schema={SCHEMA_VERSION} database_schema={database}"
     );
     let _ = writeln!(text, "kernel={}", kernel.trim());
     text.push_str(

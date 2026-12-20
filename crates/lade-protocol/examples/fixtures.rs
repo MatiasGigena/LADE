@@ -1,7 +1,6 @@
 #[path = "../tests/support/mod.rs"]
-#[allow(
+#[expect(
     clippy::unwrap_used,
-    clippy::expect_used,
     clippy::panic,
     reason = "test code fails loudly on broken fixtures"
 )]

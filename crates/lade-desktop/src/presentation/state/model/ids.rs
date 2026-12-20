@@ -10,12 +10,12 @@ macro_rules! id_type {
                 Self(value.into())
             }
 
-            #[allow(dead_code, reason = "generated for every id type; not every type reads each accessor")]
+            #[allow(clippy::allow_attributes, dead_code, reason = "generated for every id type; not every type reads each accessor, so an expectation would go unfulfilled for some")]
             pub fn as_str(&self) -> &str {
                 &self.0
             }
 
-            #[allow(dead_code, reason = "generated for every id type; not every type reads each accessor")]
+            #[allow(clippy::allow_attributes, dead_code, reason = "generated for every id type; not every type reads each accessor, so an expectation would go unfulfilled for some")]
             pub fn short(&self) -> &str {
                 self.0.get(..8).unwrap_or(&self.0)
             }
