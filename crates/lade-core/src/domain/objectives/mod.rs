@@ -3,6 +3,8 @@
 
 mod attention;
 mod definition;
+#[cfg(test)]
+mod exploration;
 mod lifecycle;
 #[cfg(test)]
 mod tests;
