@@ -35,10 +35,10 @@ const PROCESS_POLL: Duration = Duration::from_millis(50);
 /// How long the window must stay disconnected after `service.stop` to show it does not reconnect.
 const QUIET_AFTER_STOP: Duration = Duration::from_millis(500);
 
-struct TempDir(PathBuf);
+pub(crate) struct TempDir(pub(crate) PathBuf);
 
 impl TempDir {
-    fn new(tag: &str) -> Self {
+    pub(crate) fn new(tag: &str) -> Self {
         let path = std::env::temp_dir().join(format!("lade-{tag}-{}", &unique_id().as_str()[..8]));
         fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
         Self(path)
@@ -51,7 +51,7 @@ impl Drop for TempDir {
     }
 }
 
-fn private_dir(path: &Path) {
+pub(crate) fn private_dir(path: &Path) {
     fs::DirBuilder::new()
         .mode(0o700)
         .recursive(true)
@@ -452,7 +452,7 @@ fn laded_problem(laded: &Path) -> Option<String> {
 
 /// The current `laded` built next to this test binary. Without one the test is skipped, and
 /// with `LADE_REQUIRE_LADED=1` (set in CI) it fails instead, so it cannot pass unrun.
-fn laded() -> Option<PathBuf> {
+pub(crate) fn laded() -> Option<PathBuf> {
     let exe = std::env::current_exe().expect("test binary path");
     let laded = exe
         .parent()
@@ -470,7 +470,7 @@ fn laded() -> Option<PathBuf> {
     None
 }
 
-struct Service(Child);
+pub(crate) struct Service(Child);
 
 impl Drop for Service {
     fn drop(&mut self) {
@@ -495,7 +495,7 @@ fn git(repo: &Path, args: &[&str]) {
 }
 
 /// A Git repository at `repo` with one commit of `README.md` on `main`.
-fn fixture_repo(repo: &Path) -> PathBuf {
+pub(crate) fn fixture_repo(repo: &Path) -> PathBuf {
     fs::create_dir(repo).unwrap();
     git(repo, &["init", "-q", "-b", "main"]);
     fs::write(repo.join("README.md"), "hello\n").unwrap();
@@ -505,7 +505,7 @@ fn fixture_repo(repo: &Path) -> PathBuf {
 }
 
 /// Starts `laded` with the fixture provider and waits for its control socket in `runtime`.
-fn serve(laded: &Path, state: &Path, runtime: &Path) -> Service {
+pub(crate) fn serve(laded: &Path, state: &Path, runtime: &Path) -> Service {
     let service = Service(
         Command::new(laded)
             .arg("serve")

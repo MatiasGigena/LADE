@@ -192,7 +192,7 @@ fn populate_activity(app: &App) {
     });
 }
 
-fn shoot(window: &gtk::Window, dir: &std::path::Path, name: &str) {
+pub(super) fn shoot(window: &gtk::Window, dir: &std::path::Path, name: &str) {
     settle(SETTLE);
     render(window.upcast_ref(), dir, name);
 }

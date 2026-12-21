@@ -2,6 +2,7 @@ mod capture;
 mod launch_qa;
 mod panes;
 mod widgets;
+mod workflow;
 
 use std::time::Instant;
 
@@ -93,9 +94,14 @@ pub(super) fn button_named(widget: &impl IsA<gtk::Widget>, text: &str) -> Option
 
 /// Runs the default main context, dispatching layout, frame clock ticks and idle handlers, until
 /// `condition` holds. Panics naming `what` if it still does not hold after [`PATIENCE`].
-pub(super) fn settle_until(what: &str, mut condition: impl FnMut() -> bool) {
+pub(super) fn settle_until(what: &str, condition: impl FnMut() -> bool) {
+    settle_within(what, PATIENCE, condition);
+}
+
+/// [`settle_until`] with its own patience, for steps that wait on the service or the agent.
+pub(super) fn settle_within(what: &str, patience: Duration, mut condition: impl FnMut() -> bool) {
     let context = glib::MainContext::default();
-    let deadline = Instant::now() + PATIENCE;
+    let deadline = Instant::now() + patience;
     // Wakes the blocking iteration regularly so the condition is checked even when idle.
     let tick = glib::timeout_add_local(Duration::from_millis(10), || glib::ControlFlow::Continue);
     while !condition() {
