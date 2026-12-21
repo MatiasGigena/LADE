@@ -8,7 +8,8 @@
 mod adapters_support;
 
 use std::io::{Read, Write};
-use std::net::{Shutdown, TcpListener};
+use std::net::{Ipv4Addr, Shutdown, SocketAddrV4, TcpListener};
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -18,6 +19,10 @@ use std::time::{Duration, Instant};
 use adapters_support::TempDir;
 use lade_system::supervision::gateway::{
     EgressPolicy, EgressRule, Gateway, MAX_HEADER_BYTES, UpstreamProxy,
+};
+use rustix::net::sockopt::set_socket_reuseport;
+use rustix::net::{
+    AddressFamily, SocketFlags, SocketType, bind, getsockname, listen, shutdown, socket_with,
 };
 
 fn local_rule(port: u16) -> EgressRule {
@@ -66,6 +71,37 @@ fn connect(socket: &Path, request: &[u8]) -> (UnixStream, String) {
 
 fn status_line(response: &str) -> &str {
     response.split("\r\n").next().unwrap_or_default()
+}
+
+/// A loopback port held by a bound socket that never listens: connections to it are refused
+/// whenever no [`listener_on`] listens on it, and no other test can be given it meanwhile.
+fn reserved_port() -> (OwnedFd, u16) {
+    let fd = socket_with(
+        AddressFamily::INET,
+        SocketType::STREAM,
+        SocketFlags::CLOEXEC,
+        None,
+    )
+    .unwrap();
+    set_socket_reuseport(&fd, true).unwrap();
+    bind(&fd, &SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let address = SocketAddrV4::try_from(getsockname(&fd).unwrap()).unwrap();
+    (fd, address.port())
+}
+
+/// A listener on a [`reserved_port`].
+fn listener_on(port: u16) -> TcpListener {
+    let fd = socket_with(
+        AddressFamily::INET,
+        SocketType::STREAM,
+        SocketFlags::CLOEXEC,
+        None,
+    )
+    .unwrap();
+    set_socket_reuseport(&fd, true).unwrap();
+    bind(&fd, &SocketAddrV4::new(Ipv4Addr::LOCALHOST, port)).unwrap();
+    listen(&fd, 8).unwrap();
+    TcpListener::from(fd)
 }
 
 #[test]
@@ -277,8 +313,10 @@ fn tunnels_chain_through_upstream_proxy_after_the_allowlist() {
 #[test]
 fn upstream_proxy_failures_name_their_cause() {
     let tmp = TempDir::new("gw-proxy-fail");
-    let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
-    let proxy_port = proxy.local_addr().unwrap().port();
+    // The port stays reserved after the proxy closes, so the second request meets a refusal
+    // rather than whichever test the kernel gave the freed port to next.
+    let (_reserved, proxy_port) = reserved_port();
+    let proxy = listener_on(proxy_port);
     let refusing = thread::spawn(move || {
         let (mut stream, _) = proxy.accept().unwrap();
         let mut head = Vec::new();
@@ -290,7 +328,9 @@ fn upstream_proxy_failures_name_their_cause() {
         stream
             .write_all(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n")
             .unwrap();
-        drop(proxy);
+        // Closing is not enough: a process another test is spawning may hold a copy of the
+        // descriptor until it execs. Shutting the socket down stops it listening for every copy.
+        shutdown(&proxy, rustix::net::Shutdown::Both).unwrap();
     });
     let socket = tmp.path().join("run/gw.sock");
     let gateway = Gateway::start(
