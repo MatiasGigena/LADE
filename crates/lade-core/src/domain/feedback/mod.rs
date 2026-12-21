@@ -4,6 +4,8 @@
 mod delivery;
 mod draft;
 #[cfg(test)]
+mod exploration;
+#[cfg(test)]
 mod fixtures;
 mod input;
 
