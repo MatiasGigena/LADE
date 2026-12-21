@@ -17,6 +17,9 @@ Rust); their errors say what to do.
 To see a desktop UI change, run `./scripts/capture` (headless, about a minute): it screenshots every view from fixture
 state, including whole inspector pages, and prints which source draws each PNG. Open the shot for the view you changed
 and compare it with one from before the change. CI uploads the same set as the `desktop-captures` artifact.
+To check a change end to end (window, transport, service, Git), run
+`xvfb-run -a ./scripts/cargo test -p lade-desktop first_release_workflow -- --ignored` after
+`./scripts/cargo build -p lade-system`; it drives `views/tests/workflow.rs` by widget label.
 
 ## Code Quality
 
