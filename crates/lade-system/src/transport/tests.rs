@@ -94,6 +94,10 @@ fn a_dead_link_discards_its_queue_and_wakes_the_writer() {
     let writer = waiting.clone();
     let reader = thread::spawn(move || writer.next());
     thread::sleep(Duration::from_millis(20));
+    assert!(
+        !reader.is_finished(),
+        "the reader returns only once something is pushed"
+    );
     waiting.push(b"late".to_vec()).expect("push");
     assert_eq!(reader.join().expect("reader"), Some(b"late".to_vec()));
 }

@@ -170,7 +170,6 @@ fn backups_are_bounded() {
         migrations.push((version, format!("CREATE TABLE t{version} (id INTEGER);")));
         let list: Vec<(i64, &str)> = migrations.iter().map(|(v, s)| (*v, s.as_str())).collect();
         drop(Store::open_with(&db, &list).expect("migrate"));
-        std::thread::sleep(std::time::Duration::from_millis(2));
     }
     let list = backup::backups(&state).expect("journal");
     assert_eq!(list.len(), backup::KEEP_BACKUPS);

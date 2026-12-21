@@ -11,7 +11,6 @@ use std::fs;
 use std::io::Read;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::thread;
 use std::time::{Duration, Instant};
 
 use lade_protocol::client::{
@@ -716,7 +715,6 @@ fn a_client_that_stops_reading_is_dropped_and_the_next_one_resyncs() {
         total < 16 << 20,
         "the slow link received {total} bytes; the queue bound is 8 MiB"
     );
-    thread::sleep(Duration::from_millis(100));
     drop(next);
     service.shutdown();
 }
