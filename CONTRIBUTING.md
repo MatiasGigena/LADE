@@ -27,8 +27,9 @@ python3 scripts/check-pins.py                              # check local toolcha
 ```
 
 Use `./scripts/cargo` (not a system `cargo`) so the pinned toolchain in `.tools/` is used. `check-pins.py` also
-compares native package versions with the supported baseline; on other hosts `--portable` skips that part (this is
-what `./scripts/verify` runs).
+compares native package versions with the supported baseline; on other hosts `--portable` skips that part and
+accepts a patch release of the pinned Node and npm (this is what `./scripts/verify` runs; CI installs the exact
+`.node-version`, and `scripts/bundle` requires it for a release).
 
 The pre-commit hook in `.githooks/pre-commit` runs only the worker lint (`npm --prefix packages/pi-worker run lint`)
 against the working directory. It is not enabled automatically; the `git config` line above opts in.
