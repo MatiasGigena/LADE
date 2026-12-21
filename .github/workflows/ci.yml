@@ -25,9 +25,10 @@ jobs:
           LADE_REQUIRE_SANDBOX: "1"
           LADE_REQUIRE_LADED: "1"
         run: ./scripts/verify
-      - name: GTK display tests under Xvfb (ignored by scripts/verify)
+      - name: GTK display tests under Xvfb (ignored by scripts/verify), the workflow test included
         env:
           LADE_CAPTURE_DIR: ${{ runner.temp }}/captures
+          LADE_REQUIRE_LADED: "1"
         run: xvfb-run -a ./scripts/cargo test -p lade-desktop --locked -- --ignored
       - name: Upload the fixture screenshots for review
         if: always()
