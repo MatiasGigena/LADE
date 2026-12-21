@@ -400,6 +400,13 @@ fn process_limit_is_enforced_inside_the_sandbox_and_cannot_be_raised() {
     let out = String::from_utf8_lossy(&outcome.output_tail);
     assert_eq!(outcome.exit_code, Some(0), "{out}");
     assert!(out.contains("nproc=32/32\n"), "{out}");
+    assert!(out.contains("raise_refused\n"), "{out}");
+    if rustix::process::geteuid().is_root() {
+        // The kernel does not apply RLIMIT_NPROC to root (limitations.md): the limit is set and
+        // locked, but forks are not refused.
+        eprintln!("skipped the fork refusal check: running as root");
+        return;
+    }
     let forked: u32 = out
         .split("forked=")
         .nth(1)
@@ -408,7 +415,6 @@ fn process_limit_is_enforced_inside_the_sandbox_and_cannot_be_raised() {
     // The program itself and the PID-namespace init also count.
     assert!((24..32).contains(&forked), "{out}");
     assert!(out.contains("error=EAGAIN\n"), "{out}");
-    assert!(out.contains("raise_refused\n"), "{out}");
 }
 
 #[test]

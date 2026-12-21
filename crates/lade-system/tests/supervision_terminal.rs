@@ -193,16 +193,26 @@ fn seccomp_refuses_terminal_input_injection_and_pwd_is_the_shells_own() {
 /// though the sandbox's launch gate is a non-interactive bash, which drops an inherited `PS1`.
 #[test]
 fn prompt_names_lade_and_the_terminal_mode() {
+    // `\$` in PS1 is `#` for root.
+    let sigil = if rustix::process::geteuid().is_root() {
+        '#'
+    } else {
+        '$'
+    };
     for (tag, writable, prompt) in [
-        ("term-prompt-rw", true, "[lade] worktree$ "),
-        ("term-prompt-ro", false, "[lade read-only] worktree$ "),
+        ("term-prompt-rw", true, format!("[lade] worktree{sigil} ")),
+        (
+            "term-prompt-ro",
+            false,
+            format!("[lade read-only] worktree{sigil} "),
+        ),
     ] {
         let Some(fx) = Fixture::new(tag) else {
             return;
         };
         let terminal = fx.open(writable);
         let mut seen = String::new();
-        read_until(&terminal, &mut seen, prompt);
+        read_until(&terminal, &mut seen, &prompt);
         assert!(!seen.contains("bash-"), "{seen:?}");
     }
 }
