@@ -8,7 +8,8 @@
 mod adapters_support;
 
 use std::io::{Read, Write};
-use std::net::{Shutdown, TcpListener};
+use std::net::{Ipv4Addr, Shutdown, SocketAddrV4, TcpListener};
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -19,6 +20,7 @@ use adapters_support::TempDir;
 use lade_system::supervision::gateway::{
     EgressPolicy, EgressRule, Gateway, MAX_HEADER_BYTES, UpstreamProxy,
 };
+use rustix::net::{AddressFamily, SocketFlags, SocketType};
 
 fn local_rule(port: u16) -> EgressRule {
     EgressRule {
@@ -45,6 +47,22 @@ fn echo_server() -> u16 {
         }
     });
     port
+}
+
+/// A local port that refuses connections for as long as the socket is held: bound, so that no other
+/// test gets it, but never listening. Closing a listener instead leaves its port free for another
+/// test, and still open while a process forked by another test has yet to exec.
+fn refusing_port() -> (OwnedFd, u16) {
+    let socket = rustix::net::socket_with(
+        AddressFamily::INET,
+        SocketType::STREAM,
+        SocketFlags::CLOEXEC,
+        None,
+    )
+    .unwrap();
+    rustix::net::bind(&socket, &SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let address = SocketAddrV4::try_from(rustix::net::getsockname(&socket).unwrap()).unwrap();
+    (socket, address.port())
 }
 
 fn connect(socket: &Path, request: &[u8]) -> (UnixStream, String) {
@@ -290,52 +308,40 @@ fn upstream_proxy_failures_name_their_cause() {
         stream
             .write_all(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n")
             .unwrap();
-        drop(proxy);
     });
-    let socket = tmp.path().join("run/gw.sock");
-    let gateway = Gateway::start(
-        &socket,
-        EgressPolicy::https_hosts(&["api.example.test"]),
-        UpstreamProxy::from_vars(Some(&format!("http://127.0.0.1:{proxy_port}")), None),
-    )
-    .unwrap();
-    let request = b"CONNECT api.example.test:443 HTTP/1.1\r\n\r\n";
-    let (_, head) = connect(&socket, request);
-    assert_eq!(status_line(&head), "HTTP/1.1 502 Bad Gateway");
-    assert!(
-        head.contains("X-Lade-Decision: proxy_refused\r\n"),
-        "{head}"
-    );
+    let (_unreachable, unreachable_port) = refusing_port();
+    for (proxy, decision) in [
+        (format!("http://127.0.0.1:{proxy_port}"), "proxy_refused"),
+        (
+            format!("http://127.0.0.1:{unreachable_port}"),
+            "proxy_unreachable",
+        ),
+        (
+            "http://proxy.invalid:3128".to_owned(),
+            "proxy_resolution_failed",
+        ),
+    ] {
+        let socket = tmp.path().join(format!("run/{decision}.sock"));
+        let _gateway = Gateway::start(
+            &socket,
+            EgressPolicy::https_hosts(&["api.example.test"]),
+            UpstreamProxy::from_vars(Some(&proxy), None),
+        )
+        .unwrap();
+        let (_, head) = connect(&socket, b"CONNECT api.example.test:443 HTTP/1.1\r\n\r\n");
+        assert_eq!(status_line(&head), "HTTP/1.1 502 Bad Gateway");
+        assert!(
+            head.contains(&format!("X-Lade-Decision: {decision}\r\n")),
+            "{head}"
+        );
+    }
     refusing.join().unwrap();
-    let (_, head) = connect(&socket, request);
-    assert!(
-        head.contains("X-Lade-Decision: proxy_unreachable\r\n"),
-        "{head}"
-    );
-    drop(gateway);
-
-    let socket = tmp.path().join("run/gw2.sock");
-    let _gateway = Gateway::start(
-        &socket,
-        EgressPolicy::https_hosts(&["api.example.test"]),
-        UpstreamProxy::from_vars(Some("http://proxy.invalid:3128"), None),
-    )
-    .unwrap();
-    let (_, head) = connect(&socket, request);
-    assert!(
-        head.contains("X-Lade-Decision: proxy_resolution_failed\r\n"),
-        "{head}"
-    );
 }
 
 #[test]
 fn unreachable_destination_is_bad_gateway() {
     let tmp = TempDir::new("gw-unreach");
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let (_unreachable, port) = refusing_port();
     let socket = tmp.path().join("run/gw.sock");
     let _gateway = Gateway::start(
         &socket,
