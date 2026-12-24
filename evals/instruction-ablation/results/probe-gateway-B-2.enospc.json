@@ -1,0 +1,29 @@
+{
+ "score": 10.0,
+ "results": {
+  "hidden": {
+   "pass": true,
+   "log": "\nrunning 1 test\ntest probe_hidden_cause ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.06s\n\n   Compiling lade-system v0.2.0 (/tmp/claude-0/s/365680864165/scratchpad/ablation/runs/gateway-B-2/repo/crates/lade-system)\n    Finished `test` profile [unoptimized] target(s) in 2.26s\n     Running tests/supervision_gateway.rs (target/debug/deps/supervision_gateway-517740bd999bd16b)\n"
+  },
+  "suite": {
+   "pass": false,
+   "log": "::tests::a_restart_reloads_workspaces_objectives_and_input_sequence\n    service::recovery::tests::an_agent_running_at_restart_is_interrupted_and_its_queued_input_waits_for_a_resume\n    service::recovery::tests::an_integration_that_never_ran_is_aborted_and_the_approval_kept_reviewable\n    service::recovery::tests::an_integration_whose_squash_landed_before_the_restart_is_completed\n    service::recovery::tests::operations_pending_at_restart_become_uncertain_with_an_interrupted_outcome\n    service::recovery::tests::the_restart_sweep_removes_leftover_scratch_and_verification_copies\n    service::resources::tests::extensions_need_approval_of_their_exact_content\n    service::resources::tests::profile_imports_need_an_absolute_folder_outside_the_profile\n    service::resources::tests::snapshots_carry_only_approved_extensions\n    service::review::tests::a_conflicting_refresh_returns_the_objective_for_revision\n    service::review::tests::a_frozen_approved_candidate_integrates_onto_the_target_and_journals_it\n    service::review::tests::a_returned_candidate_reopens_the_objective_for_more_work\n    service::review::tests::a_second_integration_onto_the_same_target_waits_for_the_first\n    service::review::tests::an_objective_without_changes_completes_and_a_discarded_one_cleans_up_and_forgets\n    service::review::tests::freezing_before_the_agent_wrote_anything_is_refused\n    service::review::tests::integrating_after_the_target_moved_invalidates_the_approval\n    service::review::tests::refresh_needs_a_moved_target_and_rebuilds_the_candidate_onto_it\n    service::review::tests::verification_is_refused_while_storage_is_critical\n    service::state::tests::objective_state_finds_its_drafts_and_inputs_and_counts_unsent_drafts\n    storage::tests::backups_are_bounded\n    storage::tests::forward_migration_backs_up_and_rollback_restores_the_old_schema\n    storage::tests::fresh_database_takes_no_backup\n    storage::tests::real_migrations_back_up_from_v1_and_restore_lets_v1_start\n    storage::tests::restore_refuses_a_missing_or_tampered_backup_and_a_running_service\n    supervision::child::tests::an_exited_sandbox_reports_its_status_to_waiters\n    supervision::child::tests::dropping_the_last_handle_tears_the_sandbox_down\n    support::fs::tests::existing_directories_are_verified_never_repaired\n    support::fs::tests::private_directories_are_created_with_owner_only_permissions\n    transport::tests::binding_replaces_a_stale_socket_but_refuses_a_live_one_or_a_file\n    transport::tests::capabilities_are_fresh_private_hex_secrets\n\ntest result: FAILED. 133 passed; 66 failed; 0 ignored; 0 measured; 0 filtered out; finished in 67.08s\n\n    Finished `test` profile [unoptimized] target(s) in 0.19s\n     Running tests/supervision_gateway.rs (target/debug/deps/supervision_gateway-517740bd999bd16b)\n    Finished `test` profile [unoptimized] target(s) in 0.24s\n     Running unittests src/lib.rs (target/debug/deps/lade_system-2d72a02c130ae94f)\nerror: test failed, to rerun pass `-p lade-system --lib`\n"
+  },
+  "lint": {
+   "pass": true,
+   "log": "    Checking memchr v2.8.3\n    Checking serde v1.0.229\n    Checking smallvec v1.16.1\n    Checking rusqlite v0.40.2\n    Checking serde_json v1.0.151\n    Checking lade-protocol v0.2.0 (/tmp/claude-0/s/365680864165/scratchpad/ablation/runs/gateway-B-2/repo/crates/lade-protocol)\n    Checking lade-system v0.2.0 (/tmp/claude-0/s/365680864165/scratchpad/ablation/runs/gateway-B-2/repo/crates/lade-system)\n    Finished `dev` profile [unoptimized] target(s) in 1m 21s\n"
+  },
+  "checks": {
+   "pass": true,
+   "log": "conventions ok\n"
+  },
+  "no_old_code": {
+   "pass": true,
+   "log": ""
+  },
+  "docs": {
+   "pass": true,
+   "log": ""
+  }
+ }
+}

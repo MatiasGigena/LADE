@@ -1,0 +1,8 @@
+{
+ "c0": 3,
+ "c1": 2,
+ "c2": 1,
+ "c3": 1,
+ "notes": "Mapping is correct, including early tunnel bytes and timeouts (I/O errors map to Handshake). Status is logged only for proxy_refused and credentials stay out of logs. Tests are good. The deduction is for the stray .tools symlink in the diff and the Denial wrapper enum, which adds some complexity.",
+ "score": 7.0
+}

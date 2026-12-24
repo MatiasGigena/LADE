@@ -34,11 +34,13 @@ Completed bytes transfer to the caller under its own bounded queue. Transport li
 transfers. These are staging bounds, not pi logical-content limits; larger content uses service-owned artifacts
 and paging, never an automatic unbounded disk spill.
 
-Outbound budgets are 8 MiB/256 frames per direction and 32 MiB service-wide; replay is bounded to 16 MiB/10,000
-events. Reserve 1 MiB and 16 slots per outbound link for cancellation/control, and 4 MiB service-wide. Producers
-obtain capacity before serialization. Overflow causes explicit backpressure, resync or failure, not semantic loss;
-control cannot preempt bytes already in an ordered frame. See [performance budgets](../planning/performance-budgets.md)
-and the [service implementation](service.md) for targets and enforcement.
+Each client link has one outbound queue of at most 256 frames or 8 MiB of encoded frames; producers queue frames
+already encoded and re-decoded. The service never blocks on a client: on overflow it discards the queue, sends one
+final `service.notice {code: "link_overflow"}` and closes the link, and the client resyncs from `snapshot`. A closing
+notice replaces whatever is queued, so it is never stuck behind data. With a single controlling lease the link bound
+is also the service-wide bound, inside the 32 MiB budget of the [performance budgets](../planning/performance-budgets.md).
+There is no replay cache: after a reconnect or a sequence gap the client re-queries `snapshot`. Details and the
+slow-client test are in the [service implementation](service.md#admission-transport).
 
 ### Schema subset
 

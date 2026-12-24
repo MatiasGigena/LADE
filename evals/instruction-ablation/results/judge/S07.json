@@ -1,0 +1,8 @@
+{
+ "c0": 2,
+ "c1": 2,
+ "c2": 1,
+ "c3": 1,
+ "notes": "Handler focuses the Objectives region and switches the compact layout first, which is sound. Keybinding table, Shortcuts dialog, user guide and acceptance doc are covered. Tests check the default and label only, not focus behavior. Adds a stray .tools symlink, and the user-guide line is badly wrapped.",
+ "score": 6.0
+}

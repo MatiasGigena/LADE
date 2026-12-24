@@ -1,0 +1,8 @@
+{
+ "c0": 3,
+ "c1": 2,
+ "c2": 1,
+ "c3": 1,
+ "notes": "Mapping covers all four causes, early tunnel bytes, and timeouts, and the status is logged without credentials. Tests are added. Style is a bit noisy: a stray .tools symlink was committed, the Refusal constructor refactor touches many unrelated sites, and strict status parsing goes beyond the task.",
+ "score": 7.0
+}

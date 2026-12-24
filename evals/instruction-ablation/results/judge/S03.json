@@ -1,0 +1,8 @@
+{
+ "c0": 3,
+ "c1": 2,
+ "c2": 1,
+ "c3": 1,
+ "notes": "Mapping covers resolution, unreachable, handshake (I/O, timeout, EOF, garbled), and refused (non-2xx, early bytes). Status logged without credentials. Integration and unit tests added. Stray .tools symlink included in diff; extra OpenFailure wrapper is slightly heavy, but code is otherwise idiomatic.",
+ "score": 7.0
+}

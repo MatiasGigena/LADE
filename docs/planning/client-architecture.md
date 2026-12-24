@@ -1,6 +1,6 @@
 # Selected graphical client: GTK4 native
 
-**Status: approved decision, not production authorization.** The maintainer explicitly selected **“Yes—select GTK4 native”** after reviewing the minimal comparison and styling implications. This supersedes the earlier provisional recommendation, not its evidence limitations.
+**Status: approved decision, since implemented** as `crates/lade-desktop`; open gates are in [acceptance status](../implementation/acceptance-status.md). The maintainer explicitly selected **“Yes—select GTK4 native”** after reviewing the minimal comparison and styling implications. This supersedes the earlier provisional recommendation, not its evidence limitations.
 
 ## Decision
 

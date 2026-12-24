@@ -1,0 +1,8 @@
+{
+ "c0": 3,
+ "c1": 2,
+ "c2": 1,
+ "c3": 1,
+ "notes": "Dispatch calls go_to_region, which shows the region in compact layout then focuses it. Table entry, docs and tests cover listing. Tests only cover the table, not focus. Minor deductions: stray .tools symlink in the diff, and go_to_region partly duplicates cycle_regions logic.",
+ "score": 7.0
+}

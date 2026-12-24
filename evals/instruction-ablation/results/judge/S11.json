@@ -1,0 +1,8 @@
+{
+ "c0": 3,
+ "c1": 2,
+ "c2": 1,
+ "c3": 1,
+ "notes": "Mapping covers resolution, unreachable, handshake (I/O, timeout, incomplete head) and refused (non-2xx, early bytes). Status is logged and credentials are never logged. Tests are added. Minus: stray .tools symlink in the diff, and a Refusal field churn across many sites; the strict status parser is somewhat heavy.",
+ "score": 7.0
+}

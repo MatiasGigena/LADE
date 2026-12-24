@@ -1,0 +1,8 @@
+{
+ "c0": 3,
+ "c1": 2,
+ "c2": 1,
+ "c3": 1,
+ "notes": "Focus works in regular and compact layouts via reveal_region; entry added to the central table, so the Shortcuts dialog picks it up, plus user guide and acceptance doc. Tests added (one needs a display). Minus: stray .tools symlink committed, and run_action visibility widened for the test.",
+ "score": 7.0
+}

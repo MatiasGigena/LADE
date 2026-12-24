@@ -1,0 +1,29 @@
+{
+ "score": 12.0,
+ "results": {
+  "hidden": {
+   "pass": 4,
+   "log": "   Compiling lade-desktop v0.2.0 (/tmp/claude-0/s/365680864165/scratchpad/ablation/runs/keybinding-A-1/repo/crates/lade-desktop)\n    Finished `test` profile [unoptimized] target(s) in 11.95s\n     Running unittests src/main.rs (target/debug/deps/lade_desktop-496c0d258d193092)\n\nrunning 4 tests\ntest presentation::keys::probe::probe_default_is_ctrl_0_and_rebindable ... ok\ntest presentation::keys::probe::probe_ids_actions_and_defaults_stay_unique ... ok\ntest presentation::keys::probe::probe_rebinds_through_the_config_file ... ok\ntest presentation::keys::probe::probe_rejects_conflicting_or_reserved_rebinds ... ok\n\ntest result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 297 filtered out; finished in 0.01s\n\n"
+  },
+  "suite": {
+   "pass": true,
+   "log": "display\ntest views::tests::panes::activity_states_what_the_agent_is_doing ... ignored, requires a graphical display\ntest views::tests::panes::closing_without_unsaved_text_needs_no_confirmation ... ignored, requires a graphical display\ntest views::tests::panes::every_rebindable_action_has_a_shortcut_that_follows_the_keymap ... ignored, requires a graphical display\ntest views::tests::panes::the_activity_log_shows_history_and_streamed_text ... ignored, requires a graphical display\ntest views::tests::panes::the_header_names_the_connection_and_switches_the_main_view ... ignored, requires a graphical display\ntest views::tests::panes::the_inspector_tabs_show_the_objective_its_checks_and_its_drafts ... ignored, requires a graphical display\ntest views::tests::panes::the_rail_lists_objectives_and_selecting_one_shows_it_in_the_workbench ... ignored, requires a graphical display\ntest views::tests::panes::the_session_sections_show_the_model_and_the_resources_awaiting_approval ... ignored, requires a graphical display\ntest views::tests::panes::the_terminal_pane_offers_to_open_a_terminal_for_the_objective ... ignored, requires a graphical display\ntest views::tests::widgets::a_dialog_lists_its_errors_and_cancel_closes_it ... ignored, requires a graphical display\ntest views::tests::widgets::a_disclosure_shows_its_child_only_while_open_and_reports_toggles ... ignored, requires a graphical display\ntest views::tests::widgets::a_heading_needs_no_more_width_when_given_any_height ... ignored, requires a graphical display\ntest views::tests::widgets::a_limited_input_refuses_edits_past_its_limit_and_says_so ... ignored, requires a graphical display\ntest views::tests::widgets::a_rebuild_keeps_focus_on_the_widget_with_the_same_key ... ignored, requires a graphical display\ntest views::tests::widgets::action_rows_show_why_an_action_is_disabled_and_hide_what_is_not_offered ... ignored, requires a graphical display\ntest views::tests::widgets::an_empty_dropdown_shows_its_placeholder_and_cannot_be_used ... ignored, requires a graphical display\ntest views::tests::widgets::inline_messages_put_details_behind_a_disclosure ... ignored, requires a graphical display\ntest views::tests::widgets::list_and_compact_actions_follow_the_same_availability_rules ... ignored, requires a graphical display\ntest views::viewer::tests::diff_colours_are_the_stylesheet_tokens ... ok\ntest transport::tests::real_service_workspace_objective_execution_and_change_set ... ok\ntest transport::tests::fake_server_handshake_gap_resync_reconnect_and_lease_refusal ... ok\ntest transport::tests::missing_service_without_spawn_reports_unavailable ... ok\n\ntest result: ok. 271 passed; 0 failed; 26 ignored; 0 measured; 0 filtered out; finished in 5.62s\n\n   Compiling lade-desktop v0.2.0 (/tmp/claude-0/s/365680864165/scratchpad/ablation/runs/keybinding-A-1/repo/crates/lade-desktop)\n    Finished `test` profile [unoptimized] target(s) in 9.11s\n     Running unittests src/main.rs (target/debug/deps/lade_desktop-496c0d258d193092)\n"
+  },
+  "lint": {
+   "pass": true,
+   "log": "    Checking lade-protocol v0.2.0 (/tmp/claude-0/s/365680864165/scratchpad/ablation/runs/keybinding-A-1/repo/crates/lade-protocol)\n    Checking lade-desktop v0.2.0 (/tmp/claude-0/s/365680864165/scratchpad/ablation/runs/keybinding-A-1/repo/crates/lade-desktop)\n    Finished `dev` profile [unoptimized] target(s) in 32.50s\n"
+  },
+  "checks": {
+   "pass": true,
+   "log": "conventions ok\n"
+  },
+  "dispatched": {
+   "pass": true,
+   "log": ""
+  },
+  "docs": {
+   "pass": true,
+   "log": ""
+  }
+ }
+}

@@ -21,6 +21,14 @@
     }
   ],
   "rules": {
+    "typescript/no-explicit-any": "error",
+    "typescript/consistent-type-imports": [
+      "error",
+      {
+        "disallowTypeAnnotations": true,
+        "prefer": "type-imports"
+      }
+    ],
     "oxc/no-accumulating-spread": "error",
     "anti-slop/no-array-filter-map": "error",
     "anti-slop/no-reduce-accumulator-copy": "error",
@@ -43,11 +51,15 @@
   },
   "overrides": [
     {
-      "files": ["src/schema.ts"],
+      "files": [
+        "src/schema.ts"
+      ],
       "rules": {
         "anti-slop/no-runtime-typeof": [
           "error",
-          { "allowInTypeGuards": true }
+          {
+            "allowInTypeGuards": true
+          }
         ]
       }
     }

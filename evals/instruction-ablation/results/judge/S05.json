@@ -1,0 +1,8 @@
+{
+ "c0": 3,
+ "c1": 2,
+ "c2": 1,
+ "c3": 1,
+ "notes": "Handler focuses Objectives region and switches compact layout first, mirroring cycling. Table entry feeds the Shortcuts dialog; docs updated. Tests cover defaults, rebinding, persistence. Deduction: stray .tools symlink committed into the diff, otherwise minimal and idiomatic.",
+ "score": 7.0
+}

@@ -2,7 +2,7 @@
 
 What of the pinned pi workflow (`@earendil-works/pi-coding-agent@1.6.0`) is usable through LADE, mapped from the
 pi compatibility decision and the
-IMP-011 scope ([spec §5](spec.md#imp-011)). Every promise is in exactly one class:
+IMP-011 scope ([spec §5](spec.md#imp-011--complete-pi-session-resource-extension-and-provider-compatibility)). Every promise is in exactly one class:
 
 - **Supported** — works through LADE and is covered by the named test (evidence level in brackets, as defined in
   [acceptance-status.md](acceptance-status.md#evidence-levels)).

@@ -1,0 +1,8 @@
+{
+ "c0": 3,
+ "c1": 2,
+ "c2": 1,
+ "c3": 1,
+ "notes": "Dispatch calls show_and_focus_region, handling compact layout, so focus really moves. Shortcut is in the keybinding table (Shortcuts dialog), the user guide and acceptance status. Tests cover default label and table. Minus: a stray .tools symlink was committed, and a docs line was left long.",
+ "score": 7.0
+}

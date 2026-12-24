@@ -1,0 +1,8 @@
+{
+ "c0": 3,
+ "c1": 2,
+ "c2": 1,
+ "c3": 1,
+ "notes": "Mapping is correct, including early tunnel bytes (Refused with status), timeouts and empty resolution. Only the status is logged, never headers or credentials. Unit and integration tests were added. Minor c3 deductions: a stray `.tools` symlink was committed, and the Denial wrapper plus the strict response_status parser add some extra machinery.",
+ "score": 7.0
+}

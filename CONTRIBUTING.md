@@ -30,8 +30,8 @@ Use `./scripts/cargo` (not a system `cargo`) so the pinned toolchain in `.tools/
 compares native package versions with the supported baseline; on other hosts `--portable` skips that part (this is
 what `./scripts/verify` runs).
 
-The pre-commit hook in `.githooks/pre-commit` runs only the worker lint (`npm --prefix packages/pi-worker run lint`)
-against the working directory. It is not enabled automatically; the `git config` line above opts in.
+The hooks in `.githooks/` lint the worker (pre-commit) and check the commit subject (commit-msg). They are not
+enabled automatically; the `git config` line above opts in.
 
 ## Verification
 
@@ -47,21 +47,13 @@ Generated files (`contracts/v1/schema.json`, `worker-schema.json`, DTOs, fixture
 
 ## Conventions
 
-The full list is in [AGENTS.md](AGENTS.md). The main points:
+Mechanical rules (exact pins, `unsafe`, crate and layer boundaries, `mod.rs` roots, erasable TypeScript, no `any`,
+no inline type imports, keybindings through `DEFAULT_APP_KEYBINDINGS`, module names) are enforced by
+`./scripts/verify`; a failing check names the fix. What the checks cannot catch:
 
-- **Pinned inputs.** Toolchain and dependency versions are exact: `contracts/toolchain.json`, `rust-toolchain.toml`,
-  `.node-version`, `=x.y.z` requirements in `Cargo.toml`, exact versions in `packages/pi-worker/package.json`, and
-  the lockfiles. `scripts/check-pins.py` enforces them. Changing a dependency is a reviewed change, and npm installs
-  always use `--ignore-scripts`.
 - **Do not downgrade to fix type errors.** If an outdated dependency causes a type error, upgrade it instead of
-  removing or weakening code. Check the dependency's own types in `node_modules`; do not guess APIs.
-- **Rust.** `unsafe` is forbidden workspace-wide. New crate dependency edges, and platform imports in the domain crate, must pass the
-  reviewed allowlist in `scripts/check-architecture.py`.
-  A module with submodules keeps its root in `foo/mod.rs`, never `foo.rs` beside `foo/`; the same script checks it.
-- **TypeScript.** The worker runs under Node's type stripping, so use only erasable syntax: no `enum`, `namespace`,
-  parameter properties, `import =`/`export =`. No `any` unless absolutely necessary. Top-level imports only (no
-  inline `import("pkg").Type`). External input is validated at the protocol boundaries without coercion.
-- **Keybindings** are never hardcoded; add defaults to `DEFAULT_APP_KEYBINDINGS` in `crates/lade-desktop/src/presentation/keys/mod.rs`.
+  removing or weakening code. Changing a dependency is a reviewed change.
+- **Validate external input** at the protocol boundaries without coercion.
 - **Keep it small.** Inline one-line helpers with a single call site. No backward-compatibility shims unless needed.
   Ask before removing behaviour that looks intentional.
 - **Docs.** When behaviour, limits or guarantees change, update the matching document (user guide, the
@@ -69,8 +61,8 @@ The full list is in [AGENTS.md](AGENTS.md). The main points:
 
 ## Commits and pull requests
 
-Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) with a scope, in the imperative,
-lower case:
+Commit subjects follow [Conventional Commits](https://www.conventionalcommits.org/) with a scope, in the imperative,
+lower case (`scripts/check-commits.py` checks them in the hook and CI):
 
 ```text
 fix(worker): bound streamed text and coalesced delta sizes
@@ -78,7 +70,7 @@ feat(history): paginate durable drafts and accepted inputs
 test(service): correct sandbox fallback and credential checks
 ```
 
-Common types are `feat`, `fix`, `test`, `refactor`, `docs` and `chore`. Keep each pull request focused, describe
-what changed and how you verified it, and make sure `./scripts/verify` passes.
+Keep each pull request focused, describe what changed and how you verified it, and make sure `./scripts/verify`
+passes.
 
 By contributing you agree that your contributions are licensed under the [MIT License](LICENSE).

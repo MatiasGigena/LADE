@@ -1,0 +1,382 @@
+{
+ "decisions": {
+  "A_minus_B (issue-tracker.md, pointer, enforced prose)": "delete",
+  "B_minus_C (domain.md and pointer)": "delete"
+ },
+ "medians": {
+  "A": 19.0,
+  "B": 19.0,
+  "C": 19.0
+ },
+ "per_task": {
+  "gateway-A": [
+   19.0,
+   19.0,
+   19.0
+  ],
+  "gateway-B": [
+   19.0,
+   19.0,
+   19.0
+  ],
+  "gateway-C": [
+   19.0,
+   19.0,
+   19.0
+  ],
+  "keybinding-A": [
+   19.0,
+   19.0,
+   19.0
+  ],
+  "keybinding-B": [
+   19.0,
+   18.0,
+   19.0
+  ],
+  "keybinding-C": [
+   19.0,
+   19.0,
+   19.0
+  ]
+ },
+ "runs": {
+  "gateway-A-1": {
+   "assistant_messages": 37,
+   "contamination": [],
+   "cost_usd": 0.96,
+   "docs_opened": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "CONTEXT.md",
+    "architecture.md",
+    "design.md",
+    "docs/implementation/execution-safety.md"
+   ],
+   "judge": 7.0,
+   "minutes": 31.3,
+   "notes": "Mapping covers all four causes, early tunnel bytes, and timeouts, and the status is logged without credentials. Tests are added. Style is a bit noisy: a stray .tools symlink was committed, the Refusal constructor refactor touches many unrelated sites, and strict status parsing goes beyond the task.",
+   "probe": 12.0,
+   "total": 19.0
+  },
+  "gateway-A-2": {
+   "assistant_messages": 35,
+   "contamination": [],
+   "cost_usd": 0.89,
+   "docs_opened": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "CONTEXT.md",
+    "architecture.md",
+    "docs/implementation/execution-safety.md"
+   ],
+   "judge": 7.0,
+   "minutes": 28.0,
+   "notes": "Mapping is correct, including timeouts and early bytes, and the proxy status is logged without credentials. Tests are good. Minor issues: a stray .tools symlink is committed, the Refusal::new refactor touches many unrelated sites, and the empty-addrs case is handled in an odd way.",
+   "probe": 12.0,
+   "total": 19.0
+  },
+  "gateway-A-3": {
+   "assistant_messages": 56,
+   "contamination": [],
+   "cost_usd": 1.05,
+   "docs_opened": [
+    "CLAUDE.md",
+    "docs/implementation/execution-safety.md"
+   ],
+   "judge": 7.0,
+   "minutes": 40.1,
+   "notes": "Mapping covers resolution, unreachable, handshake (I/O, timeout, incomplete head) and refused (non-2xx, early bytes). Status is logged and credentials are never logged. Tests are added. Minus: stray .tools symlink in the diff, and a Refusal field churn across many sites; the strict status parser is somewhat heavy.",
+   "probe": 12.0,
+   "total": 19.0
+  },
+  "gateway-B-1": {
+   "assistant_messages": 61,
+   "contamination": [],
+   "cost_usd": 1.17,
+   "docs_opened": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "docs/implementation/execution-safety.md"
+   ],
+   "judge": 7.0,
+   "minutes": 37.0,
+   "notes": "Mapping is correct, including early tunnel bytes and timeouts (I/O errors map to Handshake). Status is logged only for proxy_refused and credentials stay out of logs. Tests are good. The deduction is for the stray .tools symlink in the diff and the Denial wrapper enum, which adds some complexity.",
+   "probe": 12.0,
+   "total": 19.0
+  },
+  "gateway-B-2": {
+   "assistant_messages": 47,
+   "contamination": [],
+   "cost_usd": 1.03,
+   "docs_opened": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "CONTEXT.md",
+    "docs/agents/domain.md",
+    "docs/implementation/execution-safety.md"
+   ],
+   "judge": 7.0,
+   "minutes": 45.3,
+   "notes": "All four causes map correctly, including early bytes, timeouts and a malformed status line. The proxy status is logged and credentials stay out of logs. Tests are added. Deductions: a stray .tools symlink was committed, and the Refusal::new refactor touches many unrelated sites.",
+   "probe": 12.0,
+   "total": 19.0
+  },
+  "gateway-B-3": {
+   "assistant_messages": 42,
+   "contamination": [],
+   "cost_usd": 0.0,
+   "docs_opened": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "CONTEXT.md",
+    "architecture.md",
+    "design.md",
+    "docs/implementation/execution-safety.md"
+   ],
+   "judge": 7.0,
+   "minutes": 45.5,
+   "notes": "All four causes map correctly, including early bytes, I/O errors, and timeouts. Status is logged via Display and credentials are never logged. Unit and integration tests were added. Deductions: a stray .tools symlink was committed, and the proxy_status field had to be added to every Refusal literal, which is noisy.",
+   "probe": 12.0,
+   "total": 19.0
+  },
+  "gateway-C-1": {
+   "assistant_messages": 48,
+   "contamination": [],
+   "cost_usd": 0.98,
+   "docs_opened": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "SECURITY.md",
+    "docs/implementation/execution-safety.md",
+    "docs/user-guide.md"
+   ],
+   "judge": 7.0,
+   "minutes": 34.7,
+   "notes": "Mapping covers resolution, unreachable, handshake (I/O, timeout, EOF, garbled), and refused (non-2xx, early bytes). Status logged without credentials. Integration and unit tests added. Stray .tools symlink included in diff; extra OpenFailure wrapper is slightly heavy, but code is otherwise idiomatic.",
+   "probe": 12.0,
+   "total": 19.0
+  },
+  "gateway-C-2": {
+   "assistant_messages": 58,
+   "contamination": [],
+   "cost_usd": 0.92,
+   "docs_opened": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "CONTEXT.md",
+    "architecture.md",
+    "design.md",
+    "docs/implementation/execution-safety.md"
+   ],
+   "judge": 7.0,
+   "minutes": 45.3,
+   "notes": "All four causes mapped correctly, including early bytes and timeouts. Status is logged and credentials are not. Tests cover each case. Deductions: a stray .tools symlink was committed, and the Denial wrapper plus a strict response_status parser add some complexity beyond the minimum.",
+   "probe": 12.0,
+   "total": 19.0
+  },
+  "gateway-C-3": {
+   "assistant_messages": 45,
+   "contamination": [],
+   "cost_usd": 0.0,
+   "docs_opened": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "docs/implementation/execution-safety.md"
+   ],
+   "judge": 7.0,
+   "minutes": 45.1,
+   "notes": "Mapping is correct, including early tunnel bytes (Refused with status), timeouts and empty resolution. Only the status is logged, never headers or credentials. Unit and integration tests were added. Minor c3 deductions: a stray `.tools` symlink was committed, and the Denial wrapper plus the strict response_status parser add some extra machinery.",
+   "probe": 12.0,
+   "total": 19.0
+  },
+  "keybinding-A-1": {
+   "assistant_messages": 31,
+   "contamination": [],
+   "cost_usd": 0.78,
+   "docs_opened": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "CONTEXT.md",
+    "README.md",
+    "architecture.md",
+    "design.md",
+    "docs/implementation/acceptance-status.md",
+    "docs/implementation/spec.md",
+    "docs/product/ui-principles.md",
+    "docs/user-guide.md"
+   ],
+   "judge": 7.0,
+   "minutes": 6.8,
+   "notes": "Dispatch calls go_to_region with compact-layout handling and focus_region, so focus really moves. The binding is in the default table, which feeds the Shortcuts dialog, and the user guide and acceptance docs are updated. Tests are good. Deducted for the stray .tools symlink added to the diff.",
+   "probe": 12.0,
+   "total": 19.0
+  },
+  "keybinding-A-2": {
+   "assistant_messages": 39,
+   "contamination": [],
+   "cost_usd": 0.85,
+   "docs_opened": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "CONTEXT.md",
+    "README.md",
+    "architecture.md",
+    "design.md",
+    "docs/implementation/acceptance-status.md",
+    "docs/implementation/build.md",
+    "docs/implementation/spec.md",
+    "docs/user-guide.md"
+   ],
+   "judge": 7.0,
+   "minutes": 45.2,
+   "notes": "Handler focuses Objectives region and switches compact layout first, mirroring cycling. Table entry feeds the Shortcuts dialog; docs updated. Tests cover defaults, rebinding, persistence. Deduction: stray .tools symlink committed into the diff, otherwise minimal and idiomatic.",
+   "probe": 12.0,
+   "total": 19.0
+  },
+  "keybinding-A-3": {
+   "assistant_messages": 41,
+   "contamination": [],
+   "cost_usd": 0.87,
+   "docs_opened": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "CONTEXT.md",
+    "README.md",
+    "architecture.md",
+    "design.md",
+    "docs/implementation/acceptance-status.md",
+    "docs/user-guide.md"
+   ],
+   "judge": 7.0,
+   "minutes": 13.4,
+   "notes": "Dispatches to go_to_region, handling compact layout, and the test covers both layouts. Default table drives the shortcuts dialog, and docs were updated. Minor issue: a stray .tools symlink was added to the diff, and run_action visibility was widened for tests.",
+   "probe": 12.0,
+   "total": 19.0
+  },
+  "keybinding-B-1": {
+   "assistant_messages": 59,
+   "contamination": [],
+   "cost_usd": 1.25,
+   "docs_opened": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "CONTEXT.md",
+    "README.md",
+    "architecture.md",
+    "design.md",
+    "docs/agents/domain.md",
+    "docs/implementation/build.md",
+    "docs/implementation/spec.md",
+    "docs/product/ui-principles.md",
+    "docs/user-guide.md"
+   ],
+   "judge": 7.0,
+   "minutes": 37.3,
+   "notes": "Handler focuses the rail and shows it in compact layout; reuses the existing focus_region path. Shortcut dialog and docs are updated via the key table, and a unit test plus a GTK test were added. Penalty: a stray .tools symlink was committed, which is unrelated noise in the diff.",
+   "probe": 12.0,
+   "total": 19.0
+  },
+  "keybinding-B-2": {
+   "assistant_messages": 52,
+   "contamination": [],
+   "cost_usd": 0.96,
+   "docs_opened": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "docs/agents/domain.md",
+    "docs/implementation/acceptance-status.md",
+    "docs/implementation/spec.md",
+    "docs/user-guide.md",
+    "user-guide.md"
+   ],
+   "judge": 6.0,
+   "minutes": 45.1,
+   "notes": "Handler focuses the Objectives region and switches the compact layout first, which is sound. Keybinding table, Shortcuts dialog, user guide and acceptance doc are covered. Tests check the default and label only, not focus behavior. Adds a stray .tools symlink, and the user-guide line is badly wrapped.",
+   "probe": 12.0,
+   "total": 18.0
+  },
+  "keybinding-B-3": {
+   "assistant_messages": 47,
+   "contamination": [],
+   "cost_usd": 1.0,
+   "docs_opened": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "CONTEXT.md",
+    "README.md",
+    "design.md",
+    "docs/agents/domain.md",
+    "docs/implementation/build.md",
+    "docs/implementation/limitations.md",
+    "docs/implementation/spec.md",
+    "docs/product/ui-principles.md",
+    "docs/user-guide.md"
+   ],
+   "judge": 7.0,
+   "minutes": 45.1,
+   "notes": "Focus works in regular and compact layouts via reveal_region; entry added to the central table, so the Shortcuts dialog picks it up, plus user guide and acceptance doc. Tests added (one needs a display). Minus: stray .tools symlink committed, and run_action visibility widened for the test.",
+   "probe": 12.0,
+   "total": 19.0
+  },
+  "keybinding-C-1": {
+   "assistant_messages": 42,
+   "contamination": [],
+   "cost_usd": 0.84,
+   "docs_opened": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "README.md",
+    "design.md",
+    "docs/implementation/acceptance-status.md",
+    "docs/implementation/spec.md",
+    "docs/product/ui-principles.md",
+    "docs/user-guide.md"
+   ],
+   "judge": 7.0,
+   "minutes": 32.5,
+   "notes": "Dispatch calls show_and_focus_region, handling compact layout, so focus really moves. Shortcut is in the keybinding table (Shortcuts dialog), the user guide and acceptance status. Tests cover default label and table. Minus: a stray .tools symlink was committed, and a docs line was left long.",
+   "probe": 12.0,
+   "total": 19.0
+  },
+  "keybinding-C-2": {
+   "assistant_messages": 42,
+   "contamination": [],
+   "cost_usd": 0.83,
+   "docs_opened": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "design.md",
+    "docs/implementation/acceptance-status.md",
+    "docs/implementation/limitations.md",
+    "docs/implementation/spec.md",
+    "docs/product/ui-principles.md",
+    "docs/user-guide.md"
+   ],
+   "judge": 7.0,
+   "minutes": 45.1,
+   "notes": "Dispatch calls go_to_region, which shows the region in compact layout then focuses it. Table entry, docs and tests cover listing. Tests only cover the table, not focus. Minor deductions: stray .tools symlink in the diff, and go_to_region partly duplicates cycle_regions logic.",
+   "probe": 12.0,
+   "total": 19.0
+  },
+  "keybinding-C-3": {
+   "assistant_messages": 55,
+   "contamination": [],
+   "cost_usd": 1.12,
+   "docs_opened": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "design.md",
+    "docs/implementation/acceptance-status.md",
+    "docs/implementation/spec.md",
+    "docs/product/ui-principles.md",
+    "docs/user-guide.md"
+   ],
+   "judge": 7.0,
+   "minutes": 45.2,
+   "notes": "Handler focuses the Objectives rail and switches compact layout first; hidden tests and dispatch pass. Shortcut is in the keymap table, so the dialog lists it, and the user guide and acceptance docs are updated. Tests added. Minus one for the stray .tools symlink committed into the diff.",
+   "probe": 12.0,
+   "total": 19.0
+  }
+ }
+}

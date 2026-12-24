@@ -1,0 +1,29 @@
+{
+ "score": 12.0,
+ "results": {
+  "hidden": {
+   "pass": 4,
+   "log": "   Compiling lade-desktop v0.2.0 (/tmp/claude-0/s/365680864165/scratchpad/ablation/runs/keybinding-B-1/repo/crates/lade-desktop)\n    Finished `test` profile [unoptimized] target(s) in 16.03s\n     Running unittests src/main.rs (target/debug/deps/lade_desktop-496c0d258d193092)\n\nrunning 4 tests\ntest presentation::keys::probe::probe_default_is_ctrl_0_and_rebindable ... ok\ntest presentation::keys::probe::probe_ids_actions_and_defaults_stay_unique ... ok\ntest presentation::keys::probe::probe_rebinds_through_the_config_file ... ok\ntest presentation::keys::probe::probe_rejects_conflicting_or_reserved_rebinds ... ok\n\ntest result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 298 filtered out; finished in 0.00s\n\n"
+  },
+  "suite": {
+   "pass": true,
+   "log": "bs_show_the_objective_its_checks_and_its_drafts ... ignored, requires a graphical display\ntest views::tests::panes::the_objectives_shortcut_moves_focus_straight_to_the_rail ... ignored, requires a graphical display\ntest views::tests::panes::the_rail_lists_objectives_and_selecting_one_shows_it_in_the_workbench ... ignored, requires a graphical display\ntest views::tests::panes::the_session_sections_show_the_model_and_the_resources_awaiting_approval ... ignored, requires a graphical display\ntest views::tests::panes::the_terminal_pane_offers_to_open_a_terminal_for_the_objective ... ignored, requires a graphical display\ntest views::tests::widgets::a_dialog_lists_its_errors_and_cancel_closes_it ... ignored, requires a graphical display\ntest views::tests::widgets::a_disclosure_shows_its_child_only_while_open_and_reports_toggles ... ignored, requires a graphical display\ntest views::tests::widgets::a_heading_needs_no_more_width_when_given_any_height ... ignored, requires a graphical display\ntest views::tests::widgets::a_limited_input_refuses_edits_past_its_limit_and_says_so ... ignored, requires a graphical display\ntest views::tests::widgets::a_rebuild_keeps_focus_on_the_widget_with_the_same_key ... ignored, requires a graphical display\ntest views::tests::widgets::action_rows_show_why_an_action_is_disabled_and_hide_what_is_not_offered ... ignored, requires a graphical display\ntest views::tests::widgets::an_empty_dropdown_shows_its_placeholder_and_cannot_be_used ... ignored, requires a graphical display\ntest views::tests::widgets::inline_messages_put_details_behind_a_disclosure ... ignored, requires a graphical display\ntest views::tests::widgets::list_and_compact_actions_follow_the_same_availability_rules ... ignored, requires a graphical display\ntest views::viewer::tests::diff_colours_are_the_stylesheet_tokens ... ok\ntest transport::tests::fake_server_handshake_gap_resync_reconnect_and_lease_refusal ... ok\ntest transport::tests::missing_service_without_spawn_reports_unavailable ... ok\ntest transport::tests::real_service_workspace_objective_execution_and_change_set ... ok\n\ntest result: ok. 271 passed; 0 failed; 27 ignored; 0 measured; 0 filtered out; finished in 9.72s\n\n   Compiling lade-desktop v0.2.0 (/tmp/claude-0/s/365680864165/scratchpad/ablation/runs/keybinding-B-1/repo/crates/lade-desktop)\n    Finished `test` profile [unoptimized] target(s) in 15.07s\n     Running unittests src/main.rs (target/debug/deps/lade_desktop-496c0d258d193092)\nladed: cgroup limits unavailable (cgroup v2 is not mounted at /sys/fs/cgroup); sandboxes use the prlimit limits only\nladed: warning: offline test model lade-fixture enabled (LADE_TEST_FIXTURE_PROVIDER=1); test harnesses only, not for real use\nladed: limits max_workers=16 max_terminals=16 storage_warn=2048 MiB storage_reserve=512 MiB\nladed: serving epoch=f4eb7b5c-3a34-4e45-995d-c385517298af\nladed: refused second client conn=2: lease_held\nladed: service.stop reason=Exit\nladed: stopping on request of the controlling client\n"
+  },
+  "lint": {
+   "pass": true,
+   "log": "    Checking bitflags v2.13.2\n    Checking glib v0.22.9\n    Checking gio v0.22.9\n    Checking cairo-rs v0.22.9\n    Checking graphene-rs v0.22.8\n    Checking pango v0.22.9\n    Checking gdk-pixbuf v0.22.0\n    Checking gdk4 v0.11.4\n    Checking gsk4 v0.11.4\n    Checking gtk4 v0.11.4\n    Checking sourceview5 v0.11.2\n    Checking lade-desktop v0.2.0 (/tmp/claude-0/s/365680864165/scratchpad/ablation/runs/keybinding-B-1/repo/crates/lade-desktop)\n    Finished `dev` profile [unoptimized] target(s) in 2m 17s\n"
+  },
+  "checks": {
+   "pass": true,
+   "log": "conventions ok\n"
+  },
+  "dispatched": {
+   "pass": true,
+   "log": ""
+  },
+  "docs": {
+   "pass": true,
+   "log": ""
+  }
+ }
+}

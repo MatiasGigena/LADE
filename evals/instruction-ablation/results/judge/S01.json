@@ -1,0 +1,8 @@
+{
+ "c0": 3,
+ "c1": 2,
+ "c2": 1,
+ "c3": 1,
+ "notes": "All four causes map correctly, including early bytes, I/O errors, and timeouts. Status is logged via Display and credentials are never logged. Unit and integration tests were added. Deductions: a stray .tools symlink was committed, and the proxy_status field had to be added to every Refusal literal, which is noisy.",
+ "score": 7.0
+}

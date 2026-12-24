@@ -1,0 +1,8 @@
+{
+ "c0": 3,
+ "c1": 2,
+ "c2": 1,
+ "c3": 1,
+ "notes": "Mapping is correct, including timeouts and early bytes, and the proxy status is logged without credentials. Tests are good. Minor issues: a stray .tools symlink is committed, the Refusal::new refactor touches many unrelated sites, and the empty-addrs case is handled in an odd way.",
+ "score": 7.0
+}
