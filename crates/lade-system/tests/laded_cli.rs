@@ -38,8 +38,22 @@ fn private_dir(path: &Path) {
         .expect("mkdir");
 }
 
+fn has_logged_serving(log: &Path, pid: u32) -> bool {
+    fs::read_to_string(log).is_ok_and(|text| {
+        text.lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .any(|r| {
+                r["pid"] == pid
+                    && r["line"]
+                        .as_str()
+                        .is_some_and(|l| l.starts_with("laded: serving epoch="))
+            })
+    })
+}
+
+/// Starts `laded` and waits for its "serving" log record, the last thing startup writes: the
+/// control socket appears before the line is printed, and stderr gets the line before the log.
 fn serve(state: &Path, run_dir: &Path, home: &Path) -> Child {
-    let _ = fs::remove_file(run_dir.join("control.sock"));
     let mut child = laded()
         .args(["serve", "--state-dir"])
         .arg(state)
@@ -52,10 +66,11 @@ fn serve(state: &Path, run_dir: &Path, home: &Path) -> Child {
         .spawn()
         .expect("spawn laded");
     let deadline = Instant::now() + Duration::from_secs(20);
-    while !run_dir.join("control.sock").exists() {
+    let log = state.join("logs/laded.log");
+    while !has_logged_serving(&log, child.id()) {
         assert!(
             Instant::now() <= deadline && !child.try_wait().is_ok_and(|s| s.is_some()),
-            "laded did not listen: {}",
+            "laded did not log that it is serving: {}",
             stop(child)
         );
         thread::sleep(Duration::from_millis(50));

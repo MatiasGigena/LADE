@@ -625,7 +625,6 @@ impl PresentationState {
                     loaded_bytes: page_len,
                     eof: page.eof,
                     version_label: page.version_label,
-                    chunked: page.chunked,
                 });
             }
         }

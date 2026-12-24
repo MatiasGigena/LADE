@@ -1,11 +1,12 @@
 //! Display wording for view-model values: labels for states and badges, times and sizes, and the
 //! Objective journey.
 
+use std::fmt::Write as _;
+
 use crate::presentation::state::model::{
     ActivityRole, ApprovalState, Attention, Basis, CandidateId, CandidateStatus, ChangeStatus,
-    DeliveryMode, DeliveryState, Execution, ExecutionState, InputSummary, Lifecycle,
-    ObjectiveDetail, Reference, ReferenceVersion, SearchScope, Side, TargetRef, Timestamp,
-    VerificationState,
+    DeliveryMode, DeliveryState, ExecutionState, Lifecycle, ObjectiveDetail, Reference,
+    ReferenceVersion, SearchScope, SessionInfo, Side, TargetRef, Timestamp, VerificationState,
 };
 
 pub fn attention_label(attention: Attention) -> &'static str {
@@ -34,33 +35,6 @@ pub fn status_pill(lifecycle: Lifecycle, attention: Attention) -> (&'static str,
         Lifecycle::CompletedNoChanges => ("✓", "Completed, no changes"),
         Lifecycle::Discarded => ("✕", "Discarded"),
         _ => (attention_sign(attention), attention_label(attention)),
-    }
-}
-
-pub fn lifecycle_label(lifecycle: Lifecycle) -> &'static str {
-    match lifecycle {
-        Lifecycle::Defined => "Defined",
-        Lifecycle::Active => "Active",
-        Lifecycle::Frozen => "Frozen for review",
-        Lifecycle::Approved => "Approved",
-        Lifecycle::Integrated => "Integrated",
-        Lifecycle::CompletedNoChanges => "Completed without changes",
-        Lifecycle::Discarded => "Discarded",
-    }
-}
-
-pub fn execution_label(execution: &Execution) -> String {
-    match execution.state {
-        ExecutionState::None => "Not started".to_owned(),
-        ExecutionState::Starting => "Starting".to_owned(),
-        ExecutionState::Running => "Running".to_owned(),
-        ExecutionState::Idle => "Idle — waiting for input".to_owned(),
-        ExecutionState::Stopping => "Stopping".to_owned(),
-        ExecutionState::Cancelled => "Cancelled".to_owned(),
-        ExecutionState::Failed => match &execution.reason {
-            Some(reason) => format!("Failed — {reason}"),
-            None => "Failed".to_owned(),
-        },
     }
 }
 
@@ -93,10 +67,7 @@ pub fn relative_time(now: Timestamp, then: Timestamp) -> String {
     clippy::cast_precision_loss,
     reason = "shown to one decimal; durations are far below 2^52 ms"
 )]
-pub fn duration_label(start: Timestamp, end: Option<Timestamp>) -> String {
-    let Some(end) = end else {
-        return "running".to_owned();
-    };
+pub fn duration_label(start: Timestamp, end: Timestamp) -> String {
     let ms = (end.0 - start.0).max(0);
     if ms < 1_000 {
         format!("{ms} ms")
@@ -145,16 +116,13 @@ pub fn verification_result(state: VerificationState) -> (&'static str, &'static 
     }
 }
 
-pub fn delivery_label(delivery: DeliveryState, blocked_reason: Option<&str>) -> String {
+pub fn delivery_label(delivery: DeliveryState) -> &'static str {
     match delivery {
-        DeliveryState::Queued => "Accepted · queued".to_owned(),
-        DeliveryState::Dispatched => "Accepted · dispatched".to_owned(),
-        DeliveryState::Received => "Accepted · received by agent".to_owned(),
-        DeliveryState::Uncertain => "Accepted · delivery uncertain — not resent".to_owned(),
-        DeliveryState::Blocked => match blocked_reason {
-            Some(reason) => format!("Accepted · blocked. {}", sentence(reason)),
-            None => "Accepted · blocked".to_owned(),
-        },
+        DeliveryState::Queued => "Queued",
+        DeliveryState::Dispatched => "Dispatched",
+        DeliveryState::Received => "Received",
+        DeliveryState::Uncertain => "Delivery uncertain",
+        DeliveryState::Blocked => "Blocked",
     }
 }
 
@@ -183,17 +151,17 @@ pub fn mode_label(mode: DeliveryMode) -> &'static str {
 pub fn mode_explanation(mode: DeliveryMode) -> &'static str {
     match mode {
         DeliveryMode::Prompt => "Starts a turn when the agent is idle.",
-        DeliveryMode::Steer => "Delivered after the current tools finish; not an instant stop.",
+        DeliveryMode::Steer => "Delivered after the current tools finish.",
         DeliveryMode::FollowUp => "Delivered after the agent finishes its current work.",
     }
 }
 
 pub fn role_label(role: ActivityRole, tool_name: Option<&str>) -> String {
     match role {
-        ActivityRole::User => "User".to_owned(),
+        ActivityRole::User => "You".to_owned(),
         ActivityRole::Assistant => "Agent".to_owned(),
         ActivityRole::Thinking => "Thinking".to_owned(),
-        ActivityRole::Tool => format!("Tool {}", tool_name.unwrap_or("call")),
+        ActivityRole::Tool => tool_name.unwrap_or("Tool").to_owned(),
         ActivityRole::System => "System".to_owned(),
     }
 }
@@ -249,6 +217,8 @@ pub fn basis_label(basis: &Basis, detail: Option<&ObjectiveDetail>) -> String {
     }
 }
 
+/// The line under the version selector and its full text for the tooltip. The selector already
+/// names the version, so the line says only what it is compared with.
 pub fn version_line(
     basis: &Basis,
     service_label: &str,
@@ -259,63 +229,89 @@ pub fn version_line(
     let full_target = format!("{} at {}", target.branch, target.commit.hex);
     match basis {
         Basis::Working => (
-            format!("Captured · may change · vs {short_target}"),
+            format!("Compared with {short_target}, may still change"),
             format!(
-                "{service_label}: working capture of ongoing work — may change. Compared with {full_target}."
+                "{service_label}: working capture of ongoing work, which may still change. Compared with {full_target}."
             ),
         ),
         Basis::Candidate { .. } => (
-            format!("Frozen · vs {short_target}"),
+            format!("Compared with {short_target}"),
             format!(
                 "{service_label}: frozen candidate ({}). Compared with {full_target}.",
                 candidate_status.map_or("frozen", self::candidate_status)
             ),
         ),
         Basis::Since { .. } => (
-            format!("Revision delta · vs {short_target}"),
-            format!("{service_label}: comparing two frozen candidates. Target {full_target}."),
+            format!(
+                "May include changes from refreshing against {}",
+                target.branch
+            ),
+            format!(
+                "{service_label}: the difference between two frozen candidates. It may include changes that came from refreshing against {full_target}, and it does not say which lines answer which feedback."
+            ),
         ),
     }
 }
 
-pub fn reference_version_label(
-    version: &ReferenceVersion,
-    detail: Option<&ObjectiveDetail>,
-) -> String {
-    match version {
-        ReferenceVersion::Working { capture_id } => {
-            format!("working capture {}", capture_id.short())
-        }
+/// Where a reference points: the file, the version and the line, as one line of text.
+pub fn reference_label(reference: &Reference, detail: Option<&ObjectiveDetail>) -> String {
+    format!(
+        "{}, {}",
+        reference.path.display,
+        reference_place(reference, detail)
+    )
+}
+
+/// The version and line a reference points at, without its file.
+pub fn reference_place(reference: &Reference, detail: Option<&ObjectiveDetail>) -> String {
+    let version = match &reference.version {
+        ReferenceVersion::Working { .. } => basis_label(&Basis::Working, detail),
         ReferenceVersion::Candidate { candidate_id } => basis_label(
             &Basis::Candidate {
                 candidate_id: candidate_id.clone(),
             },
             detail,
         ),
+    };
+    match (reference.line_hint, reference.side) {
+        (Some(line), Side::New) => format!("{version}, line {line}"),
+        (Some(line), Side::Old) => format!("{version}, old line {line}"),
+        (None, Side::New) => version,
+        (None, Side::Old) => format!("{version}, old side"),
     }
 }
 
-pub fn reference_label(reference: &Reference, detail: Option<&ObjectiveDetail>) -> String {
-    let mut parts = vec![
-        reference.path.display.clone(),
-        reference_version_label(&reference.version, detail),
-        side_label(reference.side).to_owned(),
-    ];
-    if let Some(line) = reference.line_hint {
-        parts.push(format!("line {line}"));
+/// Everything that identifies a reference, for the tooltip of its label.
+pub fn reference_details(reference: &Reference, detail: Option<&ObjectiveDetail>) -> String {
+    let mut details = reference_label(reference, detail);
+    if let ReferenceVersion::Working { capture_id } = &reference.version {
+        let _ = write!(details, ", capture {}", capture_id.short());
     }
-    parts.push(format!(
-        "bytes {}–{}",
-        reference.byte_start, reference.byte_end
-    ));
-    parts.join(" · ")
+    let _ = write!(
+        details,
+        ", {}, bytes {}–{}",
+        side_label(reference.side),
+        reference.byte_start,
+        reference.byte_end
+    );
+    details
 }
 
-pub fn input_line(input: &InputSummary) -> String {
-    format!(
-        "{} · {}",
-        mode_label(input.mode),
-        delivery_label(input.delivery, input.blocked_reason.as_deref())
+/// Where feedback goes, and the identifiers behind it for the tooltip.
+pub fn destination_label(session: &SessionInfo) -> (String, String) {
+    (
+        format!(
+            "{}, session {}",
+            session.model.id,
+            session.session_id.short()
+        ),
+        format!(
+            "Agent Session {}, model {}, association revision {}, execution generation {}",
+            session.session_id.as_str(),
+            session.model.label(),
+            session.association_revision,
+            session.execution_generation
+        ),
     )
 }
 
@@ -396,14 +392,7 @@ pub fn split_argv(input: &str) -> Result<Vec<String>, &'static str> {
     Ok(args)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StepState {
-    Done,
-    Current,
-    Upcoming,
-}
-
-pub const JOURNEY_STEPS: [&str; 5] = [
+const JOURNEY_STEPS: [&str; 5] = [
     "Inspect",
     "Feedback",
     "Agent revision",
@@ -411,46 +400,94 @@ pub const JOURNEY_STEPS: [&str; 5] = [
     "Integrate",
 ];
 
-pub fn journey(detail: &ObjectiveDetail, has_inputs: bool) -> [StepState; 5] {
-    use StepState::{Current, Done, Upcoming};
+/// Where the collaboration stands: the current step, and the whole list for its tooltip. None
+/// before the work starts and once it ended without an integration.
+pub fn journey(detail: &ObjectiveDetail, has_inputs: bool) -> Option<(String, String)> {
     let summary = &detail.summary;
     let current = match summary.lifecycle {
-        _ if summary.attention == Attention::Archived && !summary.lifecycle.is_archived() => None,
-        Lifecycle::Defined | Lifecycle::Discarded | Lifecycle::CompletedNoChanges => None,
-        Lifecycle::Integrated => Some(5),
-        Lifecycle::Approved => Some(4),
-        Lifecycle::Frozen => Some(3),
+        _ if summary.attention == Attention::Archived && !summary.lifecycle.is_archived() => {
+            return None;
+        }
+        Lifecycle::Defined | Lifecycle::Discarded | Lifecycle::CompletedNoChanges => return None,
+        Lifecycle::Integrated => JOURNEY_STEPS.len(),
+        Lifecycle::Approved => 4,
+        Lifecycle::Frozen => 3,
         Lifecycle::Active => {
             let running = matches!(
                 summary.execution.state,
                 ExecutionState::Running | ExecutionState::Starting
             );
             if running && has_inputs {
-                Some(2)
-            } else if detail.unsent_drafts > 0 {
-                Some(1)
+                2
             } else {
-                Some(0)
+                usize::from(detail.unsent_drafts > 0)
             }
         }
     };
-    let mut steps = [Upcoming; 5];
-    if let Some(current) = current {
-        for (index, step) in steps.iter_mut().enumerate() {
-            *step = match index.cmp(&current) {
-                std::cmp::Ordering::Less => Done,
-                std::cmp::Ordering::Equal => Current,
-                std::cmp::Ordering::Greater => Upcoming,
-            };
-        }
+    let short = JOURNEY_STEPS.get(current).map_or_else(
+        || "✓ Integrated".to_owned(),
+        |step| format!("Step {} of {}: {step}", current + 1, JOURNEY_STEPS.len()),
+    );
+    let mut full = String::new();
+    for (index, step) in JOURNEY_STEPS.iter().enumerate() {
+        let state = match index.cmp(&current) {
+            std::cmp::Ordering::Less => " (done)",
+            std::cmp::Ordering::Equal => " (current)",
+            std::cmp::Ordering::Greater => "",
+        };
+        let _ = writeln!(full, "{}. {step}{state}", index + 1);
     }
-    steps
+    full.push_str("Steps can repeat.");
+    Some((short, full))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::presentation::state::model::GitId;
+    use crate::presentation::state::model::{ArtifactDigest, CaptureId, GitId, RepoPath};
+
+    #[test]
+    fn the_journey_names_one_step_and_lists_the_rest_for_its_tooltip() {
+        use crate::presentation::test_fixture;
+        let details = test_fixture::details();
+        let of = |lifecycle| {
+            let mut detail = details
+                .iter()
+                .find(|d| d.summary.objective_id.as_str() == test_fixture::SECOND_OBJECTIVE)
+                .unwrap()
+                .clone();
+            detail.summary.lifecycle = lifecycle;
+            detail
+        };
+        let short = |lifecycle| journey(&of(lifecycle), false).map(|(short, _)| short);
+        assert_eq!(
+            journey(&of(Lifecycle::Frozen), false),
+            Some((
+                "Step 4 of 5: Review".to_owned(),
+                "1. Inspect (done)\n2. Feedback (done)\n3. Agent revision (done)\n\
+                 4. Review (current)\n5. Integrate\nSteps can repeat."
+                    .to_owned()
+            ))
+        );
+        assert_eq!(
+            short(Lifecycle::Active).as_deref(),
+            Some("Step 1 of 5: Inspect")
+        );
+        assert_eq!(
+            short(Lifecycle::Integrated).as_deref(),
+            Some("✓ Integrated")
+        );
+        assert_eq!(short(Lifecycle::Defined), None);
+        assert_eq!(short(Lifecycle::Discarded), None);
+        let mut detail = of(Lifecycle::Active);
+        detail.unsent_drafts = 1;
+        assert_eq!(journey(&detail, false).unwrap().0, "Step 2 of 5: Feedback");
+        detail.summary.execution.state = ExecutionState::Running;
+        assert_eq!(
+            journey(&detail, true).unwrap().0,
+            "Step 3 of 5: Agent revision"
+        );
+    }
 
     #[test]
     fn byte_sizes_use_binary_units() {
@@ -505,7 +542,7 @@ mod tests {
         };
         let (short, full) =
             version_line(&Basis::Working, "working capture bfe258b0", None, &target);
-        assert_eq!(short, "Captured · may change · vs main@86fc063");
+        assert_eq!(short, "Compared with main@86fc063, may still change");
         assert!(full.contains("working capture bfe258b0"));
         assert!(full.contains(&target.commit.hex));
         let candidate = Basis::Candidate {
@@ -518,11 +555,51 @@ mod tests {
         ] {
             let (short, full) =
                 version_line(&candidate, "Candidate 2 — frozen", Some(status), &target);
-            assert_eq!(short, "Frozen · vs main@86fc063");
+            assert_eq!(short, "Compared with main@86fc063");
             assert!(!short.contains("Candidate"));
             assert!(full.contains("Candidate 2 — frozen"));
             assert!(full.contains(candidate_status(status)));
         }
+        let since = Basis::Since {
+            from_candidate_id: CandidateId::new("c1"),
+            to_candidate_id: CandidateId::new("c2"),
+        };
+        let (short, full) = version_line(&since, "Since previous review", None, &target);
+        assert_eq!(short, "May include changes from refreshing against main");
+        assert!(full.contains(&target.commit.hex));
+    }
+
+    #[test]
+    fn a_reference_names_its_file_version_and_line_and_keeps_the_bytes_in_the_details() {
+        let mut reference = Reference {
+            artifact_digest: ArtifactDigest::new("digest"),
+            path: RepoPath::utf8("src/a.rs"),
+            version: ReferenceVersion::Working {
+                capture_id: CaptureId::new("bfe258b0-0000"),
+            },
+            side: Side::New,
+            byte_start: 0,
+            byte_end: 59,
+            selected_text: "x".into(),
+            line_hint: Some(1),
+        };
+        assert_eq!(
+            reference_label(&reference, None),
+            "src/a.rs, Working inspection, line 1"
+        );
+        let details = reference_details(&reference, None);
+        assert!(details.contains("capture bfe258b0"), "{details}");
+        assert!(details.contains("new side, bytes 0–59"), "{details}");
+        reference.version = ReferenceVersion::Candidate {
+            candidate_id: CandidateId::new("c1"),
+        };
+        reference.side = Side::Old;
+        assert_eq!(
+            reference_place(&reference, None),
+            "Candidate c1, old line 1"
+        );
+        reference.line_hint = None;
+        assert_eq!(reference_place(&reference, None), "Candidate c1, old side");
     }
 
     #[test]
@@ -531,10 +608,6 @@ mod tests {
         assert_eq!(sentence("Done."), "Done.");
         assert_eq!(sentence("why?"), "Why?");
         assert_eq!(sentence(""), "");
-        assert_eq!(
-            delivery_label(DeliveryState::Blocked, Some("the agent isn't running")),
-            "Accepted · blocked. The agent isn't running."
-        );
     }
 
     #[test]

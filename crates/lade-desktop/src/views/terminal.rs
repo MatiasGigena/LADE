@@ -24,8 +24,7 @@ use crate::presentation::terminal::{
     TerminalStatus, awaits_first_start, encode_key, paste_text,
 };
 
-const SCOPE_LINE: &str =
-    "Sandboxed: this worktree only · no network · no credentials · ends with the window";
+const SCOPE_LINE: &str = "Sandboxed, with no network or credentials.";
 const SCOPE_FULL: &str = "A shell in this Objective's sandbox: its worktree only, no network, no \
      credentials, the same limits as the agent. Read-only while a Change Set is frozen for \
      review. Closing the window or losing the connection ends it; nothing restarts on its own.";
@@ -445,12 +444,7 @@ impl TerminalPane {
                 self.shown_empty.replace(Some(kind));
                 return;
             }
-            Empty::NoSelection => (
-                "No Objective selected",
-                "Select an Objective to open a terminal in its sandbox.",
-                None,
-                false,
-            ),
+            Empty::NoSelection => ("Select an Objective", "", None, false),
             Empty::Disconnected => ("No terminal open", DISCONNECTED, None, true),
             Empty::Unavailable { reason, activity } => {
                 let action = activity.then(|| {
@@ -470,7 +464,7 @@ impl TerminalPane {
         self.empty.append(&widgets::empty_state(
             title,
             body,
-            action,
+            action.as_slice(),
             scope.then_some(SCOPE_SENTENCE),
         ));
         self.shown_empty.replace(Some(kind));
@@ -496,7 +490,6 @@ impl TerminalPane {
             .cloned();
         drop(state);
         let Some(summary) = summary else {
-            self.title.set_text("Terminal");
             self.show_header(None, false, false);
             self.show_problem(None);
             self.set_text("");
@@ -507,8 +500,6 @@ impl TerminalPane {
             });
             return;
         };
-        self.title
-            .set_text(&format!("Terminal — {}", summary.title));
         let open = session.as_ref().is_some_and(TerminalSession::is_open);
         let opening = session
             .as_ref()

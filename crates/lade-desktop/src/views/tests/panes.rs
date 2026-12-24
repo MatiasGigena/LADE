@@ -4,6 +4,9 @@
 use crate::presentation::controller::intents::{Intent, RecordingSink};
 use crate::presentation::keys::{AppAction, Keymap};
 use crate::presentation::layout::LayoutClass;
+use crate::presentation::state::agent_session::{
+    AgentSessionUpdate, SessionTree, TreeEntryKind, TreeNode,
+};
 use crate::presentation::state::model::{
     ActivityItem, ActivityItemId, ActivityRole, ConnectionState, ObjectiveId, Timestamp,
 };
@@ -62,15 +65,14 @@ fn the_rail_lists_objectives_and_selecting_one_shows_it_in_the_workbench() {
         let (app, sink) = connected(1440, 900);
         assert!(shows(&app.rail.root, "Make retries safe"));
         assert!(shows(&app.rail.root, "Explain interrupted work"));
-        // The title stays in the rail; the workbench shows the selected Objective's journey,
-        // where only the main Objective has finished steps.
+        // The title stays in the rail; the workbench shows the selected Objective's step.
         assert!(!shows(&app.workbench.root, "Make retries safe"));
-        assert!(shows(&app.workbench.root, "✓"));
+        assert!(shows(&app.workbench.root, "Step 4 of 5: Review"));
         sink.intents.borrow_mut().clear();
         app.controller
             .select_objective(&ObjectiveId::new(test_fixture::SECOND_OBJECTIVE));
-        settle_until("the workbench shows the second Objective's journey", || {
-            !shows(&app.workbench.root, "✓")
+        settle_until("the workbench shows the second Objective's step", || {
+            shows(&app.workbench.root, "Step 1 of 5: Inspect")
         });
         assert!(
             sink.intents
@@ -84,10 +86,10 @@ fn the_rail_lists_objectives_and_selecting_one_shows_it_in_the_workbench() {
 
 #[test]
 #[ignore = "requires a graphical display"]
-fn the_header_names_the_connection_and_switches_the_main_view() {
+fn the_header_names_only_a_connection_problem_and_switches_the_main_view() {
     gtk::test_synced(|| {
         let (app, _) = connected(1440, 900);
-        assert!(shows(&app.header.root, "Connected"));
+        assert!(!shows(&app.header.root, "Connected"));
         app.store
             .apply(StoreUpdate::Connection(ConnectionState::Reconnecting {
                 attempt: 2,
@@ -97,14 +99,27 @@ fn the_header_names_the_connection_and_switches_the_main_view() {
         });
         assert!(shows(&app.header.root, "Reconnecting"));
         assert_eq!(
-            header::connection_text(&ConnectionState::Disconnected {
+            header::connection_problem(&ConnectionState::Disconnected {
                 reason: "closed".into()
             }),
-            (
+            Some((
                 "○ Disconnected".to_owned(),
                 "Disconnected — closed".to_owned()
-            )
+            ))
         );
+        assert_eq!(
+            header::connection_problem(&ConnectionState::Connected),
+            None
+        );
+        app.store.apply_all(vec![
+            StoreUpdate::Connection(ConnectionState::Connected),
+            StoreUpdate::NotificationsUnavailable {
+                reason: "no server".into(),
+            },
+        ]);
+        settle_until("the header says notifications are off", || {
+            shows(&app.header.root, "Notifications off")
+        });
         app.controller.set_view(MainView::Activity);
         settle_until("the activity view replaces the workbench", || {
             app.activity.root.is_mapped() && !app.workbench.root.is_mapped()
@@ -335,6 +350,96 @@ fn the_session_sections_show_the_model_and_the_resources_awaiting_approval() {
             "a provider or model choice"
         );
         window.close();
+        app.window.close();
+    });
+}
+
+#[test]
+#[ignore = "requires a graphical display"]
+fn the_session_tree_offers_the_moves_of_the_picked_entry_once() {
+    gtk::test_synced(|| {
+        let (app, sink) = connected(1440, 900);
+        app.controller.set_view(MainView::Activity);
+        let node = |id: &str, parent: Option<&str>, kind, label: &str| TreeNode {
+            entry_id: id.into(),
+            parent_id: parent.map(str::to_owned),
+            kind,
+            label: label.into(),
+            bookmark: None,
+            depth: 0,
+        };
+        let mut entries = vec![
+            node("0", None, TreeEntryKind::User, "First message"),
+            node("1", Some("0"), TreeEntryKind::Assistant, "First answer"),
+        ];
+        for i in 2..40_u32 {
+            let parent = (i - 1).to_string();
+            entries.push(node(
+                &i.to_string(),
+                Some(&parent),
+                TreeEntryKind::Assistant,
+                &format!("Answer {i}"),
+            ));
+        }
+        let apply_tree = |leaf: &str| {
+            app.store
+                .apply(StoreUpdate::AgentSession(AgentSessionUpdate::Tree {
+                    objective_id: ObjectiveId::new(test_fixture::MAIN_OBJECTIVE),
+                    tree: SessionTree::ordered(entries.clone(), Some(leaf.into()), false),
+                }));
+        };
+        apply_tree("39");
+        let root = app.activity.root.upcast_ref::<gtk::Widget>();
+        widgets::find_named(
+            root,
+            &format!("{}disclosure:Agent settings", widgets::FOCUS_KEY_PREFIX),
+        )
+        .and_downcast::<gtk::ToggleButton>()
+        .unwrap()
+        .set_active(true);
+        let row = |id: &str| {
+            widgets::find_named(root, &format!("{}tree:{id}", widgets::FOCUS_KEY_PREFIX))
+                .and_downcast::<gtk::ListBoxRow>()
+                .unwrap()
+        };
+        settle_until("the tree is shown", || {
+            shows(&app.activity.root, "Session tree") && laid_out(&row("39"))
+        });
+        let list = row("39").parent().and_downcast::<gtk::ListBox>().unwrap();
+        let scroll = list
+            .ancestor(gtk::ScrolledWindow::static_type())
+            .and_downcast::<gtk::ScrolledWindow>()
+            .unwrap();
+        settle_until("a long tree opens at the current entry", || {
+            scroll.vadjustment().value() > 0.0
+        });
+        // The current entry is picked: there is nowhere to go, and an answer has no Fork.
+        assert!(row("39").is_selected());
+        assert!(!button_named(root, "Go here").unwrap().is_sensitive());
+        assert!(!shows(&app.activity.root, "Fork"));
+
+        list.select_row(Some(&row("0")));
+        for action in ["Go here", "Clone", "Fork"] {
+            let offered = descendants(root)
+                .into_iter()
+                .filter_map(|w| w.downcast::<gtk::Button>().ok())
+                .filter(|b| b.is_mapped() && b.label().as_deref() == Some(action))
+                .count();
+            assert_eq!(offered, 1, "{action}");
+        }
+        sink.intents.borrow_mut().clear();
+        button_named(root, "Go here").unwrap().emit_clicked();
+        assert!(
+            sink.intents
+                .borrow()
+                .iter()
+                .any(|i| matches!(i, Intent::NavigateSession { entry_id, .. } if entry_id == "0"))
+        );
+        // The tree that comes back keeps the pick.
+        let before = row("0");
+        apply_tree("38");
+        settle_until("the new tree is shown", || row("0") != before);
+        assert!(row("0").is_selected());
         app.window.close();
     });
 }

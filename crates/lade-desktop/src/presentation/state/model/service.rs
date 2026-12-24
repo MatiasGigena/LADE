@@ -66,7 +66,6 @@ pub struct SearchResult {
 pub struct SearchResults {
     pub scope: SearchScope,
     pub query: String,
-    pub scope_label: String,
     pub basis: Option<Basis>,
     pub objective_id: Option<ObjectiveId>,
     pub results: Vec<SearchResult>,

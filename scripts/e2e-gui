@@ -134,19 +134,19 @@ sleep 3
 shot 04-activity
 
 step "Activity: Agent settings (opened, then closed again)"
-click 380 171 2
+click 380 196 2
 shot 04b-agent-tools
-click 380 171 1
+click 380 196 1
 
 step "Workbench: Change Set shows hello.txt"
 key ctrl+1
 sleep 1
-click 1057 265 2
-click 330 277 2
+click 1027 238 2
+click 330 248 2
 shot 05-change-set
 
 step "select text, add feedback, wait until Saved"
-x mousemove 622 358 click --repeat 2 --delay 80 1
+x mousemove 645 299 click --repeat 2 --delay 80 1
 sleep 1
 key ctrl+shift+m
 typ "Please greet more warmly."
@@ -165,16 +165,16 @@ click 1363 73 2
 shot 07-stale-batch-blocked
 
 step "remove the stale draft (explicit confirmation)"
-click 1196 519 1
+click 1365 407 1
 shot 08-remove-draft-confirm
 key Tab
 key Return
 sleep 1
 
 step "new draft on the current bytes, submitted as steer"
-click 1057 265 2
-click 330 277 2
-x mousemove 625 358 click --repeat 2 --delay 80 1
+click 1027 238 2
+click 330 248 2
+x mousemove 645 299 click --repeat 2 --delay 80 1
 sleep 1
 key ctrl+shift+m
 typ "Greet warmly."
@@ -196,7 +196,7 @@ key ctrl+1
 
 step "edit the intent"
 click 1166 73 1
-click 1168 494 1
+click 1168 268 1
 key Tab
 typ "Only touch hello.txt"
 key Tab
@@ -213,16 +213,16 @@ wait_for 60 "candidate commit on the Objective branch" branch_has_candidate
 sleep 3
 d=$(wt)
 [ -z "$(git -C "$d" status --porcelain)" ] || fail "objective worktree not clean after freeze"
-click 972 191 1
-click 963 303 2
-click 330 277 2
+click 941 171 1
+click 905 258 2
+click 330 248 2
 shot 13-frozen
 
 step "Evidence: service-observed check"
 click 1264 73 1
-click 1280 380 0.3
+click 1280 348 0.3
 typ 'sh -c "test -f hello.txt"'
-click 1280 428 8
+click 1280 390 8
 shot 14-check-passed
 
 step "approve the candidate"

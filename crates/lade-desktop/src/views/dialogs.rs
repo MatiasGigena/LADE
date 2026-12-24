@@ -1,7 +1,6 @@
 //! The window's modal dialogs: confirmations, new Objective and intent forms, approval and
-//! clean-up choices, feedback submission, opening a workspace and the help dialogs.
+//! clean-up choices, feedback submission, choosing a repository and the help dialogs.
 
-use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -15,7 +14,10 @@ use crate::presentation::controller::{
     Controller, FeedbackBatch, MAX_FEEDBACK_BATCH, UnsavedDraft,
 };
 use crate::presentation::keys::{self, AppAction, Keymap};
-use crate::presentation::state::model::Intent as ObjectiveIntent;
+use crate::presentation::state::model::{
+    Intent as ObjectiveIntent, NoticeLevel, NoticeScope, ReportCode, ServiceNotice,
+};
+use crate::presentation::state::store::StoreUpdate;
 use crate::presentation::text::bound::{OVERRIDE_REASON_LIMIT, TEXT_LIMIT};
 use crate::presentation::text::format;
 
@@ -24,6 +26,14 @@ fn labelled(name: &str, control: &impl IsA<gtk::Widget>) -> gtk::Box {
     unit.append(&label(name, &["field-label"]));
     unit.append(control);
     unit
+}
+
+/// A feedback reference as people read it, with the exact range in its tooltip.
+fn reference_line(text: &str, details: &str) -> gtk::Label {
+    let line = label(text, &["meta"]);
+    line.set_tooltip_text(Some(details));
+    widgets::set_accessible_description(&line, details);
+    line
 }
 
 pub fn confirm(
@@ -82,20 +92,17 @@ pub fn unsaved_drafts(
     for draft in drafts {
         let entry = vbox(space::TIGHT);
         entry.add_css_class("confirm-item");
-        entry.append(&label(
-            &format!("{} · {}", draft.objective, draft.reference_label),
-            &["meta"],
+        entry.append(&label(&draft.objective, &["strong"]));
+        entry.append(&reference_line(
+            &draft.reference_label,
+            &draft.reference_details,
         ));
         entry.append(&label(&draft.status, &[]));
         items.append(&entry);
     }
     dialog.body.append(&items);
     dialog.body.append(&label(
-        if exit {
-            "If you exit now, the unsaved text is lost; a draft keeps only the revision the service saved before. Keep the window open to retry saving."
-        } else {
-            "If you close now, the unsaved text is lost; a draft keeps only the revision the service saved before. Keep the window open to retry saving."
-        },
+        "Unsaved text will be lost; the last saved version of each draft is kept. Keep the window open to retry saving.",
         &["secondary"],
     ));
     let keep = dialog.add_button("Keep window open", &[]);
@@ -118,13 +125,13 @@ pub fn unsaved_drafts(
 pub fn approve_with_override(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller>) {
     let dialog = Dialog::new(opener, "Approve with an override reason", 480);
     dialog.body.append(&label(
-        "Checks for this candidate are missing or did not all pass. Approval can still be recorded with a deliberate reason; it never bypasses candidate identity, target safety or the separate integration step.",
+        "Checks for this candidate are missing or did not all pass. Your reason is recorded with the approval.",
         &["secondary"],
     ));
     let reason = gtk::TextView::new();
     let reason_input = LimitedInput::new(&reason, OVERRIDE_REASON_LIMIT, "the override reason");
     dialog.body.append(&reason_input.labelled(
-        "Override reason (recorded with the approval)",
+        "Override reason",
         "Why approve without passing checks?",
         96,
         200,
@@ -155,7 +162,7 @@ pub fn cleanup(
     let dialog = Dialog::new(opener, "Clean up branch and worktree", 480);
     dialog.body.append(&label(
         &format!(
-            "This removes the branch {branch} and its worktree. The Objective record, accepted inputs and review evidence are kept."
+            "This removes the branch {branch} and its worktree. The Objective, sent messages and check results are kept."
         ),
         &[],
     ));
@@ -186,8 +193,12 @@ pub fn delete_history(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller
     let dialog = Dialog::new(opener, "Delete Git history", 500);
     dialog.body.append(&label(
         &format!(
-            "This deletes the retention references (refs/lade/retain/…) that keep every inspected capture and candidate of “{title}”, and its lade/ branch if it still exists. Git may then garbage-collect that content: candidates and captures of this Objective can no longer be inspected, and draft or feedback references into them cannot be re-checked. Integrated commits on the target, the Objective record, accepted inputs and review evidence are kept."
+            "You will no longer be able to inspect the captures and candidates of “{title}”, or check feedback against them. Its lade/ branch is deleted too."
         ),
+        &[],
+    ));
+    dialog.body.append(&label(
+        "Integrated commits, sent messages and check results are kept.",
         &[],
     ));
     let check =
@@ -220,21 +231,16 @@ pub fn submit_feedback(
     batch: FeedbackBatch,
 ) {
     let dialog = Dialog::new(opener, "Submit feedback to the agent", 560);
-    let destination = batch.destination.as_ref().map_or_else(
-        || "No destination".to_owned(),
-        |s| {
-            format!(
-                "Agent Session {} · {} · association r{} · generation {}",
-                s.session_id.short(),
-                s.model.label(),
-                s.association_revision,
-                s.execution_generation
-            )
-        },
+    let (destination, details) = batch.destination.as_ref().map_or_else(
+        || ("No Agent Session".to_owned(), String::new()),
+        format::destination_label,
     );
+    let destination = label(&destination, &[]);
+    destination.set_tooltip_text((!details.is_empty()).then_some(details.as_str()));
+    widgets::set_accessible_description(&destination, &details);
     dialog
         .body
-        .append(&widgets::field("Destination", &label(&destination, &[])));
+        .append(&widgets::field("Destination", &destination));
     dialog.body.append(&widgets::field(
         "Delivery",
         &label(format::mode_label(batch.mode), &[]),
@@ -243,9 +249,9 @@ pub fn submit_feedback(
     for (index, item) in batch.items.iter().enumerate() {
         let entry = vbox(space::TIGHT);
         entry.add_css_class("confirm-item");
-        entry.append(&label(
+        entry.append(&reference_line(
             &format!("{}. {}", index + 1, item.reference_label),
-            &["meta"],
+            &item.reference_details,
         ));
         entry.append(&label(&item.body, &[]));
         items.append(&entry);
@@ -267,10 +273,6 @@ pub fn submit_feedback(
             &["meta"],
         ));
     }
-    dialog.body.append(&label(
-        "Submitting asks the service to accept these items as one immutable input. It grants no execution permission and is not approval.",
-        &["meta"],
-    ));
     dialog.add_cancel().grab_focus();
     let ok = dialog.add_button(
         &format!(
@@ -336,11 +338,12 @@ pub fn new_objective(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller>
     {
         target.set_selected(index);
     }
-    set_accessible_label(&target, "Integration target branch");
-    dialog.body.append(&labelled(
-        "Integration target (receives the accepted Change Set)",
-        &target,
-    ));
+    set_accessible_label(&target, "Integration target");
+    let receives = "The branch that receives the approved changes";
+    widgets::set_accessible_description(&target, receives);
+    let target_field = labelled("Integration target", &target);
+    target_field.set_tooltip_text(Some(receives));
+    dialog.body.append(&target_field);
     let start = entry(
         "Start point",
         "Leave empty to start from the target's current commit, or enter a commit",
@@ -389,9 +392,7 @@ pub fn edit_intent(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller>) 
     };
     let dialog = Dialog::new(opener, "Edit intent", 560);
     dialog.body.append(&label(
-        &format!(
-            "Editing intent revision {revision}. A change of scope may need the agent to be told and the work reviewed again."
-        ),
+        "If you change the scope, tell the agent and review the work again.",
         &["secondary"],
     ));
     let area = |name: &str, placeholder: &str, text: &str| {
@@ -442,66 +443,33 @@ pub fn edit_intent(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller>) 
 }
 
 pub fn open_workspace(window: &gtk::Window, controller: &Rc<Controller>) {
-    let dialog = Rc::new(Dialog::new(window, "Open a Git repository", 560));
-    dialog.body.append(&label(
-        "Open the repository folder containing .git, not the .git folder itself. The repository needs at least one commit.",
-        &["secondary"],
-    ));
-    let path = gtk::Entry::builder()
-        .placeholder_text("/path/to/repository")
-        .hexpand(true)
+    let chooser = gtk::FileDialog::builder()
+        .title("Choose the repository folder")
+        .accept_label("Choose folder")
+        .modal(true)
         .build();
-    set_accessible_label(&path, "Repository folder");
-    dialog
-        .body
-        .append(&labelled("Repository folder (full path)", &path));
-    // Keep the exact filesystem path returned by Browse, including non-UTF-8 names.
-    let selected: Rc<RefCell<Option<PathBuf>>> = Rc::default();
-    let selection = selected.clone();
-    path.connect_changed(move |_| {
-        selection.borrow_mut().take();
-    });
-    dialog.add_cancel();
-    let browse = dialog.add_button("Browse…", &[]);
-    let parent = dialog.window.clone();
-    let entry = path.clone();
-    let selection = selected.clone();
-    browse.connect_clicked(move |_| {
-        let chooser = gtk::FileDialog::builder()
-            .title("Choose the repository folder")
-            .accept_label("Choose folder")
-            .modal(true)
-            .build();
-        let entry = entry.clone();
-        let selection = selection.clone();
-        chooser.select_folder(Some(&parent), None::<&gio::Cancellable>, move |result| {
-            if let Ok(Some(folder)) = result.map(|f| f.path()) {
-                entry.set_text(&folder.to_string_lossy());
-                *selection.borrow_mut() = Some(folder);
-            }
-        });
-    });
-    let open = dialog.add_button("Open repository", &["primary"]);
-    let button = open.clone();
-    path.connect_activate(move |_| button.emit_clicked());
-    let entry = path.clone();
-    let shown = dialog.clone();
     let controller = controller.clone();
-    open.connect_clicked(move |_| {
-        let folder = selected
-            .borrow()
-            .clone()
-            .unwrap_or_else(|| PathBuf::from(entry.text().trim()));
-        if !folder.is_absolute() {
-            shown.show_error("Enter the full repository folder path, or choose Browse.");
-            entry.grab_focus();
-            return;
-        }
-        controller.open_workspace(folder);
-        shown.window.close();
+    chooser.select_folder(Some(window), None::<&gio::Cancellable>, move |result| {
+        let message = match result {
+            Ok(folder) => match folder.path() {
+                Some(path) => return controller.open_workspace(path),
+                None => "That folder is not on this machine. Choose a local folder.".to_owned(),
+            },
+            Err(e)
+                if e.matches(gtk::DialogError::Dismissed)
+                    || e.matches(gtk::DialogError::Cancelled) =>
+            {
+                return;
+            }
+            Err(e) => format!("The folder picker failed: {}", e.message()),
+        };
+        controller.store.apply(StoreUpdate::Notice(ServiceNotice {
+            level: NoticeLevel::Warning,
+            code: ReportCode::NotSent,
+            message,
+            scope: NoticeScope::WorkspaceOpen,
+        }));
     });
-    dialog.present();
-    path.grab_focus();
 }
 
 pub fn costs_and_data(opener: &impl IsA<gtk::Widget>) {
@@ -521,7 +489,7 @@ pub fn costs_and_data(opener: &impl IsA<gtk::Widget>) {
         ),
         (
             "Supported sign-in",
-            "An existing pi ChatGPT login cannot be used by this build of LADE. Subscription sign-in and token refresh are not supported. Use a supported provider's API key, or the offline fixture only when running a test harness.",
+            "Use an API key from a supported provider. ChatGPT and other subscription logins don't work in LADE.",
         ),
     ] {
         dialog.body.append(&widgets::section_title(title));
@@ -542,6 +510,7 @@ fn shortcut_grid(keymap: &Keymap) -> (gtk::Grid, Vec<(AppAction, gtk::Entry)>) {
     grid.set_column_spacing(space::SECTION.unsigned_abs());
     grid.set_margin_end(space::SECTION);
     let mut entries: Vec<(AppAction, gtk::Entry)> = Vec::new();
+    let defaults = Keymap::default();
     for (row, binding) in keys::DEFAULT_APP_KEYBINDINGS.iter().enumerate() {
         let row = i32::try_from(row).unwrap_or(i32::MAX);
         let name = label(binding.description, &[]);
@@ -556,17 +525,16 @@ fn shortcut_grid(keymap: &Keymap) -> (gtk::Grid, Vec<(AppAction, gtk::Entry)>) {
             grid.attach(&fixed, 1, row, 1, 1);
         } else {
             let entry = gtk::Entry::builder()
-                .text(keymap.gtk(binding.action))
+                .text(keymap.label(binding.action))
                 .width_chars(18)
                 .build();
             entry.add_css_class("mono");
             entry.set_size_request(240, -1);
-            entry.set_tooltip_text(Some(&format!("Default: {}", binding.default)));
+            entry.set_tooltip_text(Some(&format!(
+                "Default: {}",
+                defaults.label(binding.action)
+            )));
             set_accessible_label(&entry, &format!("Shortcut for {}", binding.description));
-            widgets::set_accessible_description(
-                &entry,
-                &format!("Currently {}", keymap.label(binding.action)),
-            );
             grid.attach(&entry, 1, row, 1, 1);
             entries.push((binding.action, entry));
         }
@@ -582,7 +550,7 @@ pub fn shortcuts(
     let keymap = controller.store.state().ui.keymap.clone();
     let dialog = Dialog::new(opener, "Keyboard shortcuts", 620);
     dialog.body.append(&label(
-        "Each action keeps its default or takes a function key F1–F35, optionally with Shift, Control or Alt (GTK syntax, for example <Control>F8). Other combinations stay with text fields for typing, editing, selection, clipboard and undo. Tab and Shift+Tab move within a region; arrows, Home/End and Enter work in lists.",
+        "Use the default or a function key, such as Ctrl+F8.",
         &["secondary"],
     ));
     let (grid, entries) = shortcut_grid(&keymap);
@@ -610,8 +578,9 @@ pub fn shortcuts(
         let status = status.clone();
         let dialog = dialog.clone();
         reset.connect_clicked(move |_| {
+            let defaults = Keymap::default();
             for (action, entry) in entries.iter() {
-                entry.set_text(keys::binding(*action).default);
+                entry.set_text(&defaults.label(*action));
             }
             widgets::clear(&dialog.error);
             status.set_text("Defaults staged in the fields. Choose Apply to use them.");
@@ -647,7 +616,7 @@ pub fn shortcuts(
             Ok(keymap) => {
                 widgets::clear(&dialog.error);
                 for (action, entry) in entries.iter() {
-                    entry.set_text(&keymap.gtk(*action));
+                    entry.set_text(&keymap.label(*action));
                 }
                 let saved = path.as_ref().map(|p| keys::save(p, &keymap).map(|()| p));
                 controller.set_keymap(keymap);

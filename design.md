@@ -1,6 +1,6 @@
 # LADE visual specification
 
-Status: visual implementation specification, based on the approved workbench composition and explicit developer corrections. The **gray workbench** revision (section 1, *Visual language*) replaces the former black monochrome field: a charcoal window chrome carries rounded gray panes, white ink sets the text tiers and one fluorescent lime accent marks the primary action, checked and current controls, icons and the live connection; focus is a neutral light ring. The semantic diff and status hues keep their meaning, retuned for the gray ground. Numerical dimensions and semantic color pairs below are **implementation tokens**: the colour pairs are computed by `scripts/check-contrast.py`, not yet measured on a rendered GTK surface.
+Status: visual implementation specification, based on the approved workbench composition and explicit developer corrections. The **gray workbench** revision (section 1, *Visual language*) replaces the former black monochrome field: a charcoal window chrome carries rounded gray panes, white ink sets the text tiers and one fluorescent lime accent marks the primary action, checked and current controls, and icons; focus is a neutral light ring. The semantic diff and status hues keep their meaning, retuned for the gray ground. Numerical dimensions and semantic color pairs below are **implementation tokens**: the colour pairs are computed by `scripts/check-contrast.py`, not yet measured on a rendered GTK surface.
 
 This document covers appearance only. It does not define lifecycle transitions, keyboard commands, permissions, IPC, storage or when actions become available. Those belong to the [workflow](docs/product/first-release-workflow.md), [UI interaction contracts](docs/product/ui-principles.md#interaction-and-accessibility-contracts), [architecture](architecture.md) and [implementation spec](docs/implementation/spec.md).
 
@@ -18,8 +18,8 @@ LADE is a dark, gray, desktop tool. Three ideas carry the whole interface:
 
 - **Chrome and panes.** The window is one charcoal *chrome*. The header and the Objectives rail sit directly on it. The work area and the inspector are *panes*: rounded gray surfaces inset from the window edges and from each other by the same small gap, so the chrome shows as an even frame around them. Panes are separated by that gap, never by rules.
 - **One tab row, tabs joined to their pane.** A single row of fixed tabs runs across the window on the chrome: Workbench, Activity and Terminal above the work-area pane, Overview, Evidence and Feedback above the inspector pane. The current tab of each pane takes the pane's fill and joins it, with a concave curve on either side where its edges meet the pane's top; the other tabs stay on the chrome. Tabs are never closed, reordered or added.
-- **Surfaces by recipe, not by colour.** Every non-text element is one of five recipes: *chrome*, *pane*, *raised* (buttons, selects, popovers, the composer, drafts), *well* (sunken: text fields, search, segmented tracks, checkboxes) and *ghost* (no fill until hover: quiet buttons, rows, tabs). Raised surfaces have a hairline rim lit slightly brighter at the top and a short, soft shadow; wells have a rim and no shadow; panes have neither: their shape against the chrome is the edge.
-- **One accent.** Fluorescent lime is the only hue in the chrome, used generously as detail. It marks the available primary action, checked controls, completed and current journey steps, the LADE mark, the header icons, the new-Objective sign, the search glass, disclosure chevrons, the current pane tab's label, the selected Objective's and file's title, the checked segment, the avatar's initials, the live connection status, the text caret and text selection. It is never a border or focus ring, a panel tint, row stripe or tab underline, and never the only signal of a state.
+- **Surfaces by recipe, not by colour.** Every non-text element is one of five recipes: *chrome*, *pane*, *raised* (buttons, selects, popovers, the composer), *well* (sunken: text fields, search, segmented tracks, checkboxes) and *ghost* (no fill until hover: quiet buttons, rows, tabs). Raised surfaces have a hairline rim lit slightly brighter at the top and a short, soft shadow; wells have a rim and no shadow; panes have neither: their shape against the chrome is the edge.
+- **One accent.** Fluorescent lime is the only hue in the chrome, used generously as detail. It marks the available primary action, checked controls, the LADE mark, the header icons, the new-Objective sign, the search glass, disclosure chevrons, the current pane tab's label, the selected Objective's and file's title, the checked segment, the avatar's initials, the text caret and text selection. It is never a border or focus ring, a panel tint, row stripe or tab underline, and never the only signal of a state.
 
 Selection and hover are fills, not inversions: hover lays the *hover* fill (white at 6%) over the ghost item; the current Objective, file, tab or menu row lays the *selected* fill (white at 10%) and moves its text to the strong ink. Text keeps its ladder: strong, primary, secondary and metadata ink are white at decreasing luminance. No gradients, textures, glows or glass.
 
@@ -38,7 +38,7 @@ Units below are logical pixels at 100% scaling. They are layout targets; GTK/Pan
 
 | Region | Wide-layout geometry | Treatment |
 | --- | --- | --- |
-| Header | 52 high, 16 left and 12 right inset, 16 between groups | On the chrome; no divider. Brand, connection status, search and profile; the view tabs live above their panes, not here |
+| Header | 52 high, 16 left and 12 right inset, 16 between groups | On the chrome; no divider. Brand, search, one menu (keyboard shortcuts and Exit) and profile at every width; the connection status appears only while it needs attention; the view tabs live above their panes, not here |
 | Objectives | 264 wide, adjustable approximately 224–280 | On the chrome; 10 left inset; one-line rows 28 high with 8 side padding, 1 apart; groups 24 apart; titles, group labels and the archive toggle share one text edge |
 | Tab row | 36 high: 6 above the tabs, tabs 30 high flush with the pane top; each pane's strip starts 6 in from its edge | On the chrome above each pane; the current tab joins its pane with 10-pixel concave feet, which overlap between neighbouring tabs |
 | Main work area | Remaining width; 32 inset (16 compact), 16 within related groups | A pane: surface fill, 14 radius; 8 from the window's bottom edge and 8 from the inspector pane. Dominant reading area, not a grid of unrelated cards |
@@ -48,7 +48,7 @@ Units below are logical pixels at 100% scaling. They are layout targets; GTK/Pan
 
 At a 1440-wide reference window the center receives approximately 820 pixels before internal padding. Preserve relative dominance rather than exact proportions. Header groups share a vertical centerline. Keep global search beside the profile; give search approximately 280–360 pixels in the wide layout. Align titles, list text and inspector labels to their own consistent left edges; inspector tabs and the content below them start on the same edge.
 
-Display the navigation destinations defined by the accepted product contract; do not invent new pages to fill the tab strip. Treat the collaboration journey as a restrained horizontal indicator, with short labels and modest connectors, not oversized navigation cards.
+Display the navigation destinations defined by the accepted product contract; do not invent new pages to fill the tab strip. Show the collaboration journey as one line naming the current step (`Step 4 of 5: Review`), with every step in its tooltip. Show nothing when no step applies.
 
 ### Narrow and scaled layouts
 
@@ -66,7 +66,7 @@ Define semantic token names centrally (`crates/lade-desktop/src/assets/style.css
 | --- | --- | --- |
 | chrome | `#141416` | Window background: header, Objectives rail, empty and connection states |
 | surface | `#1C1C1F` | Pane fill: work area, inspector, code viewer, terminal, dialogs |
-| raised / raised.hover / raised.pressed | `#27272B` / `#2E2E33` / `#232327` | Buttons, selects, the active segment, drafts, the composer, your activity bubbles, the avatar |
+| raised / raised.hover / raised.pressed | `#27272B` / `#2E2E33` / `#232327` | Buttons, selects, the active segment, the composer, your activity bubbles, the avatar |
 | well | `#161618` | Text fields, search, segmented tracks, unchecked checkboxes |
 | popover | `#232327` | Popovers, menus, tooltips |
 | hover fill | white at 6% | Ghost items under the pointer: quiet buttons, rows, tabs, menu rows |
@@ -82,20 +82,19 @@ Define semantic token names centrally (`crates/lade-desktop/src/assets/style.css
 | ink.primary | `#E4E4E7` | Body text, controls |
 | ink.secondary | `#B9B9C0` | Descriptions, readable supporting text, icons |
 | ink.metadata | `#A4A4AC` | Functional metadata, inactive tabs, placeholders; at least 4.5:1 on every surface and fill above |
-| ink.optional | `#6E6E76` | Journey connectors only, never text |
 
 ### Accent and indicators
 
 | Token | Value | Use |
 | --- | --- | --- |
-| accent / accent.hover | `#C4F042` / `#D3F76E` | Primary action fill, checked checkbox, done and current journey markers, the LADE mark and icons (lighter on hover); as text, the current tab, selected rows, the checked segment, the avatar's initials and *Connected*, at least 4.5:1 on every ground it sits on |
+| accent / accent.hover | `#C4F042` / `#D3F76E` | Primary action fill, checked checkbox, the LADE mark and icons (lighter on hover); as text, the current tab, selected rows, the checked segment, the avatar's initials, at least 4.5:1 on every ground it sits on |
 | accent.ink | `#151A05` | Text and check signs on the accent |
 | focus | white at 50% | Neutral, never the accent. 2-pixel outline, 2-pixel offset where space permits; inset 2 pixels on tabs and rows that touch a pane edge |
 | text selection | accent at 16% | Selected text, including over diff fills |
-| control edge | white at 42% | Edge of checkboxes and upcoming journey markers (the only edges that must read as an indicator) |
+| control edge | white at 42% | Edge of checkboxes (the only edge that must read as an indicator) |
 | border.disabled | white at 6% | Edge of a disabled control |
 
-Selection, hover and focus must not collapse into the same appearance: hover and selection are fills of different strength, the selected item's title also takes the accent ink and (for Objectives) semibold weight, and focus is the neutral focus outline. Region dividers are not used; an Objective-side accent is never.
+Selection, hover and focus must not collapse into the same appearance: hover and selection are fills of different strength, the selected item's title also takes the accent ink and keeps its weight, so selecting never moves or re-truncates text, and focus is the neutral focus outline. Region dividers are not used; an Objective-side accent is never.
 
 ### Semantic content
 
@@ -123,7 +122,7 @@ UI text uses **Instrument Sans**; code, paths and terminal text use **Fragment M
 
 | Role | Size / weight | Leading and treatment |
 | --- | --- | --- |
-| Page title | 22 / 600, −0.2 tracking, strong ink | About 28; leads Activity and Terminal without becoming a hero headline. The Objective's title is shown only in the Objectives rail: the work area opens on the journey and Activity's title is just *Activity* |
+| Page title | 22 / 600, −0.2 tracking, strong ink | About 28; leads Activity and Terminal without becoming a hero headline. The Objective's title is shown only in the Objectives rail: the work area opens on the current step and Activity's title is just *Activity* |
 | Dialog title | 17 / 600 | About 22; in-content heading of every dialog |
 | Empty-state heading | 17 / 600 | About 22 |
 | Section title | 15 / 600 | About 20 |
@@ -140,7 +139,7 @@ Use available font weights honestly; do not assume every platform face has all w
 Spacing scale: **2, 4, 6, 8, 10, 12, 16, 20, 24, 32** (a 4-pixel base with 2-pixel half steps for control padding). Use 2–4 within a label/value pair, 8–12 within a component and 24–32 between unrelated sections. Put a dimension on one wrapper per axis to avoid double padding.
 
 - **Whitespace groups.** A title sits closer to its own metadata (4) than to the next record (12 or more); groups of records sit 24 apart, inspector sections 32. Never spread lines evenly to fill a region.
-- **Words keep their inset.** Text stays at least 10 from the edge of any row or field, 12 from a card, 20 from a pane edge in the inspector and 32 in the work area; carry the same inset round the bottom.
+- **Words keep their inset.** Text stays at least 10 from the edge of any row or field, 20 from a pane edge in the inspector and 32 in the work area; carry the same inset round the bottom.
 - **Rows breathe.** Objective rows are one line, 28 high with 8 side padding and 1 between; file rows 6 by 10 with 2 between; evidence rows 10 vertical; code lines 3 above and below.
 - **Running text has leading and a measure.** Read-only prose (activity, intent, empty-state bodies) uses 1.38 line height; agent and system text wrap at about 88 characters, your messages at about 64.
 - **Compact gives space back first.** Below the wide layout, insets drop to 16 and pane gaps to 6; rows keep their padding.
@@ -154,26 +153,26 @@ Radii by role, so surfaces agree without one-off values:
 | 7 | Items inside a segmented track, tooltips |
 | 8 | Buttons, selects, fields, search, Objective rows |
 | 10 | Segmented tracks, inline messages, notices, the top corners of a tab and its concave feet |
-| 12 | Popovers, drafts, error and warning boxes |
+| 12 | Popovers, error and warning boxes |
 | 14 | Panes and dialogs |
 | 16–17 | Activity bubbles and the composer |
 
-Default control height is 32 (28 inside a segmented track, 30 for fields), expanding for scaled text; icon-only hit areas are at least 32 by 32. Dense file rows begin around 30 high; Objective rows are one line, 28 high. Status labels stay sign plus text, not pills, except in Objective rows, where the group heading names the status and the row's sign is backed by its tooltip and accessible name. Cards appear only where a record is a unit the person acts on (a feedback draft, the composer, an activity bubble); lists of peers stay ghost rows.
+Default control height is 32 (28 inside a segmented track, 30 for fields), expanding for scaled text; icon-only hit areas are at least 32 by 32. Dense file rows begin around 30 high; Objective rows are one line, 28 high. Status labels stay sign plus text, not pills, except in Objective rows, where the group heading names the status and the row's sign is backed by its tooltip and accessible name. Cards appear only where a record is a unit the person acts on (the composer, an activity bubble); lists of peers stay ghost rows.
 
 ## 5. Component appearance
 
 | Component | Visual contract |
 | --- | --- |
-| Objective row | One line: the title, truncated, and a small status sign at the right when the Objective has badges or is archived; the full title, state, badges and outcome in the tooltip and accessible name. Ghost row; unselected titles medium weight; hover fill; selected fill with a semibold title in strong ink; no lateral rule |
-| Header/search | On the chrome; the mark in the accent beside the wordmark; search a raised card like the Activity composer (12 radius, lit top rim, soft shadow, the glass in the accent) beside the aligned avatar/name group; no account greeting |
+| Objective row | One line: the title, truncated, and a small status sign at the right when the Objective has badges or is archived; the full title, state, badges and outcome in the tooltip and accessible name. Ghost row; unselected titles medium weight; hover fill; selected fill with the title in accent ink at the same weight; no lateral rule |
+| Header/search | On the chrome; the mark in the accent beside the wordmark; search a raised card like the Activity composer (12 radius, lit top rim, soft shadow, the glass in the accent), then the menu button centred between it and the aligned avatar/name group; no account greeting |
 | Pane tabs (work area and inspector) | Fixed destinations, never closed, reordered or added. No track. Each tab is 30 high with 12 side padding, 13/500 text and 10-radius top corners. Inactive tabs use metadata ink on the chrome and take the hover fill under the pointer; the current tab takes the pane's fill and strong ink and joins the pane through its concave feet. Focus is an inset focus ring |
 | Segmented control (Diff/Full, compact regions) | A well track (10 radius, 2 padding) holding ghost items (7 radius); the current item is raised with its rim and soft shadow and strong ink |
 | File list | Ghost rows; file name first, directory dimmed below with change counts right-aligned beside it; full path in tooltip and accessible name; selected row on the selected fill; symbols distinguish file changes |
 | Code/diff | Stable line-number/sign gutters, monospaced alignment, restrained syntax; semantically colored changed lines; selection remains visible over diff fill |
 | Feedback reference | Compact file/range/version label above the comment text; no oversized author avatar or decorative quote card |
-| Feedback draft | One raised card per draft (12 radius, rim, no shadow), holding reference, excerpt, comment field, save state and Remove on one text edge |
+| Feedback draft | No card: reference, excerpt and comment field on one text edge, then the save state with Remove at the right of the same row; drafts sit 16 apart. Only the comment field and a warning carry an edge |
 | Feedback composer | Well field marked by its placeholder and focus ring, readable draft text and small save-state line; comments remain visible and do not obscure the selected code |
-| Activity transcript | No rule between items; items 12 apart. Your turns are right-aligned raised bubbles sized to their text; tool and system output plain under a role label, its output monospaced; thinking plain; agent text plain, labelled *agent claim*, wrapped at a readable measure |
+| Activity transcript | No rule between items; items 12 apart. Your turns are right-aligned raised bubbles sized to their text; your turns carry no name; tool output is monospaced under the tool's name; system, thinking and agent text plain under a role label, wrapped at a readable measure |
 | Activity composer | One raised card (17 radius, lit top rim, soft two-layer shadow) containing the borderless input, delivery mode, hint and Send; focus lights the card's rim with the focus colour |
 | Dialog | A pane-coloured surface with 14 radius, rim and dialog shadow; in-content heading, body, and actions at the bottom right with no rule above them; primary action last |
 | Popover/menu | Popover fill, 12 radius, rim with a brighter top edge, popover shadow; menu rows are ghost rows with 6 radius |
@@ -184,7 +183,7 @@ Default control height is 32 (28 inside a segmented track, 30 for fields), expan
 | Disclosure | Theme chevron in metadata ink beside a medium-weight secondary label; no text triangles |
 | Destructive action | Raised with deletion ink and a deletion rim; hover takes the deletion fill; never visually identical to an ordinary neutral action |
 
-The above describes how supplied state looks, not which action is allowed. A disabled action keeps its place and a readable explanation; lowering the opacity of an entire panel is not an acceptable substitute. Agent claims and observed evidence must remain visually distinguishable using labels/provenance, not merely icon color.
+The above describes how supplied state looks, not which action is allowed. A disabled action keeps its place and a readable explanation, except in *More actions*, which lists only what is available now; lowering the opacity of an entire panel is not an acceptable substitute. Agent output and observed evidence stay apart by place and label: agent text appears only in Activity under *Agent*, and checks LADE ran only in Evidence.
 
 One coherent symbolic icon family in secondary ink, strong ink on hover. The accent colours the header icons, the new-Objective sign, the search glass and disclosure chevrons, lighter on hover; a disabled icon returns to metadata ink. Preserve legitimate content imagery and user-authored emoji. Do not invent a replacement for the existing logo or turn an unavailable profile asset into a fabricated face.
 

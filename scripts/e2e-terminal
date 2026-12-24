@@ -174,7 +174,7 @@ no_terminal || fail "a terminal was resumed"
 shot 04-reopened-no-terminal
 
 step "explicit Exit (Ctrl+Q): service, agent and terminal stop"
-click 120 167 1
+click 120 133 1
 key ctrl+3
 key Return
 wait_for 20 "terminal sandbox" terminal_open

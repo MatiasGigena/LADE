@@ -7,7 +7,7 @@ use gtk4 as gtk;
 
 use crate::presentation::objective_actions::{self, PanelAction, Tone};
 use crate::presentation::state::model::{
-    ActionAvailability, ActionName, ActionSurface, ObjectiveDetail, Timestamp,
+    ActionAvailability, ActionName, ActionSurface, ObjectiveDetail,
 };
 use crate::presentation::state::store::MainView;
 use crate::presentation::text::{format, objective};
@@ -47,22 +47,22 @@ impl Inspector {
         let blocker = objective_actions::start_blocker(
             self.controller.store.state().agent_session.catalog.as_ref(),
         );
-        let pointer = objective_actions::agent_pointer(detail, blocker.as_deref());
+        let pointer = objective_actions::agent_pointer(detail, blocker);
         if let Some(pointer) = &pointer {
-            let row = vbox(space::TIGHT);
-            row.append(&label(pointer, &["meta"]));
-            let open = widgets::button("Open Activity", &["quiet", "list-action-button"]);
+            let open = widgets::button(pointer.label, &[]);
             open.set_halign(gtk::Align::Start);
-            set_accessible_description(&open, pointer);
             set_focus_key(&open, "overview:open-activity");
+            if let Some(blocker) = &pointer.blocker {
+                next_area.append(&label(blocker, &["meta"]));
+                set_accessible_description(&open, blocker);
+            }
             let controller = self.controller.clone();
             open.connect_clicked(move |_| controller.set_view(MainView::Activity));
-            row.append(&open);
-            next_area.append(&row);
+            next_area.append(&open);
         }
         let next = objective_actions::next_action(detail);
         match &next {
-            Some(next) => next_area.append(&self.action_widget(detail, next, true)),
+            Some(next) => next_area.append(&self.action_widget(next, true)),
             None if !detail.summary.lifecycle.is_archived() && pointer.is_none() => {
                 next_area.append(&label("No step is available right now.", &["meta"]));
             }
@@ -91,14 +91,14 @@ impl Inspector {
         if !regular.is_empty() || !destructive.is_empty() || detail.history_deleted {
             let list = vbox(space::TIGHT);
             for action in &regular {
-                list.append(&self.action_widget(detail, action, false));
+                list.append(&self.action_widget(action, false));
             }
             if !destructive.is_empty() || detail.history_deleted {
                 if !regular.is_empty() {
                     list.append(&group_separator());
                 }
                 for action in &destructive {
-                    list.append(&self.action_widget(detail, action, false));
+                    list.append(&self.action_widget(action, false));
                 }
                 if detail.history_deleted {
                     list.append(&label(
@@ -129,18 +129,14 @@ impl Inspector {
             ("Constraints", &detail.intent.constraints),
             ("Acceptance", &detail.intent.acceptance),
         ] {
+            if value.is_empty() {
+                continue;
+            }
             let block = vbox(space::TIGHT);
             block.append(&label(key, &["meta"]));
-            block.append(&label(
-                if value.is_empty() { "—" } else { value },
-                &["prose"],
-            ));
+            block.append(&label(value, &["prose"]));
             intent.append(&block);
         }
-        intent.append(&label(
-            &format!("Intent revision {}", detail.intent_revision),
-            &["meta"],
-        ));
         let this = Rc::downgrade(self);
         intent.append(&widgets::list_action_row(
             "Edit intent",
@@ -161,16 +157,11 @@ impl Inspector {
     /// The Objective's details rows in their disclosure.
     fn render_details(self: &Rc<Self>, detail: &ObjectiveDetail) {
         let rows = vbox(space::ITEM);
-        for row in objective::details_rows(detail, Timestamp(widgets::now_ms())) {
-            let value = if row.mono {
-                widgets::line_label(&row.value, &["mono"], gtk::pango::EllipsizeMode::Middle)
-            } else {
-                label(&row.value, &[])
-            };
-            if let Some(full) = &row.full {
-                value.set_tooltip_text(Some(full));
-                set_accessible_description(&value, full);
-            }
+        for row in objective::details_rows(detail) {
+            let value =
+                widgets::line_label(&row.value, &["mono"], gtk::pango::EllipsizeMode::Middle);
+            value.set_tooltip_text(Some(&row.full));
+            set_accessible_description(&value, &row.full);
             rows.append(&field(row.key, &value));
         }
         let this = Rc::downgrade(self);
@@ -186,12 +177,7 @@ impl Inspector {
         ));
     }
 
-    fn action_widget(
-        self: &Rc<Self>,
-        detail: &ObjectiveDetail,
-        action: &PanelAction,
-        prominent: bool,
-    ) -> gtk::Box {
+    fn action_widget(self: &Rc<Self>, action: &PanelAction, prominent: bool) -> gtk::Box {
         let this = Rc::downgrade(self);
         let name = action.action;
         let on_click = move |b: &gtk::Button| {
@@ -223,23 +209,6 @@ impl Inspector {
         };
         if let Some(note) = note {
             row.append(&label(&note, &["meta", "list-action-reason"]));
-        }
-        if !prominent {
-            return row;
-        }
-        match name {
-            ActionName::ReviewIntegrate => row.append(&label(
-                &format!(
-                    "One squash commit on {} from the approved candidate and target commit — a separate, explicit step.",
-                    detail.integration_target.branch
-                ),
-                &["meta"],
-            )),
-            ActionName::ObjectiveCleanup => row.append(&label(
-                "Removes the Objective's branch and worktree; records and evidence stay.",
-                &["meta"],
-            )),
-            _ => {}
         }
         row
     }

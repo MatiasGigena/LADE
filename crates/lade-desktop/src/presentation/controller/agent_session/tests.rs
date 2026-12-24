@@ -290,3 +290,63 @@ fn configuring_waits_only_for_a_running_turn() {
         ]
     ));
 }
+
+#[test]
+fn a_model_change_is_offered_only_when_the_choice_differs_from_the_running_one() {
+    let (controller, _, id) = main_selected();
+    let model = |name: &str| ModelInfo {
+        provider: "test-provider".into(),
+        id: name.into(),
+        name: name.into(),
+        reasoning: false,
+        thinking: vec![ThinkingLevel::Off],
+    };
+    let running = |state| {
+        controller.store.update(|s| {
+            if let Some(Load::Loaded(detail)) = s.details.get_mut(&id) {
+                detail.summary.execution.state = state;
+            }
+            ((), Vec::new())
+        });
+    };
+    let choose = |name: &str| {
+        controller.choose_model(ModelChoice {
+            provider: Some("test-provider".into()),
+            model: Some(name.into()),
+            thinking: ThinkingLevel::Off,
+        });
+    };
+    controller.store.apply_all(vec![
+        catalog(
+            vec![ProviderInfo {
+                id: "test-provider".into(),
+                name: "Test provider".into(),
+                auth: Vec::new(),
+                status: ProviderStatus::Available,
+                reason: None,
+                variables: Vec::new(),
+                models: 2,
+            }],
+            None,
+        ),
+        StoreUpdate::AgentSession(AgentSessionUpdate::Models {
+            provider: "test-provider".into(),
+            models: vec![model("test-model"), model("other-model")],
+        }),
+    ]);
+    running(ExecutionState::Idle);
+    choose("test-model");
+    assert_eq!(
+        controller.model_change().unwrap_err(),
+        "The agent already uses this model and thinking level"
+    );
+    choose("other-model");
+    assert_eq!(controller.model_change(), Ok(ActionAvailability::Enabled));
+    running(ExecutionState::Running);
+    assert_eq!(
+        controller.model_change(),
+        Ok(ActionAvailability::Disabled {
+            reason: "Wait until the current turn has finished".into()
+        })
+    );
+}

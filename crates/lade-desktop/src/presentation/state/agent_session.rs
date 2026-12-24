@@ -2,6 +2,7 @@
 //! reported session and tree, profile resources and open extension dialogs.
 
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 
 use super::model::{ModelRef, ObjectiveId};
 
@@ -85,7 +86,7 @@ impl ProviderInfo {
             self.auth.join(", ")
         };
         format!(
-            "{} · {} · {auth} · {} model{}",
+            "{}, {}, {auth}, {} model{}",
             self.id,
             self.status.label(),
             self.models,
@@ -161,36 +162,9 @@ pub struct ModelChoice {
     pub thinking: ThinkingLevel,
 }
 
-/// Why the service reported a new Agent Session state.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SessionChangeReason {
-    Start,
-    Navigate,
-    Fork,
-    Import,
-    Reload,
-    Compact,
-    Configure,
-}
-
-impl SessionChangeReason {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Start => "started",
-            Self::Navigate => "moved in the tree",
-            Self::Fork => "forked",
-            Self::Import => "imported",
-            Self::Reload => "reloaded",
-            Self::Compact => "compacted",
-            Self::Configure => "reconfigured",
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionState {
     pub generation: u64,
-    pub reason: SessionChangeReason,
     pub model: ModelRef,
     pub thinking: ThinkingLevel,
     pub association_revision: Option<u64>,
@@ -240,7 +214,36 @@ pub struct TreeNode {
     pub kind: TreeEntryKind,
     pub label: String,
     pub bookmark: Option<String>,
+    /// How many times the conversation branched above this entry.
     pub depth: usize,
+}
+
+impl TreeNode {
+    /// The entry as its one-line row shows it: messages by their text alone, everything else named.
+    pub fn text(&self) -> String {
+        let label = self.label.split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut text = match self.kind {
+            _ if label.is_empty() => self.kind.label().to_owned(),
+            TreeEntryKind::User
+            | TreeEntryKind::Assistant
+            | TreeEntryKind::ToolResult
+            | TreeEntryKind::Compaction
+            | TreeEntryKind::BranchSummary => label,
+            _ => format!("{}: {label}", self.kind.label()),
+        };
+        if let Some(bookmark) = &self.bookmark {
+            let _ = write!(text, " [{bookmark}]");
+        }
+        text
+    }
+
+    /// Going to one of these continues from before it, so the message can be sent again.
+    pub fn resends(&self) -> bool {
+        matches!(
+            self.kind,
+            TreeEntryKind::User | TreeEntryKind::CustomMessage
+        )
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -271,7 +274,8 @@ impl SessionTree {
             };
             node.depth = depth;
             if let Some(kids) = children.get(&Some(node.entry_id.clone())) {
-                stack.extend(kids.iter().rev().map(|&i| (i, depth + 1)));
+                let depth = depth + usize::from(kids.len() > 1);
+                stack.extend(kids.iter().rev().map(|&i| (i, depth)));
             }
             ordered.push(node);
         }
@@ -321,10 +325,10 @@ pub enum ResourceState {
 impl ResourceState {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Active => "active",
-            Self::PendingApproval => "needs approval",
-            Self::Rejected => "rejected",
-            Self::Refused => "refused",
+            Self::Active => "Active",
+            Self::PendingApproval => "Needs approval",
+            Self::Rejected => "Rejected",
+            Self::Refused => "Refused",
         }
     }
 }
@@ -682,7 +686,6 @@ mod tests {
         let objective = ObjectiveId::new("o");
         let session = |generation| SessionState {
             generation,
-            reason: SessionChangeReason::Reload,
             model: ModelRef::new("lade-fixture", "scripted"),
             thinking: ThinkingLevel::Off,
             association_revision: Some(1),
@@ -739,7 +742,7 @@ mod tests {
     }
 
     #[test]
-    fn tree_orders_depth_first_and_promotes_orphans() {
+    fn tree_orders_depth_first_nests_only_branches_and_promotes_orphans() {
         let tree = SessionTree::ordered(
             vec![
                 node("a", None),
@@ -756,7 +759,30 @@ mod tests {
             .iter()
             .map(|n| (n.entry_id.as_str(), n.depth))
             .collect();
-        assert_eq!(order, [("a", 0), ("b", 1), ("d", 2), ("c", 1), ("e", 0)]);
+        assert_eq!(order, [("a", 0), ("b", 1), ("d", 1), ("c", 1), ("e", 0)]);
+    }
+
+    #[test]
+    fn tree_rows_name_only_what_their_text_does_not() {
+        let text = |kind, label: &str, bookmark: Option<&str>| {
+            TreeNode {
+                kind,
+                label: label.into(),
+                bookmark: bookmark.map(str::to_owned),
+                ..node("a", None)
+            }
+            .text()
+        };
+        assert_eq!(
+            text(TreeEntryKind::User, "Fix\n it", Some("start")),
+            "Fix it [start]"
+        );
+        assert_eq!(text(TreeEntryKind::Assistant, "Done", None), "Done");
+        assert_eq!(text(TreeEntryKind::Assistant, " ", None), "Agent");
+        assert_eq!(
+            text(TreeEntryKind::ModelChange, "test/model", None),
+            "Model change: test/model"
+        );
     }
 
     #[test]
@@ -773,7 +799,7 @@ mod tests {
         assert_eq!(provider.picker_label(), "OpenAI Codex");
         assert_eq!(
             provider.subtitle(),
-            "openai-codex · restricted · OAuth login · 8 models"
+            "openai-codex, restricted, OAuth login, 8 models"
         );
         assert_eq!(ThinkingLevel::default(), ThinkingLevel::Off);
         assert_eq!(

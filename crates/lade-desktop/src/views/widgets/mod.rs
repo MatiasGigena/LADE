@@ -126,7 +126,7 @@ pub fn inline_message(kind: MessageKind, text: &str, details: Option<&str>) -> g
 pub fn empty_state(
     title: &str,
     body: &str,
-    action: Option<&gtk::Button>,
+    actions: &[&gtk::Button],
     note: Option<&str>,
 ) -> gtk::Widget {
     let block = vbox(space::GROUP);
@@ -148,9 +148,9 @@ pub fn empty_state(
         centred(&text);
         block.append(&text);
     }
-    if let Some(action) = action {
+    for action in actions {
         action.set_halign(gtk::Align::Center);
-        block.append(action);
+        block.append(*action);
     }
     if let Some(note) = note.filter(|n| !n.is_empty()) {
         let line = label(note, &["meta"]);
@@ -486,6 +486,14 @@ pub fn list_action_row(
         ActionAvailability::NotOffered => row.set_visible(false),
     }
     row
+}
+
+/// Explains an available action in its tooltip. A disabled one keeps its reason there instead.
+pub fn explain_action(row: &gtk::Box, text: &str) {
+    if let Some(button) = row.first_child().filter(gtk::Widget::is_sensitive) {
+        button.set_tooltip_text(Some(text));
+        set_accessible_description(&button, text);
+    }
 }
 
 pub fn compact_action(

@@ -1,5 +1,5 @@
 //! The Activity region: the agent's transcript and controls, its setup card and settings, and the
-//! accepted-input ledger.
+//! messages sent to it.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -134,6 +134,8 @@ pub struct Activity {
     settings: gtk::Box,
     agent_panel: gtk::Box,
     agent_error: RefCell<Option<String>>,
+    /// The session tree entry the reader picked.
+    tree_entry: Rc<RefCell<Option<String>>>,
     inputs_alert: gtk::Box,
     inputs: gtk::Box,
     inputs_list: gtk::Box,
@@ -158,12 +160,8 @@ pub struct Activity {
 }
 
 pub const AGENT_SETTINGS_TITLE: &str = "Agent settings";
-pub const INPUTS_TITLE: &str = "Accepted inputs and delivery";
+pub const INPUTS_TITLE: &str = "Sent messages";
 pub const SETUP_TITLE: &str = "Set up the agent";
-const SETUP_NOTE: &str = "Choose the model the agent works with, then Start agent. Once it starts, \
-                          you can message it here and follow its work.";
-const SETTINGS_MODEL_NOTE: &str = "To switch the agent to another model or thinking level, choose them here and use Apply model \
-     and thinking below.";
 const SETTINGS_RESTART_NOTE: &str = "Start agent, above, starts the agent again with these.";
 
 impl Activity {
@@ -235,6 +233,7 @@ impl Activity {
             settings,
             agent_panel,
             agent_error: RefCell::new(None),
+            tree_entry: Rc::default(),
             inputs_alert,
             inputs,
             inputs_list,

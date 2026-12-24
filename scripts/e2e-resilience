@@ -119,7 +119,7 @@ kill_laded() {
   wait "$LADED" 2>/dev/null || true
 }
 start_desktop() {
-  LADE_DESKTOP_TRACE=$T/trace.log XDG_CONFIG_HOME=$T/config GTK_A11Y=none \
+  LADE_DESKTOP_TRACE=$T/trace.log XDG_CONFIG_HOME=$T/config GTK_A11Y=none GDK_DEBUG=no-portals \
     "$BIN/lade-desktop" --no-spawn --runtime-dir "$RUN" "$@" >>"$T/desktop.log" 2>&1 &
   DESKTOP=$!
   pids="$pids $DESKTOP"
@@ -131,7 +131,7 @@ start_desktop() {
 }
 desktop_gone() { ! kill -0 "$DESKTOP" 2>/dev/null; }
 close_window() { python3 -I "$ROOT/scripts/x11-close-window.py" "$WID"; }
-draft_text() { click 1278 350 0.3; x key ctrl+End; typ "$1"; }
+draft_text() { click 1278 270 0.3; x key ctrl+End; typ "$1"; }
 
 step "development host, Xvfb ${W}x${H}, debug build; not the supported Mint/Cinnamon/X11 host"
 step "repository with main checked out and clean; service with the test-only fault directory"
@@ -157,7 +157,7 @@ step "dialog: open repository (Ctrl+O)"
 key ctrl+o
 sleep 2
 shot "$OUT10" d-01-open-repository
-click 771 303 2
+key Escape
 
 step "dialog: new Objective (Ctrl+N), then create it"
 key ctrl+n
@@ -182,9 +182,9 @@ wait_for 60 "hello.txt written by the agent" wt_file_is hi
 
 step "IMP-005: a draft save the service refuses stays visibly unsaved with Retry"
 key ctrl+1
-click 1057 265 2
-click 330 277 2
-x mousemove 622 358 click --repeat 2 --delay 80 1
+click 1027 238 2
+click 330 248 2
+x mousemove 645 299 click --repeat 2 --delay 80 1
 sleep 1
 : >"$FAULTS/draft.save"
 key ctrl+shift+m
@@ -217,7 +217,7 @@ wait_for 10 "the window closed" desktop_gone
 draft_is "$DRAFT" 2 "Please greet more warmly. Thanks" || fail "the close did not flush: $(draft_rows)"
 grep "draft " "$T/trace.log" | tail -1 | grep -q "Saved r2" || fail "closed before the acknowledgement"
 start_desktop
-click 120 163 2
+click 120 133 2
 click 1363 73 1
 shot "$OUT5" r-04-reopened-saved
 
@@ -253,14 +253,14 @@ key Return
 wait_for 10 "the window closed after the discard" desktop_gone
 start_laded
 start_desktop
-click 120 163 2
+click 120 133 2
 click 1363 73 1
 draft_is "$DRAFT" 3 "Please greet more warmly. Thanks Bye" || fail "discarded text reached the service"
 shot "$OUT5" r-07-after-discard
 
 step "IMP-010: the service is killed in the middle of an agent run"
 key ctrl+2
-click 1050 98 3
+click 1010 131 3
 wait_for 60 "worker resumed" worker_alive
 click 680 790 0.3
 typ "lade-fixture: delay 2000"
@@ -286,7 +286,7 @@ wt_file_is hi || fail "the interrupted run wrote hello.txt"
 step "input delivery state after the restart: $(sql "select d.state from input_delivery d join accepted_inputs a on a.id = d.input_id order by a.rowid desc limit 1")"
 shot "$OUT10" e-03-interrupted
 step "the developer continues: Resume and a new instruction"
-click 1050 98 3
+click 1010 131 3
 wait_for 60 "worker resumed" worker_alive
 click 680 790 0.3
 typ "lade-fixture: write hello.txt hello"
@@ -298,13 +298,13 @@ shot "$OUT10" e-04-continued
 step "a draft save fails during the loop; Retry; submit"
 key ctrl+1
 click 1363 73 1
-click 1196 519 1
+click 1365 407 1
 key Tab
 key Return
 wait_for 10 "the stale draft removed" no_drafts
-click 1057 265 2
-click 330 277 2
-x mousemove 625 358 click --repeat 2 --delay 80 1
+click 1027 238 2
+click 330 248 2
+x mousemove 645 299 click --repeat 2 --delay 80 1
 sleep 1
 : >"$FAULTS/draft.save"
 mark=$(wc -l <"$T/trace.log")

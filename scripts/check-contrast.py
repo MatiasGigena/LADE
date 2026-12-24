@@ -12,7 +12,7 @@ stylesheet crates/lade-desktop/src/assets/style.css. It checks that:
 - each specified ink/fill pair, alpha-composited onto the opaque surface it sits on (the window
   chrome, the pane surface, a raised control, a sunken well or a popover) as GTK draws it, meets
   WCAG 2.2 AA: 4.5:1 for functional text, 3:1 for required non-text indicators (focus outline,
-  checkbox and journey-marker edges, the accent fill of checked controls).
+  checkbox edges, the accent fill of checked controls).
 
 This verifies token pairs only. It is not a rendered-surface measurement, an Orca pass or a
 blanket accessibility conformance claim; see scripts/sample-rendered-contrast.py for optional
@@ -146,10 +146,8 @@ pairs += [
     ('focus_ring', ['surface', 'warn_fill'], NON_TEXT, 'focus outline'),
     ('focus_ring', ['surface', 'del_fill'], NON_TEXT, 'focus outline'),
     ('control_edge', ['well'], NON_TEXT, 'checkbox edge'),
-    ('control_edge', ['surface'], NON_TEXT, 'upcoming journey marker'),
     ('accent', ['well'], NON_TEXT, 'checked checkbox fill'),
-    ('accent', ['surface'], NON_TEXT, 'done and current journey markers'),
-    ('accent_ink', ['accent'], NON_TEXT, 'check sign on a checked control or done marker'),
+    ('accent_ink', ['accent'], NON_TEXT, 'check sign on a checked control'),
     ('accent', ['chrome'], NON_TEXT, 'the LADE mark'),
     *[('accent', ground, NON_TEXT, 'accent icons') for ground in (['chrome'], ['chrome', 'hover_fill'], ['raised'])],
     *[('accent', ground, TEXT, 'accent text: current tab, selected row, segment, connection, avatar')

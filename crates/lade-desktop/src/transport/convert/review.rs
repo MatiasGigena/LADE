@@ -164,7 +164,6 @@ pub fn file_page(
         text: c.text.clone(),
         eof: c.eof,
         version_label: c.version_label.clone(),
-        chunked: c.chunked == Some(true),
     }
 }
 

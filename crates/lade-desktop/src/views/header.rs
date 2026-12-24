@@ -1,5 +1,5 @@
 //! The window header: the LADE mark, search and its results, the profile, the connection status
-//! and the compact menu. It also builds the main view tabs, which the window places above the
+//! when it needs attention, and the menu. It also builds the main view tabs, which the window places above the
 //! work-area pane.
 
 use std::cell::{Cell, RefCell};
@@ -17,15 +17,14 @@ use crate::presentation::state::model::{
 use crate::presentation::state::store::{Change, MainView};
 use crate::presentation::text::format;
 
-pub fn connection_text(connection: &ConnectionState) -> (String, String) {
-    match connection {
+/// The status and its explanation while the connection needs attention. A working connection is
+/// the normal state and says nothing.
+pub fn connection_problem(connection: &ConnectionState) -> Option<(String, String)> {
+    Some(match connection {
+        ConnectionState::Connected => return None,
         ConnectionState::Connecting => (
             "… Connecting".to_owned(),
             "Connecting to the service".to_owned(),
-        ),
-        ConnectionState::Connected => (
-            "● Connected".to_owned(),
-            "Connected to the service".to_owned(),
         ),
         ConnectionState::Reconnecting { attempt } => (
             "↻ Reconnecting".to_owned(),
@@ -43,12 +42,12 @@ pub fn connection_text(connection: &ConnectionState) -> (String, String) {
             "! Not controlling".to_owned(),
             "Another LADE window controls this service".to_owned(),
         ),
-    }
+    })
 }
 
 fn notifications_note(reason: &str) -> String {
     format!(
-        ". Desktop notifications are unavailable ({reason}); Objectives that need you are marked in the Objectives list."
+        "Desktop notifications are unavailable ({reason}); Objectives that need you are marked in the Objectives list."
     )
 }
 
@@ -86,13 +85,10 @@ pub struct Header {
     search_entry: gtk::SearchEntry,
     scope: gtk::DropDown,
     popover: gtk::Popover,
-    popover_heading: gtk::Label,
     results: gtk::ListBox,
     popover_status: gtk::Label,
     shown_results: RefCell<Vec<SearchResult>>,
     profile_name: gtk::Label,
-    shortcuts_button: gtk::Button,
-    exit_button: gtk::Button,
     menu_button: gtk::MenuButton,
     menu_shortcuts: (gtk::Button, gtk::Label),
     menu_exit: (gtk::Button, gtk::Label),
@@ -124,20 +120,11 @@ fn draw_mark(area: &gtk::DrawingArea) {
     });
 }
 
-fn icon_button(icon: &str, name: &str) -> gtk::Button {
-    let button = gtk::Button::from_icon_name(icon);
-    button.add_css_class("icon-button");
-    button.set_valign(gtk::Align::Center);
-    set_accessible_label(&button, name);
-    button
-}
-
 fn icon_menu_button(icon: &str, name: &str, popover: &gtk::Popover) -> gtk::MenuButton {
     let button = gtk::MenuButton::builder()
         .icon_name(icon)
         .popover(popover)
         .valign(gtk::Align::Center)
-        .visible(false)
         .build();
     button.add_css_class("icon-button");
     button.set_tooltip_text(Some(name));
@@ -197,9 +184,9 @@ fn nav_tabs() -> (
     (strip.root, workbench_tab, activity_tab, terminal_tab)
 }
 
-/// The search results popover under `search`, as the popover, its heading, its status line and
-/// the results list.
-fn results_popover(search: &gtk::Box) -> (gtk::Popover, gtk::Label, gtk::Label, gtk::ListBox) {
+/// The search results popover under `search`, as the popover, its status line and the results
+/// list.
+fn results_popover(search: &gtk::Box) -> (gtk::Popover, gtk::Label, gtk::ListBox) {
     let popover = gtk::Popover::new();
     popover.add_css_class("search-results");
     popover.set_parent(search);
@@ -207,8 +194,6 @@ fn results_popover(search: &gtk::Box) -> (gtk::Popover, gtk::Label, gtk::Label, 
     popover.set_has_arrow(false);
     let popover_box = vbox(space::ITEM);
     popover_box.set_size_request(380, -1);
-    let popover_heading = widgets::heading("", "popover-heading");
-    popover_box.append(&popover_heading);
     let popover_status = label("", &["meta"]);
     popover_box.append(&popover_status);
     let results = gtk::ListBox::new();
@@ -223,10 +208,10 @@ fn results_popover(search: &gtk::Box) -> (gtk::Popover, gtk::Label, gtk::Label, 
         .build();
     popover_box.append(&results_scroll);
     popover.set_child(Some(&popover_box));
-    (popover, popover_heading, popover_status, results)
+    (popover, popover_status, results)
 }
 
-/// The user's placeholder avatar and name, as the profile box and the name label.
+/// The user's initials and name, as the profile box and the name label.
 fn profile() -> (gtk::Box, gtk::Label) {
     let profile = hbox(space::ITEM);
     profile.add_css_class("profile");
@@ -246,9 +231,8 @@ fn profile() -> (gtk::Box, gtk::Label) {
     let avatar = gtk::Label::new(Some(&initials));
     avatar.add_css_class("avatar");
     avatar.set_valign(gtk::Align::Center);
-    let avatar_label = format!("Placeholder avatar for {display_name}");
-    avatar.set_tooltip_text(Some(&avatar_label));
-    set_accessible_label(&avatar, &avatar_label);
+    avatar.set_tooltip_text(Some(&display_name));
+    set_accessible_label(&avatar, &display_name);
     profile.append(&avatar);
     let name = gtk::Label::new(Some(&display_name));
     name.add_css_class("profile-name");
@@ -257,17 +241,16 @@ fn profile() -> (gtk::Box, gtk::Label) {
     (profile, name)
 }
 
-/// The connection status line.
+/// The connection status line, shown only while something needs attention.
 fn connection_status() -> gtk::Label {
     let status = label("", &["connection", "meta"]);
     status.set_wrap(false);
     status.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    status.set_width_chars(14);
     status.set_valign(gtk::Align::Center);
     status
 }
 
-/// The compact header's menu, as its button and its Keyboard shortcuts and Exit items.
+/// The header's menu, as its button and its Keyboard shortcuts and Exit items.
 fn header_menu() -> (
     gtk::MenuButton,
     (gtk::Button, gtk::Label),
@@ -331,14 +314,10 @@ impl Header {
         let search_holder = hbox(0);
         search_popover.set_child(Some(&search_holder));
         let search_button = icon_menu_button("system-search-symbolic", "Search", &search_popover);
+        search_button.set_visible(false);
         row.append(&search_button);
 
-        let (popover, popover_heading, popover_status, results) = results_popover(&search);
-
-        let shortcuts_button = icon_button("input-keyboard-symbolic", "Keyboard shortcuts");
-        row.append(&shortcuts_button);
-        let exit_button = icon_button("system-shutdown-symbolic", "Exit LADE and stop its agents");
-        row.append(&exit_button);
+        let (popover, popover_status, results) = results_popover(&search);
 
         let (menu_button, menu_shortcuts, menu_exit) = header_menu();
         row.append(&menu_button);
@@ -369,13 +348,10 @@ impl Header {
             search_entry,
             scope,
             popover,
-            popover_heading,
             results,
             popover_status,
             shown_results: RefCell::new(Vec::new()),
             profile_name: name,
-            shortcuts_button,
-            exit_button,
             menu_button,
             menu_shortcuts,
             menu_exit,
@@ -436,23 +412,12 @@ impl Header {
                 }
             }
         });
-        let actions = [
-            (
-                &self.shortcuts_button,
-                &self.menu_shortcuts.0,
-                Self::show_shortcuts as fn(&Self),
-            ),
-            (&self.exit_button, &self.menu_exit.0, Self::request_exit),
-        ];
-        for (wide, menu, action) in actions {
+        for (item, action) in [
+            (&self.menu_shortcuts.0, Self::show_shortcuts as fn(&Self)),
+            (&self.menu_exit.0, Self::request_exit),
+        ] {
             let this = Rc::downgrade(self);
-            wide.connect_clicked(move |_| {
-                if let Some(this) = this.upgrade() {
-                    action(&this);
-                }
-            });
-            let this = Rc::downgrade(self);
-            menu.connect_clicked(move |_| {
+            item.connect_clicked(move |_| {
                 if let Some(this) = this.upgrade() {
                     this.menu_button.popdown();
                     action(&this);
@@ -474,21 +439,17 @@ impl Header {
     }
 
     pub fn show_shortcuts(&self) {
-        self.invoke_opener(self.on_shortcuts.borrow().clone(), &self.shortcuts_button);
+        self.open_from_menu(&self.on_shortcuts);
     }
 
     pub fn request_exit(&self) {
-        self.invoke_opener(self.on_exit.borrow().clone(), &self.exit_button);
+        self.open_from_menu(&self.on_exit);
     }
 
-    fn invoke_opener(&self, handler: Option<OpenerHandler>, wide: &gtk::Button) {
-        let opener: gtk::Widget = if self.compact.get() {
-            self.menu_button.clone().upcast()
-        } else {
-            wide.clone().upcast()
-        };
+    fn open_from_menu(&self, handler: &RefCell<Option<OpenerHandler>>) {
+        let handler = handler.borrow().clone();
         if let Some(handler) = handler {
-            handler(&opener);
+            handler(self.menu_button.upcast_ref());
         }
     }
 
@@ -521,11 +482,7 @@ impl Header {
         to.append(&self.search);
         self.search_slot.set_visible(!compact);
         self.search_button.set_visible(compact);
-        self.shortcuts_button.set_visible(!compact);
-        self.exit_button.set_visible(!compact);
-        self.menu_button.set_visible(compact);
         self.profile_name.set_visible(!compact);
-        self.status.set_width_chars(if compact { -1 } else { 14 });
         self.refresh_connection();
     }
 
@@ -543,20 +500,15 @@ impl Header {
     }
 
     pub fn set_shortcut_hints(&self, keymap: &Keymap) {
-        let shortcuts = keymap.label(AppAction::ShowShortcuts);
         let search = keymap.label(AppAction::FocusSearch);
-        let exit = keymap.label(AppAction::Exit);
-        self.shortcuts_button
-            .set_tooltip_text(Some(&format!("Keyboard shortcuts ({shortcuts})")));
         self.search_entry
             .set_tooltip_text(Some(&format!("Global search ({search})")));
         self.search_button
             .set_tooltip_text(Some(&format!("Search ({search})")));
-        self.exit_button.set_tooltip_text(Some(&format!(
-            "Exit: stop the service, its agents and terminals ({exit}). Closing the window keeps them running."
-        )));
-        self.menu_shortcuts.1.set_text(&shortcuts);
-        self.menu_exit.1.set_text(&exit);
+        self.menu_shortcuts
+            .1
+            .set_text(&keymap.label(AppAction::ShowShortcuts));
+        self.menu_exit.1.set_text(&keymap.label(AppAction::Exit));
         self.menu_exit.0.set_tooltip_text(Some(
             "Stop the service, its agents and terminals. Closing the window keeps them running.",
         ));
@@ -586,10 +538,17 @@ impl Header {
 
     fn refresh_connection(&self) {
         let state = self.controller.store.state();
-        let (short, mut full) = connection_text(&state.connection);
-        if let Some(reason) = &state.notifications_unavailable {
-            full.push_str(&notifications_note(reason));
-        }
+        let note = state
+            .notifications_unavailable
+            .as_deref()
+            .map(notifications_note);
+        let status = match (connection_problem(&state.connection), note) {
+            (Some((short, full)), Some(note)) => Some((short, format!("{full}. {note}"))),
+            (None, Some(note)) => Some(("! Notifications off".to_owned(), note)),
+            (problem, None) => problem,
+        };
+        self.status.set_visible(status.is_some());
+        let Some((short, full)) = status else { return };
         let shown = if self.compact.get() {
             short
                 .split_once(' ')
@@ -598,13 +557,8 @@ impl Header {
             short.as_str()
         };
         self.status.set_text(shown);
-        if state.connection.is_connected() {
-            self.status.add_css_class("connected");
-        } else {
-            self.status.remove_css_class("connected");
-        }
         self.status.set_tooltip_text(Some(&full));
-        set_accessible_label(&self.status, &format!("Connection status: {full}"));
+        set_accessible_label(&self.status, &full);
     }
 
     fn refresh_notifications(&self) {
@@ -618,7 +572,7 @@ impl Header {
         if let Some(reason) = reason {
             widgets::announce(
                 &self.status,
-                notifications_note(&reason).trim_start_matches(". "),
+                &notifications_note(&reason),
                 gtk::AccessibleAnnouncementPriority::Low,
             );
         }
@@ -630,32 +584,11 @@ impl Header {
             self.results.remove(&row);
         }
         let mut shown = Vec::new();
-        match &state.search {
-            Load::NotLoaded => {
-                self.popover_heading.set_text("Search");
-                self.popover_status.set_text("");
-            }
-            Load::Loading => {
-                self.popover_heading.set_text("Searching…");
-                self.popover_status.set_text("");
-            }
-            Load::Failed(message) => {
-                self.popover_heading.set_text("Search failed");
-                self.popover_status.set_text(message);
-            }
+        let status = match &state.search {
+            Load::NotLoaded => String::new(),
+            Load::Loading => "Searching…".to_owned(),
+            Load::Failed(message) => format!("Search failed: {message}"),
             Load::Loaded(results) => {
-                self.popover_heading.set_text(&results.scope_label);
-                let count = results.results.len();
-                self.popover_status
-                    .set_text(&match (count, results.truncated) {
-                        (0, _) => format!("No results for “{}”", results.query),
-                        (n, true) => format!(
-                            "First {n} results for “{}” — refine to see more",
-                            results.query
-                        ),
-                        (1, false) => format!("1 result for “{}”", results.query),
-                        (n, false) => format!("{n} results for “{}”", results.query),
-                    });
                 for result in &results.results {
                     let row = gtk::ListBoxRow::new();
                     let content = vbox(space::TIGHT);
@@ -693,8 +626,17 @@ impl Header {
                 if focus_in_popover && let Some(first) = self.results.row_at_index(0) {
                     first.grab_focus();
                 }
+                match results.results.len() {
+                    0 => format!("No results for “{}”", results.query),
+                    n if results.truncated => {
+                        format!("Showing the first {n}. Refine the search to see more.")
+                    }
+                    _ => String::new(),
+                }
             }
-        }
+        };
+        self.popover_status.set_visible(!status.is_empty());
+        self.popover_status.set_text(&status);
         self.results.set_visible(!shown.is_empty());
         *self.shown_results.borrow_mut() = shown;
     }
