@@ -2,7 +2,7 @@
   "manifest": 1,
   "sdk": {
     "package": "@earendil-works/pi-coding-agent",
-    "version": "1.6.0"
+    "version": "1.11.0"
   },
   "generated_from": "node packages/pi-worker/src/catalog.ts (provider ids and auth facts of the pinned SDK catalogue) and the reviewed tables in crates/lade-system/src/supervision/{credentials,gateway,providers}.rs",
   "providers": [
@@ -453,6 +453,15 @@
       ],
       "status": "restricted",
       "reason": "no reviewed egress policy in this LADE build for https://open.bigmodel.cn/api/coding/paas/v4"
+    },
+    {
+      "id": "google-ai-ultra",
+      "name": "Google AI Ultra plan",
+      "auth": [
+        "oauth_login"
+      ],
+      "status": "restricted",
+      "reason": "no reviewed egress policy in this LADE build for https://generativelanguage.googleapis.com/v1beta; Google AI Ultra plan: interactive OAuth login and refresh-token storage are restricted (no refresh-token custody: open product decision)"
     }
   ],
   "custom_providers": {

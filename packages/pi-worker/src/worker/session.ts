@@ -127,7 +127,6 @@ export class SessionHost {
       defaultProvider: start.model.provider,
       defaultModel: start.model.id,
       quietStartup: true,
-      enableInstallTelemetry: false,
       enableAnalytics: false,
       defaultProjectTrust: "never",
       steeringMode: "one-at-a-time",

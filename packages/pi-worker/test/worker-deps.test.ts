@@ -127,7 +127,7 @@ test("the fixture provider registers on the SDK runtime and streams through the 
   } finally { rmSync(scratch, { recursive: true, force: true }); }
 });
 
-test("the installed SDK is the pinned narrow-fork distribution and resolves exactly upstream's release lock", () => {
+test("the installed SDK is the pinned narrow-fork distribution and resolves upstream's release lock with only the recorded overrides", () => {
   const vendor = join(ROOT, "vendor", "pi-coding-agent");
   const manifest = json(join(vendor, "manifest.json"));
   const files = record(manifest.files);
@@ -138,6 +138,9 @@ test("the installed SDK is the pinned narrow-fork distribution and resolves exac
   const lock = json(join(PACKAGE, "package-lock.json"));
   const locked = record(lock.packages);
   const distribution = record(record(manifest.npm_distribution).packages);
+  // Security fixes upstream has not released yet: each replaces exactly one version pi pins, so an upgrade that moves pi's pin fails here.
+  const overrides = new Map(Object.entries(record(record(manifest.npm_distribution).overrides)).map(([name, entry]) => [name, record(entry)]));
+  assert.deepEqual(record(json(join(PACKAGE, "package.json")).overrides), Object.fromEntries([...overrides].map(([name, entry]) => [name, entry.version])), "every override is recorded");
   assert.deepEqual(Object.keys(distribution).sort(compareCodeUnits), Object.keys(record(record(locked[""]).dependencies)).sort(compareCodeUnits), "every direct dependency is recorded");
 
   for (const [name, entry] of Object.entries(distribution)) {
@@ -152,18 +155,27 @@ test("the installed SDK is the pinned narrow-fork distribution and resolves exac
     assert.match(text(version), EXACT, `pi pins ${name} exactly`);
     const found = resolveLocked(locked, SDK_PATH, name);
     assert.ok(found, `${name} is locked where the SDK resolves it`);
-    assert.equal(record(locked[found]).version, version, name);
-    assert.equal(json(text(findPackageJSON(name, pathToFileURL(join(SDK, "dist", "index.js"))))).version, version, `${name} is installed at pi's pin`);
+    const expectedVersion = overrides.get(name)?.version ?? version;
+    assert.equal(record(locked[found]).version, expectedVersion, name);
+    assert.equal(json(text(findPackageJSON(name, pathToFileURL(join(SDK, "dist", "index.js"))))).version, expectedVersion, `${name} is installed at pi's pin or its recorded override`);
   }
 
   const upstream = record(json(join(vendor, "upstream", "install-lock", "package-lock.json")).packages);
   assert.equal(record(upstream[""]).version, manifest.version);
   const expected = new Map<string, JsonObject>();
   const keys: string[] = [];
+  const replaced = new Set<string>();
 
   for (const [path, entry] of Object.entries(upstream)) {
     if (path.length === 0) continue;
-    const pinned = record(entry);
+    const override = overrides.get(nameOf(path));
+
+    if (override !== undefined) {
+      assert.equal(record(entry).version, override.replaces, `${path}: upstream's pin moved; reconsider the override`);
+      replaced.add(nameOf(path));
+    }
+
+    const pinned = override ?? record(entry);
     const key = `${nameOf(path)}@${text(pinned.version)}`;
     const seen = expected.get(key);
     assert.ok(seen === undefined || (seen.resolved === pinned.resolved && seen.integrity === pinned.integrity), key);
@@ -171,11 +183,13 @@ test("the installed SDK is the pinned narrow-fork distribution and resolves exac
     keys.push(key);
   }
 
+  assert.deepEqual([...replaced].sort(compareCodeUnits), [...overrides.keys()].sort(compareCodeUnits), "every override replaces a package of upstream's lock");
+
   const tree = closure(locked, SDK_PATH);
   const production = Object.keys(locked).filter(path => path.length > 0 && record(locked[path]).dev !== true).sort(compareCodeUnits);
   assert.deepEqual(production, tree, "every production package is in the SDK's dependency closure");
   const actual = tree.map(path => `${nameOf(path)}@${text(record(locked[path]).version)}`);
-  assert.deepEqual(actual.sort(compareCodeUnits), keys.sort(compareCodeUnits), "the SDK's locked closure is exactly upstream's install lock");
+  assert.deepEqual(actual.sort(compareCodeUnits), keys.sort(compareCodeUnits), "the SDK's locked closure is exactly upstream's install lock with the recorded overrides");
 
   for (const path of tree) {
     const installed = record(locked[path]);

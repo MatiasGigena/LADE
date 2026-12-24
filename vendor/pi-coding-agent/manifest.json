@@ -1,29 +1,38 @@
 {
   "upstream": "https://github.com/earendil-works/pi",
-  "commit": "faac585884ae2c013a6b1400f3e9e77f10b34bac",
-  "commit_evidence": "tag v1.6.0 points at the commit, and the npm SLSA provenance of the 1.6.0 tarball (built from refs/tags/v1.6.0) names it",
-  "version": "1.6.0",
-  "source_archive": "https://api.github.com/repos/earendil-works/pi/tarball/faac585884ae2c013a6b1400f3e9e77f10b34bac",
-  "source_archive_sha256": "15da06bddd151f9e086cc0aa453020e295587b8e9f275a3d168cd32ca8c575cd",
+  "commit": "968e93846beaa5c881d32ed95dd8b7be072e323f",
+  "commit_evidence": "tag v1.11.0 points at the commit, and the npm SLSA provenance of the 1.11.0 tarball (built from refs/tags/v1.11.0) names it",
+  "version": "1.11.0",
+  "source_archive": "https://api.github.com/repos/earendil-works/pi/tarball/968e93846beaa5c881d32ed95dd8b7be072e323f",
+  "source_archive_sha256": "cacd6397733406de864f442f19174e64dfb602946bd1ad59bd8db8dfe91fb4c2",
   "node": "22.23.1",
   "scope": "coding-agent product fork only; lower agent/provider layers unchanged",
   "patches": [],
   "files": {
-    "upstream/LICENSE": "0457f5bcec3b3b211605dfb5d1a49042fd638f3686a410fe099c24a25af13c48",
-    "upstream/package.json": "ea92c5541390fa391ed7157f153a44e931b4aef52f811ebf25cfb0bbafcdb9bb",
-    "upstream/install-lock/package.json": "4b61ca991909e436adf8238af90e865314dd32354d58f2e20ebfa8cc419e1baf",
-    "upstream/install-lock/package-lock.json": "11fa077f9cde7b5b2b6c1341dd31dbf1bc88ce5e432c1ad7cd5f84618259d2dd"
+    "upstream/LICENSE": "4780a6e9d4b2213784027092b8f305d49059728495fab1ddb93f3c6fb8b283c7",
+    "upstream/package.json": "199ff6b476553bcbb0d80d89d30e7cd255c7378c73b93863b606415a109c5791",
+    "upstream/install-lock/package.json": "d01c18968f46e9b5e7aefe3fa63cbe28f567b85c98dec9412950c67809a4783c",
+    "upstream/install-lock/package-lock.json": "d78e1cc04f5551567ce4b3fb635d0cb4dfdebb7d2be030e6dbeb9c36ad2b2def"
   },
   "npm_distribution": {
     "consumer": "packages/pi-worker (WP-D worker)",
     "lockfile": "packages/pi-worker/package-lock.json",
-    "relation": "The worker installs the npm registry tarball of the same 1.6.0 release built from the pinned commit. Its package.json is byte-identical to upstream/package.json (hash in files). From 1.0 pi publishes no npm-shrinkwrap.json: the tarball pins its direct dependencies exactly, and upstream pins the transitive tree only in packages/coding-agent/install-lock/ (the lockfile its installer uses), retained here as upstream/install-lock/. The worker's lockfile resolves the SDK's dependency closure to exactly that install lock (names, versions, resolved URLs and integrity; the lockstep pi packages, which upstream records without integrity, carry their registry integrity), and npm hoists it, so pi-ai is installed once at node_modules/@earendil-works/pi-ai (packages/pi-worker/test/worker-deps.test.ts). With the empty patch inventory this registry tarball is the narrow fork's runnable distribution. Unpatched; only root exports are imported, plus pi-ai's root entry from the one installed copy (src/worker/pi-ai.ts).",
-    "install": "npm --prefix packages/pi-worker ci --ignore-scripts --no-audit --no-fund (the skipped install scripts are protobufjs's version-scheme warning and @google/genai's no-op preinstall, none needed by the worker; see docs/implementation/build.md)",
+    "relation": "The worker installs the npm registry tarball of the same 1.11.0 release built from the pinned commit. Its package.json is byte-identical to upstream/package.json (hash in files). From 1.0 pi publishes no npm-shrinkwrap.json: the tarball pins its direct dependencies exactly, and upstream pins the transitive tree only in packages/coding-agent/install-lock/ (the lockfile its installer uses), retained here as upstream/install-lock/. The worker's lockfile resolves the SDK's dependency closure to exactly that install lock, except for the packages under overrides (names, versions, resolved URLs and integrity; the lockstep pi packages, which upstream records without integrity, carry their registry integrity), and npm hoists it, so pi-ai is installed once at node_modules/@earendil-works/pi-ai (packages/pi-worker/test/worker-deps.test.ts). With the empty patch inventory this registry tarball is the narrow fork's runnable distribution. Unpatched; only root exports are imported, plus pi-ai's root entry from the one installed copy (src/worker/pi-ai.ts).",
+    "install": "npm --prefix packages/pi-worker ci --ignore-scripts --no-audit --no-fund (the one skipped install script is protobufjs's version-scheme warning, not needed by the worker; see docs/implementation/build.md)",
+    "overrides": {
+      "semver": {
+        "version": "7.8.6",
+        "resolved": "https://registry.npmjs.org/semver/-/semver-7.8.6.tgz",
+        "integrity": "sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==",
+        "replaces": "7.8.5",
+        "reason": "GHSA-rfgr-cjwv-66j6 (ReDoS in range parsing), fixed in 7.8.6; pi 1.11.0, its latest release, still pins 7.8.5. Drop the override when the pinned pi release moves off 7.8.5"
+      }
+    },
     "packages": {
       "@earendil-works/pi-coding-agent": {
-        "version": "1.6.0",
-        "resolved": "https://registry.npmjs.org/@earendil-works/pi-coding-agent/-/pi-coding-agent-1.6.0.tgz",
-        "integrity": "sha512-zX1BVEsshx7A2MRuQ6jfr3RJGWw4Wn+vLq5ZfmlvS1RskhRmByaSZVXH/zcwRrWHO7qPgs98pNCbPOEti/t0fQ==",
+        "version": "1.11.0",
+        "resolved": "https://registry.npmjs.org/@earendil-works/pi-coding-agent/-/pi-coding-agent-1.11.0.tgz",
+        "integrity": "sha512-fbrXgetaUwe5gn6rU4KUe5kzqZOzuupjmerbTNCa+0KPtkdJpVUkQEMC1WF93T1zT6qC+oOk961uUFKv24WbPA==",
         "use": "SDK root exports: createAgentSession, ModelRuntime, SessionManager, SettingsManager, DefaultResourceLoader; the pi-ai root entry it resolves (createAssistantMessageEventStream, getCurrentSystemPrompt, getSupportedThinkingLevels, stream types) for the lade-fixture provider and the catalogue, and normalizeContext for the dependency test"
       },
       "undici": {

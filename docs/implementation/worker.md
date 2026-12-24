@@ -1,7 +1,7 @@
 # pi worker (WP-D)
 
 `packages/pi-worker/src/worker.ts` is the per-Objective Agent Session process. It drives a real pi `AgentSession`
-through the pinned `@earendil-works/pi-coding-agent@1.6.0` SDK (root exports only, no patches) and speaks the
+through the pinned `@earendil-works/pi-coding-agent@1.11.0` SDK (root exports only, no patches) and speaks the
 [worker protocol](protocol-v1.md#service--worker-worker-schemajson-jsonl) as LF-delimited JSON on stdin/stdout.
 
 ## Launch
@@ -143,7 +143,7 @@ generation closes open dialogs as `replaced`. `notify` becomes a system item. Di
 surfaces are no-ops; `custom()` and editor control throw `UnsupportedUiError`, so nothing is answered
 automatically.
 
-## SDK APIs used (1.6.0 root exports)
+## SDK APIs used (1.11.0 root exports)
 
 - `ModelRuntime.create({authPath, modelsPath, modelsStorePath, allowModelNetwork: false})` (`modelsPath` is the
   profile snapshot's `models.json` when it exists, otherwise `null`), `modelRuntime.registerProvider(id, config)`,
@@ -173,7 +173,7 @@ automatically.
   `src/worker/session.ts`, passed as the only `extensionFactories` entry), which answers `handled`
   for that `rpc` input.
 - Types: `AgentSession`, `AgentSessionEvent`, `AgentToolResult`, `ModelRuntime`.
-- From the SDK's own `@earendil-works/pi-ai@1.6.0` (the single installed copy, re-exported by
+- From the SDK's own `@earendil-works/pi-ai@1.11.0` (the single installed copy, re-exported by
   `src/worker/pi-ai.ts`; see [Dependencies](#dependencies)): `createAssistantMessageEventStream`,
   `getCurrentSystemPrompt` (provider streams receive a normalized `TranscriptContext` whose system
   prompt is in `messages`), `getSupportedThinkingLevels`, message/stream types, and
@@ -246,7 +246,8 @@ makes global `fetch` use the same undici. The gateway sees only the authority.
   `package.json` hash equals `vendor/pi-coding-agent/manifest.json`, it ships no shrinkwrap, the patch
   inventory is empty, direct dependencies match `npm_distribution`, each exact dependency pin of the
   SDK is locked and installed at that version where the SDK resolves it, every production package is
-  in the SDK's dependency closure, and that closure is exactly upstream's release install lock
+  in the SDK's dependency closure, and that closure, apart from the recorded `overrides`, is exactly upstream's
+  release install lock
   (`vendor/pi-coding-agent/upstream/install-lock/package-lock.json`: names, versions, resolved URLs
   and integrity).
 - `test/worker-compat.test.ts` — IMP-011 corpus with a disposable LADE profile: shared hash
@@ -258,13 +259,16 @@ makes global `fetch` use the same undici. The gateway sees only the authority.
 
 ## Dependencies
 
-Direct production dependencies: `@earendil-works/pi-coding-agent@1.6.0` and `undici@8.12.4` (gateway
+Direct production dependencies: `@earendil-works/pi-coding-agent@1.11.0` and `undici@8.12.4` (gateway
 dispatcher; the same version the SDK pins). From 1.0 pi publishes no `npm-shrinkwrap.json`: the SDK
 tarball pins its direct dependencies exactly, and upstream pins the transitive tree in
 `packages/coding-agent/install-lock/` (the lockfile root its installer and updater use), retained
 under `vendor/pi-coding-agent/upstream/install-lock/`. npm therefore hoists and dedupes the SDK's
 tree normally; `packages/pi-worker/package-lock.json` resolves it to exactly that install lock,
-including its `protobufjs` 7.6.6 override, without an `overrides` entry of our own. (0.85.1 shipped a
+including its `protobufjs` 7.6.6 override, except for the security fixes in our own `overrides`. There is
+one: `semver` 7.8.6 instead of pi's 7.8.5 (GHSA-rfgr-cjwv-66j6). Each override is recorded with its reason
+in `vendor/pi-coding-agent/manifest.json` (`npm_distribution.overrides`) and names the upstream version it
+replaces, so `test/worker-deps.test.ts` fails when an upgrade makes it obsolete. (0.85.1 shipped a
 shrinkwrap, which npm installs nested and never dedupes, and which made root `overrides` ineffective
 for security fixes inside it.)
 
