@@ -10,9 +10,9 @@ use crate::presentation::state::model::{
     ActionAvailability, ActionName, ActionSurface, ExecutionState, ObjectiveDetail,
 };
 use crate::views::session;
-use crate::views::widgets::{self, MessageKind, label, space, vbox};
+use crate::views::widgets::{self, MessageKind, hbox, label, space, vbox};
 
-use super::{Activity, SETTINGS_MODEL_NOTE, SETTINGS_RESTART_NOTE, SETUP_NOTE, SETUP_TITLE, fit};
+use super::{Activity, SETTINGS_RESTART_NOTE, SETUP_TITLE, fit};
 use crate::views::dialogs::costs_and_data;
 
 impl Activity {
@@ -76,26 +76,23 @@ impl Activity {
 
     fn render_setup(self: &Rc<Self>, detail: &ObjectiveDetail) {
         let body = &vbox(space::GROUP);
-        let heading = widgets::section_title(SETUP_TITLE);
-        body.append(&heading);
-        body.append(&label(SETUP_NOTE, &["secondary"]));
-        let help = widgets::button("Costs and data", &["quiet"]);
-        help.set_halign(gtk::Align::Start);
-        help.connect_clicked(costs_and_data);
-        body.append(&help);
+        body.append(&widgets::section_title(SETUP_TITLE));
         if let Some(error) = self.agent_error.borrow().as_ref() {
             body.append(&widgets::inline_message(MessageKind::Error, error, None));
         }
         body.append(&session::model_picker(&self.controller));
+        let help = widgets::button("Costs and data", &["quiet"]);
+        help.connect_clicked(costs_and_data);
         let start = objective_actions::activity_controls(detail)
             .into_iter()
             .find(|c| c.action == ActionName::ExecutionStart);
         match start {
             Some(start) => {
                 let row = vbox(space::TIGHT);
-                let button = self.agent_button(&start);
-                button.set_halign(gtk::Align::Start);
-                row.append(&button);
+                let buttons = hbox(space::ITEM);
+                buttons.append(&self.agent_button(&start));
+                buttons.append(&help);
+                row.append(&buttons);
                 if let ActionAvailability::Disabled { reason } = &start.availability {
                     row.append(&label(reason, &["meta"]));
                 }
@@ -104,10 +101,14 @@ impl Activity {
                 }
                 body.append(&row);
             }
-            None => body.append(&label(
-                "Starting the agent is not offered for this Objective.",
-                &["meta"],
-            )),
+            None => {
+                body.append(&label(
+                    "Starting the agent is not offered for this Objective.",
+                    &["meta"],
+                ));
+                help.set_halign(gtk::Align::Start);
+                body.append(&help);
+            }
         }
         let old = self.setup_body.replace(body.clone());
         self.setup.insert_child_after(body, Some(&old));
@@ -128,16 +129,10 @@ impl Activity {
         model.append(&widgets::section_title("Model and thinking"));
         let restart =
             Self::relevant_control(detail).is_some_and(|c| c.action == ActionName::ExecutionStart);
-        model.append(&label(
-            if restart {
-                SETTINGS_RESTART_NOTE
-            } else {
-                SETTINGS_MODEL_NOTE
-            },
-            &["meta"],
-        ));
+        if restart {
+            model.append(&label(SETTINGS_RESTART_NOTE, &["meta"]));
+        }
         model.append(&session::model_picker(&self.controller));
-        panel.append(&model);
         let this = Rc::downgrade(self);
         let report: Rc<dyn Fn(Result<(), String>)> = Rc::new(move |result| {
             if let Some(this) = this.upgrade() {
@@ -153,7 +148,14 @@ impl Activity {
                 }
             }
         });
-        panel.append(&session::session_section(&self.controller, detail, &report));
+        model.append(&session::apply_model(&self.controller, &report));
+        panel.append(&model);
+        panel.append(&session::session_section(
+            &self.controller,
+            detail,
+            &self.tree_entry,
+            &report,
+        ));
         let resources = vbox(space::GROUP);
         resources.append(&widgets::section_title(session::RESOURCES_TITLE));
         resources.append(&session::resources_section(&self.controller));

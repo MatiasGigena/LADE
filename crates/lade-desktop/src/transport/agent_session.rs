@@ -6,8 +6,8 @@ use lade_protocol::types as wt;
 use super::convert::model;
 use crate::presentation::state::agent_session::{
     Catalog, ForkPosition, Inventory, ModelInfo, ProviderInfo, ProviderStatus, ResourceEntry,
-    ResourceKind, ResourceState, SessionChangeReason, SessionState, SessionTree, ThinkingLevel,
-    TreeEntryKind, TreeNode, UiAnswer, UiDialog, UiPrompt,
+    ResourceKind, ResourceState, SessionState, SessionTree, ThinkingLevel, TreeEntryKind, TreeNode,
+    UiAnswer, UiDialog, UiPrompt,
 };
 use crate::presentation::state::model::ObjectiveId;
 
@@ -102,24 +102,11 @@ pub fn models(c: &wire::ModelCatalog) -> Vec<ModelInfo> {
         .collect()
 }
 
-fn reason(reason: wt::SessionChangeReason) -> SessionChangeReason {
-    match reason {
-        wt::SessionChangeReason::Start => SessionChangeReason::Start,
-        wt::SessionChangeReason::Navigate => SessionChangeReason::Navigate,
-        wt::SessionChangeReason::Fork => SessionChangeReason::Fork,
-        wt::SessionChangeReason::Import => SessionChangeReason::Import,
-        wt::SessionChangeReason::Reload => SessionChangeReason::Reload,
-        wt::SessionChangeReason::Compact => SessionChangeReason::Compact,
-        wt::SessionChangeReason::Configure => SessionChangeReason::Configure,
-    }
-}
-
 pub fn session(s: &wire::SessionState) -> (ObjectiveId, SessionState) {
     (
         ObjectiveId::new(s.objective_id.as_str()),
         SessionState {
             generation: s.generation.value(),
-            reason: reason(s.reason),
             model: model(&s.model),
             thinking: thinking(s.thinking),
             association_revision: s.association_revision.as_ref().map(wt::Counter::value),
@@ -275,7 +262,7 @@ mod tests {
             shape,
             [
                 ("ask", 0, "You"),
-                ("reply", 1, "Agent"),
+                ("reply", 0, "Agent"),
                 ("mark", 0, "Bookmark"),
             ]
         );

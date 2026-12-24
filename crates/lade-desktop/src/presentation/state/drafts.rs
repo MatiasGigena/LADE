@@ -24,16 +24,24 @@ pub enum SaveStatus {
 }
 
 impl SaveStatus {
+    /// The state as the trace log records it: the shown label, with the revision once saved.
+    pub fn trace_label(&self) -> String {
+        match self {
+            Self::Saved { revision } => format!("Saved r{revision}"),
+            other => other.label(),
+        }
+    }
+
     pub fn label(&self) -> String {
         match self {
             Self::Empty => "Not saved yet".to_owned(),
             Self::Unsaved => "Unsaved".to_owned(),
             Self::Saving => "Saving…".to_owned(),
-            Self::Saved { revision } => format!("Saved r{revision}"),
+            Self::Saved { .. } => "Saved".to_owned(),
             Self::Failed { message, .. } => format!("Save failed. {}", sentence(message)),
             Self::Disconnected => "Disconnected — not saved".to_owned(),
-            Self::Conflict { revision } => {
-                format!("Newer saved revision r{revision} exists — choose which text to keep")
+            Self::Conflict { .. } => {
+                "A newer version of this draft is saved. Choose which text to keep.".to_owned()
             }
         }
     }

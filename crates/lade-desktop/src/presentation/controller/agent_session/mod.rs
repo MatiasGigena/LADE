@@ -166,6 +166,27 @@ impl Controller {
         }
     }
 
+    /// Whether the chosen model and thinking level may replace the ones the agent uses, or why
+    /// there is nothing to apply.
+    pub fn model_change(&self) -> Result<ActionAvailability, String> {
+        let (model, thinking) = self.chosen_model()?;
+        let state = self.store.state();
+        let current = state.selected_detail().and_then(|detail| {
+            let reported = state
+                .agent_session
+                .sessions
+                .get(&detail.summary.objective_id);
+            reported.map(|s| (s.model.clone(), s.thinking)).or_else(|| {
+                let session = detail.session.as_ref()?;
+                Some((session.model.clone(), session.thinking.unwrap_or_default()))
+            })
+        });
+        if current == Some((model, thinking)) {
+            return Err("The agent already uses this model and thinking level".to_owned());
+        }
+        Ok(self.session_availability(SessionUse::OutsideTurn))
+    }
+
     pub fn load_session_tree(&self) -> Result<(), String> {
         let objective_id = self.session_target(SessionUse::Running)?;
         self.emit(Intent::LoadSessionTree { objective_id });

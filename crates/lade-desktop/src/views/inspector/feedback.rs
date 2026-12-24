@@ -28,6 +28,8 @@ pub(super) struct DraftWidgets {
     stale: gtk::Box,
     view: gtk::TextView,
     input: Rc<widgets::LimitedInput>,
+    /// The save state beside the draft's actions, or above them when it needs the width.
+    footer: gtk::Box,
     status: gtk::Label,
     actions: gtk::Box,
 }
@@ -46,23 +48,17 @@ impl Inspector {
         let editors: Vec<_> = state.unsent_drafts(&id).cloned().collect();
         drop(state);
         widgets::clear(&self.drafts_heading);
-        self.drafts_heading.append(&widgets::section_title(&format!(
-            "Drafts ({})",
-            editors.len()
-        )));
-        self.drafts_heading.append(&label(
-            "Saved to the service; sent only when you submit them together.",
-            &["meta"],
-        ));
+        self.drafts_heading
+            .append(&widgets::section_title("Drafts"));
         if editors.is_empty() {
             let none = vbox(space::TIGHT);
             none.append(&label(
-                "No unsent drafts. Accepted feedback and its delivery are listed in Activity.",
+                "No unsent drafts. Feedback you have submitted is in Activity, under Sent messages.",
                 &["meta"],
             ));
             let open = widgets::button("Open Activity", &["quiet", "list-action-button"]);
             open.set_halign(gtk::Align::Start);
-            set_accessible_description(&open, "Accepted inputs and their delivery state");
+            set_accessible_description(&open, "Sent messages and whether they were delivered");
             set_focus_key(&open, "feedback:open-activity");
             let controller = self.controller.clone();
             open.connect_clicked(move |_| controller.set_view(MainView::Activity));
@@ -88,8 +84,16 @@ impl Inspector {
             self.drafts_box
                 .reorder_child_after(&w.root, previous.as_ref());
             previous = Some(w.root.clone().upcast());
+            w.reference.set_text(&format!(
+                "{}\n{}",
+                editor.reference.path.display,
+                format::reference_place(&editor.reference, detail.as_ref())
+            ));
             w.reference
-                .set_text(&format::reference_label(&editor.reference, detail.as_ref()));
+                .set_tooltip_text(Some(&format::reference_details(
+                    &editor.reference,
+                    detail.as_ref(),
+                )));
             let excerpt = editor
                 .reference
                 .selected_text
@@ -129,13 +133,14 @@ impl Inspector {
         set_focus_key(&view, &format!("draft:{}", draft_id.as_str()));
         let input = widgets::LimitedInput::new(&view, TEXT_LIMIT, "this feedback draft");
         root.append(&input.field(&widgets::bounded_text(&view, 88, 200)));
-        let status_row = vbox(space::TIGHT);
+        let footer = hbox(space::TIGHT);
+        footer.add_css_class("draft-footer");
         let status = label("", &["meta", "save-state"]);
         status.set_hexpand(true);
-        status_row.append(&status);
-        let actions = hbox(space::ITEM);
-        status_row.append(&actions);
-        root.append(&status_row);
+        footer.append(&status);
+        let actions = hbox(space::TIGHT);
+        footer.append(&actions);
+        root.append(&footer);
         let controller = self.controller.clone();
         let id = draft_id.clone();
         let this = Rc::downgrade(self);
@@ -155,6 +160,7 @@ impl Inspector {
             stale,
             view,
             input,
+            footer,
             status,
             actions,
         }
@@ -174,6 +180,8 @@ impl Inspector {
         };
         let status = editor.status(state.connection.is_connected());
         let is_stale = editor.stale;
+        let reference =
+            format::reference_label(&editor.reference, state.detail(&editor.objective_id));
         drop(state);
         let shown = w.stale.first_child().is_some();
         if shown != is_stale {
@@ -181,12 +189,21 @@ impl Inspector {
             if is_stale {
                 w.stale.append(&inline_message(
                     MessageKind::Warning,
-                    "Stale reference — the inspected bytes changed. Re-anchor or remove this item; it blocks the whole batch.",
+                    "This code changed after you selected it. Remove the draft and select the code again.",
                     None,
                 ));
             }
         }
         show_save_status(&w.status, &status);
+        let choices = matches!(
+            status,
+            SaveStatus::Failed { .. } | SaveStatus::Conflict { .. }
+        );
+        w.footer.set_orientation(if choices {
+            gtk::Orientation::Vertical
+        } else {
+            gtk::Orientation::Horizontal
+        });
         widgets::clear(&w.actions);
         let id = draft_id.clone();
         match status {
@@ -233,7 +250,6 @@ impl Inspector {
         delete.set_tooltip_text(Some("Delete this draft from the service"));
         set_focus_key(&delete, &format!("remove:{}", id.as_str()));
         let controller = self.controller.clone();
-        let reference = w.reference.text().to_string();
         delete.connect_clicked(move |b| {
             let controller = controller.clone();
             let id = id.clone();
@@ -241,7 +257,7 @@ impl Inspector {
                 b,
                 "Remove draft",
                 &format!(
-                    "The draft on {reference} and its text are deleted. This cannot be undone; nothing is sent to the agent."
+                    "The draft on {reference} and its text are deleted. This cannot be undone."
                 ),
                 "Remove draft",
                 true,
@@ -295,18 +311,14 @@ impl Inspector {
         mode.set_tooltip_text(Some(explanation));
         set_accessible_description(&mode, explanation);
         s.append(&field("Delivery", &mode));
-        let destination = batch.destination.as_ref().map_or_else(
-            || "No Agent Session".to_owned(),
-            |d| {
-                format!(
-                    "Session {} · {} · gen {}",
-                    d.session_id.short(),
-                    d.model.label(),
-                    d.execution_generation
-                )
-            },
+        let (destination, details) = batch.destination.as_ref().map_or_else(
+            || ("No Agent Session".to_owned(), String::new()),
+            format::destination_label,
         );
-        s.append(&field("Destination", &label(&destination, &[])));
+        let destination = label(&destination, &[]);
+        destination.set_tooltip_text((!details.is_empty()).then_some(details.as_str()));
+        set_accessible_description(&destination, &details);
+        s.append(&field("Destination", &destination));
         for blocker in &batch.blockers {
             s.append(&inline_message(MessageKind::Warning, blocker, None));
         }
@@ -380,15 +392,16 @@ fn show_save_status(status_label: &gtk::Label, status: &SaveStatus) {
     };
     status_label.set_tooltip_text(details);
     set_accessible_description(status_label, details.unwrap_or(""));
-    for class in ["save-failed", "save-warning", "save-ok"] {
+    for class in ["save-failed", "save-warning"] {
         status_label.remove_css_class(class);
     }
-    status_label.add_css_class(match status {
-        SaveStatus::Failed { .. } => "save-failed",
-        SaveStatus::Disconnected | SaveStatus::Conflict { .. } => "save-warning",
-        SaveStatus::Saved { .. } => "save-ok",
-        _ => "save-neutral",
-    });
+    match status {
+        SaveStatus::Failed { .. } => status_label.add_css_class("save-failed"),
+        SaveStatus::Disconnected | SaveStatus::Conflict { .. } => {
+            status_label.add_css_class("save-warning");
+        }
+        _ => {}
+    }
     set_accessible_label(
         status_label,
         &format!("Draft save state: {}", status.label()),

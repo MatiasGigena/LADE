@@ -25,14 +25,14 @@ matches none of them.
   INK is `outline` (`rim` on `raised`: 56,56,60; under the pointer, on `raised_hover`, 62,62,67;
   an enabled neutral button such as "Approve Candidate 1" when it needs an override) or `red`
   (`del_rim` on `raised`: 108,60,70; under the pointer, on `del_fill`, 119,49,60; a destructive
-  next action such as "Clean up branch and worktree"). Feedback's draft cards are raised with
+  next action such as "Clean up branch and worktree"). Evidence's "Run check" is raised with
   the same rim, so match `outline` on the Overview.
 - `text`: `text INK X1 X2 Y_MIN Y_MAX` — the first line of text in that ink between x = X1 and
   x = X2 (at least 3 such pixels on each of 8 consecutive rows), for a quiet list action whose
   label is the only text in that ink, such as the `del_ink` (255,107,129) "Delete Git history"
-  in More actions once every other destructive action is done or disabled. For `red`, any
-  clearly rose pixel counts (red well above green, blue above green), so antialiased glyphs
-  match and the lime accent (green above red) does not.
+  in More actions, which lists only available actions, once no other destructive action is
+  available. For `red`, any clearly rose pixel counts (red well above green, blue above green),
+  so antialiased glyphs match and the lime accent (green above red) does not.
 - `box`: `box X_MIN X_MAX Y_MIN Y_MAX` — the first filled primary button anywhere in that area
   (accent fill over at least 50 px on each of 20 consecutive rows), printed as "X Y" (its
   centre), for a primary button whose horizontal position varies, such as Activity's "Start

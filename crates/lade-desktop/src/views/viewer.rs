@@ -22,7 +22,7 @@ use crate::presentation::text::map::{self, TextPos, ViewLine, ViewLineKind};
 use crate::presentation::text::syntax::{self, Highlight};
 
 const CODE_SCHEME: &str = include_str!("../assets/code-scheme.xml");
-const SELECTION_HINT: &str = "Select text in the viewer to add feedback on exact bytes.";
+const SELECTION_HINT: &str = "Select text to add feedback.";
 const CODE_SCHEME_ID: &str = "lade-code";
 
 fn code_scheme() -> Option<sourceview5::StyleScheme> {
@@ -47,7 +47,6 @@ pub struct Viewer {
     pub root: gtk::Box,
     controller: Rc<Controller>,
     path_label: gtk::Label,
-    counts: gtk::Box,
     diff_toggle: gtk::ToggleButton,
     file_toggle: gtk::ToggleButton,
     pub add_feedback: gtk::Button,
@@ -65,7 +64,6 @@ pub struct Viewer {
     updating: Rc<Cell<bool>>,
     on_add_feedback: RefCell<Option<Rc<dyn Fn()>>>,
     highlight: Cell<Highlight>,
-    hint_seen: Cell<bool>,
 }
 
 fn number_renderer(
@@ -190,8 +188,6 @@ impl Viewer {
         );
         path_label.set_hexpand(true);
         toolbar.append(&path_label);
-        let counts = hbox(0);
-        toolbar.append(&counts);
         let modes = hbox(0);
         modes.add_css_class("segmented");
         let diff_toggle = gtk::ToggleButton::with_label("Diff");
@@ -241,7 +237,6 @@ impl Viewer {
         let selection_label = label("", &["meta", "selection-line"]);
         selection_label.set_wrap(false);
         selection_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        selection_label.set_visible(false);
         root.append(&selection_label);
         let footer = hbox(space::GROUP);
         footer.add_css_class("viewer-footer");
@@ -251,7 +246,6 @@ impl Viewer {
             root,
             controller: controller.clone(),
             path_label,
-            counts,
             diff_toggle,
             file_toggle,
             add_feedback,
@@ -269,7 +263,6 @@ impl Viewer {
             updating: Rc::new(Cell::new(false)),
             on_add_feedback: RefCell::new(None),
             highlight: Cell::new(Highlight::NoLanguage),
-            hint_seen: Cell::new(false),
         });
         viewer.connect();
         viewer.render();
@@ -335,8 +328,10 @@ impl Viewer {
             .any(|c| matches!(c, Change::Viewer | Change::Selection))
         {
             self.render();
-        } else if changes.iter().any(|c| matches!(c, Change::Changes(_))) {
-            self.render_counts();
+        } else if changes.iter().any(|c| matches!(c, Change::Changes(_)))
+            && self.open_file().is_none()
+        {
+            self.render_no_file();
         }
         if changes.iter().any(|c| {
             matches!(
@@ -346,6 +341,13 @@ impl Viewer {
         }) {
             self.render_selection();
         }
+    }
+
+    /// The file open in the viewer, if it belongs to the selected Objective.
+    fn open_file(&self) -> Option<ViewerKey> {
+        let state = self.controller.store.state();
+        let key = state.viewer.key.as_ref()?;
+        (Some(&key.objective_id) == state.ui.selected.as_ref()).then(|| key.clone())
     }
 
     fn show_message(&self, title: &str, body: &str) {
@@ -411,8 +413,8 @@ impl Viewer {
     fn render(&self) {
         widgets::clear(&self.footer);
         self.footer.set_visible(false);
+        let key = self.open_file();
         let state = self.controller.store.state();
-        let key = state.viewer.key.clone();
         let detail = state.selected_detail().cloned();
         let mode = state.selected_ui().map_or(ViewerMode::Diff, |u| u.mode);
         self.updating.set(true);
@@ -421,7 +423,7 @@ impl Viewer {
             ViewerMode::FullFile => self.file_toggle.set_active(true),
         }
         self.updating.set(false);
-        let Some(key) = key.filter(|k| Some(&k.objective_id) == state.ui.selected.as_ref()) else {
+        let Some(key) = key else {
             drop(state);
             self.render_no_file();
             return;
@@ -432,7 +434,6 @@ impl Viewer {
         let basis = format::basis_label(&key.basis, detail.as_ref());
         let content = state.viewer.content.clone();
         drop(state);
-        self.render_counts();
         let a11y = match key.mode {
             ViewerMode::Diff => format!(
                 "Diff of {}, {basis}. Added and removed lines are marked + and − in the gutter.",
@@ -447,7 +448,7 @@ impl Viewer {
         set_accessible_label(&self.view, &a11y);
         match content {
             ViewerContent::Empty | ViewerContent::Loading => {
-                self.show_message("Loading…", &format!("{} · {basis}", key.path.display));
+                self.show_message("Loading…", "");
             }
             ViewerContent::Failed(message) => self.render_failed(&message),
             ViewerContent::Diff(diff) => self.render_diff(&key, &diff),
@@ -457,18 +458,25 @@ impl Viewer {
 
     fn render_no_file(&self) {
         self.path_label.set_text("");
-        widgets::clear(&self.counts);
         self.root.set_sensitive(true);
         self.toolbar.set_visible(false);
         self.selection_label.set_visible(false);
         widgets::clear(&self.message);
         self.message.set_valign(gtk::Align::Fill);
-        self.message.append(&widgets::empty_state(
-            "Select a file to inspect",
-            "Choose a file from the Change Set to see its diff or full content.",
-            None,
-            None,
-        ));
+        // Until the Change Set has loaded there is no file to choose.
+        let state = self.controller.store.state();
+        let selected = state.ui.selected.as_ref();
+        if matches!(
+            selected.and_then(|id| state.changes.get(id)),
+            Some(Load::Loaded(_))
+        ) {
+            self.message.append(&widgets::empty_state(
+                "Select a file to inspect",
+                "",
+                &[],
+                None,
+            ));
+        }
         self.stack.set_visible_child_name("message");
     }
 
@@ -540,36 +548,27 @@ impl Viewer {
             content.side,
             &key.path.display,
         );
-        let shown = label(
-            &format!(
-                "{} · {} of {} bytes shown{}",
-                content.version_label,
-                content.loaded_bytes,
-                content.total_bytes,
-                if content.eof { " — complete" } else { "" }
-            ),
-            &["meta"],
-        );
-        shown.set_hexpand(true);
-        self.footer.append(&shown);
-        self.show_highlight_note();
-        if content.chunked && !content.eof {
-            self.footer.append(&label(
+        if !content.eof {
+            let shown = label(
                 &format!(
-                    "Large file ({}) — shown in bounded chunks",
+                    "Showing {} of {}",
+                    format::byte_size(content.loaded_bytes),
                     format::byte_size(content.total_bytes)
                 ),
                 &["meta"],
-            ));
+            );
+            shown.set_hexpand(true);
+            self.footer.append(&shown);
         }
+        self.show_highlight_note();
         if !content.eof {
             let more = widgets::button("Load more", &[]);
             widgets::set_focus_key(&more, "viewer:load-more");
             let controller = self.controller.clone();
             more.connect_clicked(move |_| controller.load_more());
             self.footer.append(&more);
+            self.footer.set_visible(true);
         }
-        self.footer.set_visible(true);
         if let (Some(position), Some(scroll)) = (position, scroll) {
             glib::idle_add_local_once(move || scroll.vadjustment().set_value(position));
         }
@@ -607,57 +606,28 @@ impl Viewer {
         }
     }
 
-    fn render_counts(&self) {
-        widgets::clear(&self.counts);
-        let state = self.controller.store.state();
-        let Some(key) = state.viewer.key.as_ref() else {
-            return;
-        };
-        if let Some(file) = state
-            .changes
-            .get(&key.objective_id)
-            .and_then(Load::loaded)
-            .and_then(|l| l.files.iter().find(|f| f.path == key.path))
-        {
-            self.counts
-                .append(&widgets::counts(file.added, file.removed));
-        }
-    }
-
     fn render_selection(&self) {
+        let file_open = self.open_file().is_some();
         let state = self.controller.store.state();
         let detail = state.selected_detail();
         let has_session = detail.is_some_and(|d| d.session.is_some());
         let selection = state.selected_ui().and_then(|u| u.selection.clone());
-        let file_open = state
-            .viewer
-            .key
-            .as_ref()
-            .is_some_and(|k| Some(&k.objective_id) == state.ui.selected.as_ref());
-        if matches!(selection, Some(Ok(_))) {
-            self.hint_seen.set(true);
-        }
-        let (text, enabled) = match selection {
-            None => (SELECTION_HINT.to_owned(), false),
-            Some(Err(reason)) => (reason, false),
+        let (text, details, enabled) = match selection {
+            None => (SELECTION_HINT.to_owned(), None, false),
+            Some(Err(reason)) => (reason, None, false),
             Some(Ok(reference)) => (
                 format!("Selection: {}", format::reference_label(&reference, detail)),
+                Some(format::reference_details(&reference, detail)),
                 has_session,
             ),
         };
-        let shown = if text == SELECTION_HINT && self.hint_seen.get() {
-            ""
-        } else {
-            text.as_str()
-        };
-        self.selection_label.set_text(shown);
+        self.selection_label.set_text(&text);
+        self.selection_label.set_visible(file_open);
         self.selection_label
-            .set_visible(file_open && !shown.is_empty());
-        self.selection_label
-            .set_tooltip_text((!shown.is_empty()).then_some(shown));
+            .set_tooltip_text(Some(details.as_deref().unwrap_or(&text)));
         self.add_feedback.set_sensitive(enabled);
         let reason = if enabled {
-            "Create a feedback draft for the selected bytes".to_owned()
+            "Add a feedback draft for the selected text".to_owned()
         } else if !has_session {
             "No Agent Session to address — start the agent first".to_owned()
         } else {

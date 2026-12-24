@@ -73,7 +73,6 @@ fn file_page(o: &ObjectiveId, digest: &str, offset: u64, text: &str, eof: bool) 
         text: Some(text.into()),
         eof,
         version_label: "working".into(),
-        chunked: false,
     })
 }
 
@@ -106,7 +105,6 @@ fn file_pages_advance_by_the_reply_length() {
             text: Some(text.into()),
             eof,
             version_label: "working".into(),
-            chunked: false,
         })
     };
     state.apply(page(0, 6, "héllo", false));

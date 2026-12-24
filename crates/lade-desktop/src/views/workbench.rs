@@ -19,8 +19,8 @@ use crate::presentation::state::model::{
     Basis, ChangeList, ChangedFile, Load, ObjectiveDetail, ObjectiveId, RepoPath,
 };
 use crate::presentation::state::store::{Change, PresentationState};
+use crate::presentation::text::format;
 use crate::presentation::text::format::file_status;
-use crate::presentation::text::format::{self, JOURNEY_STEPS, StepState};
 use crate::presentation::text::objective;
 
 /// The work area's state for a Workspace without Objectives: one instruction and the New
@@ -35,7 +35,7 @@ pub fn first_objective_state(controller: &Rc<Controller>) -> gtk::Widget {
         "Create your first Objective",
         "Describe an outcome; the agent pursues it on its own branch and worktree, and you \
          review the result here.",
-        Some(&create),
+        &[&create],
         None,
     )
 }
@@ -56,6 +56,8 @@ pub struct Workbench {
     /// The file list and viewer, or the empty Change Set in their place.
     body: gtk::Box,
     no_changes: gtk::Box,
+    /// The row above the Change Set: the heading and the details toggle.
+    top: gtk::Box,
     heading: gtk::Box,
     basis: gtk::DropDown,
     bases: RefCell<Vec<Basis>>,
@@ -69,7 +71,7 @@ pub struct Workbench {
     pub viewer: Rc<Viewer>,
     updating: Cell<bool>,
     details_toggle: gtk::ToggleButton,
-    details_widgets: RefCell<Vec<gtk::Widget>>,
+    journey: RefCell<Option<gtk::Label>>,
     show_details: Cell<bool>,
     compact: Cell<bool>,
     narrow: Cell<bool>,
@@ -93,7 +95,7 @@ impl Workbench {
         top.append(&heading);
         let details_toggle = gtk::ToggleButton::with_label("Objective details");
         details_toggle.set_valign(gtk::Align::Start);
-        details_toggle.set_tooltip_text(Some("Show or hide the collaboration journey"));
+        details_toggle.set_tooltip_text(Some("Show or hide the current step"));
         details_toggle.set_visible(false);
         top.append(&details_toggle);
         page.append(&top);
@@ -147,6 +149,7 @@ impl Workbench {
             shown_none: Cell::new(None),
             body,
             no_changes,
+            top,
             heading,
             basis,
             bases: RefCell::new(vec![Basis::Working]),
@@ -160,7 +163,7 @@ impl Workbench {
             viewer,
             updating: Cell::new(false),
             details_toggle,
-            details_widgets: RefCell::new(Vec::new()),
+            journey: RefCell::new(None),
             show_details: Cell::new(true),
             compact: Cell::new(false),
             narrow: Cell::new(false),
@@ -247,16 +250,25 @@ impl Workbench {
     pub fn set_objective_details(&self, shown: bool, toggle_visible: bool) {
         self.show_details.set(shown);
         self.compact.set(toggle_visible);
-        if let Some(status) = self.compact_status.borrow().as_ref() {
-            status.set_visible(toggle_visible);
-        }
-        self.details_toggle.set_visible(toggle_visible);
         self.updating.set(true);
         self.details_toggle.set_active(shown);
         self.updating.set(false);
-        for widget in self.details_widgets.borrow().iter() {
-            widget.set_visible(shown);
+        self.sync_heading();
+    }
+
+    /// Shows the parts of the heading that apply to this layout and Objective.
+    fn sync_heading(&self) {
+        let compact = self.compact.get();
+        if let Some(status) = self.compact_status.borrow().as_ref() {
+            status.set_visible(compact);
         }
+        let journey = self.journey.borrow();
+        if let Some(journey) = journey.as_ref() {
+            journey.set_visible(self.show_details.get());
+        }
+        self.details_toggle
+            .set_visible(compact && journey.is_some());
+        self.top.set_visible(compact || journey.is_some());
     }
 
     /// The page without a selected Objective: the first-Objective state when the Workspace has
@@ -277,13 +289,7 @@ impl Workbench {
             create.set_sensitive(connected);
             let opener = self.controller.clone();
             create.connect_clicked(move |b| dialogs::new_objective(b, &opener));
-            widgets::empty_state(
-                "Select an Objective",
-                "Choose one from Objectives to inspect its Change Set, evidence and feedback, \
-                 or start a new one.",
-                Some(&create),
-                None,
-            )
+            widgets::empty_state("Select an Objective", "", &[&create], None)
         });
     }
 
@@ -321,7 +327,6 @@ impl Workbench {
 
     fn render_heading(&self) {
         widgets::clear(&self.heading);
-        let mut details: Vec<gtk::Widget> = Vec::new();
         let state = self.controller.store.state();
         let Some(summary) = state.selected_summary().cloned() else {
             let empty = board_is_empty(&state);
@@ -343,70 +348,25 @@ impl Workbench {
         let status = widgets::sign_text(sign, &status_text);
         status.add_css_class("meta");
         set_accessible_label(&status, &format!("Status: {status_text}"));
-        status.set_visible(self.compact.get());
         self.heading.append(&status);
         *self.compact_status.borrow_mut() = Some(status.upcast());
 
-        if let Some(detail) = detail {
-            let steps = format::journey(&detail, has_inputs);
-            let journey = hbox(space::ITEM);
-            journey.add_css_class("journey");
-            let mut spoken = Vec::new();
-            for (index, (name, step)) in JOURNEY_STEPS.iter().zip(steps).enumerate() {
-                if index > 0 {
-                    let connector = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-                    connector.add_css_class("journey-connector");
-                    connector.set_valign(gtk::Align::Center);
-                    journey.append(&connector);
-                }
-                let item = hbox(space::ITEM);
-                let dot = gtk::Label::new(Some(match step {
-                    StepState::Done => "✓",
-                    StepState::Current | StepState::Upcoming => "",
-                }));
-                dot.add_css_class("journey-dot");
-                dot.add_css_class(match step {
-                    StepState::Done => "done",
-                    StepState::Current => "current",
-                    StepState::Upcoming => "upcoming",
-                });
-                dot.set_valign(gtk::Align::Center);
-                item.append(&dot);
-                let text = gtk::Label::new(Some(name));
-                text.add_css_class("journey-label");
-                if step == StepState::Current {
-                    text.add_css_class("current");
-                }
-                item.append(&text);
-                journey.append(&item);
-                spoken.push(format!(
-                    "{name} {}",
-                    match step {
-                        StepState::Done => "done",
-                        StepState::Current => "current",
-                        StepState::Upcoming => "upcoming",
-                    }
-                ));
+        // Its line stays reserved, empty, until the detail arrives.
+        let journey = detail.map_or_else(
+            || Some((String::new(), String::new())),
+            |detail| format::journey(&detail, has_inputs),
+        );
+        *self.journey.borrow_mut() = journey.map(|(short, full)| {
+            let journey = label(&short, &["journey"]);
+            if !short.is_empty() {
+                journey.set_tooltip_text(Some(&full));
+                set_accessible_label(&journey, &format!("{}, {short}", summary.title));
+                widgets::set_accessible_description(&journey, &full);
             }
-            set_accessible_label(
-                &journey,
-                &format!(
-                    "{}, collaboration journey: {}",
-                    summary.title,
-                    spoken.join(", ")
-                ),
-            );
-            journey.set_tooltip_text(Some(
-                "Explains where the collaboration stands; it is not an automatic pipeline.",
-            ));
             self.heading.append(&journey);
-            details.push(journey.upcast());
-        }
-        let shown = self.show_details.get();
-        for widget in &details {
-            widget.set_visible(shown);
-        }
-        *self.details_widgets.borrow_mut() = details;
+            journey
+        });
+        self.sync_heading();
     }
 
     fn render_basis(&self) {
@@ -541,7 +501,7 @@ impl Workbench {
             };
             self.body.set_visible(false);
             self.no_changes
-                .append(&widgets::empty_state(title, body, None, None));
+                .append(&widgets::empty_state(title, body, &[], None));
             self.no_changes.set_visible(true);
         }
         self.updating.set(true);
@@ -577,12 +537,6 @@ impl Workbench {
         version_label.set_tooltip_text(Some(&full));
         set_accessible_label(&version_label, &format!("Inspected version: {full}"));
         self.version.append(&version_label);
-        if matches!(basis, Basis::Since { .. }) {
-            self.version.append(&label(
-                "The revision delta may include target refresh effects; it does not attribute lines to feedback.",
-                &["meta"],
-            ));
-        }
         if working_updated && *basis == Basis::Working {
             let row = hbox(space::GROUP);
             let message = inline_message(

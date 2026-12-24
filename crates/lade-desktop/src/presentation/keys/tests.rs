@@ -23,7 +23,8 @@ fn with(changes: &[(AppAction, &str)]) -> Vec<(AppAction, String)> {
 fn defaults_are_valid_and_keep_region_cycling() {
     for b in DEFAULT_APP_KEYBINDINGS {
         let accel = Accel::parse(b.default).expect("default parses");
-        assert_eq!(Accel::parse(&accel.to_gtk()), Ok(accel), "{b:?}");
+        assert_eq!(Accel::parse(&accel.to_gtk()), Ok(accel.clone()), "{b:?}");
+        assert_eq!(Accel::parse(&accel.label()), Ok(accel), "{b:?}");
     }
     let keymap = Keymap::propose(&entries(&Keymap::default())).expect("defaults valid");
     assert!(keymap.is_default());
@@ -115,16 +116,26 @@ fn terminal_escape_routes_are_configurable_and_reach_the_window() {
 #[test]
 fn syntax_is_checked_and_normalised() {
     let accel = Accel::parse("<ctrl><SHIFT>f8").unwrap();
+    assert_eq!(accel.label(), "Ctrl+Shift+F8");
     assert_eq!(accel.to_gtk(), "<Shift><Control>F8");
     assert_eq!(accel.function_key(), Some(8));
     assert_eq!(Accel::parse("<Mod1>F35").unwrap().to_gtk(), "<Alt>F35");
+    for typed in ["Ctrl+Shift+F8", "shift+ctrl+f8", " Shift + Control + F8 "] {
+        assert_eq!(Accel::parse(typed).as_ref(), Ok(&accel), "{typed:?}");
+    }
+    assert_eq!(
+        Accel::parse("Ctrl+Enter").unwrap().to_gtk(),
+        "<Control>Return"
+    );
     for bad in [
         "",
         "<Control>",
         "<Control",
         "<Bogus>F8",
         "F8 F9",
-        "Ctrl+F8",
+        "Ctrl+",
+        "Bogus+F8",
+        "Ctrl+-",
         "<Control>-",
     ] {
         assert!(Accel::parse(bad).is_err(), "{bad:?}");

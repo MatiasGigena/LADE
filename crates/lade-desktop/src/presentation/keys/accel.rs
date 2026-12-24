@@ -1,4 +1,5 @@
-//! One shortcut: parsed from GTK accelerator syntax, compared, and shown in GTK and human form.
+//! One shortcut: parsed from GTK accelerator syntax or the form people write, compared, and shown
+//! in both.
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[expect(
@@ -14,13 +15,11 @@ pub struct Accel {
 }
 
 impl Accel {
+    /// Reads `Ctrl+Shift+M`, as [`Self::label`] writes it, or GTK's `<Control><Shift>m`, as the
+    /// shortcuts file keeps it.
     pub fn parse(text: &str) -> Result<Self, String> {
-        let invalid = || {
-            format!(
-                "‘{text}’ is not a valid shortcut. Use GTK syntax, for example F8 or <Control>F8."
-            )
-        };
-        let mut rest = text.trim();
+        let invalid =
+            || format!("‘{text}’ is not a valid shortcut. Write it like F8 or Ctrl+Shift+F8.");
         let mut accel = Self {
             shift: false,
             control: false,
@@ -28,22 +27,32 @@ impl Accel {
             other_modifier: false,
             key: String::new(),
         };
-        while let Some(inner) = rest.strip_prefix('<') {
-            let (name, after) = inner.split_once('>').ok_or_else(invalid)?;
-            match name.to_ascii_lowercase().as_str() {
-                "shift" => accel.shift = true,
-                "control" | "ctrl" | "ctl" | "primary" => accel.control = true,
-                "alt" | "mod1" => accel.alt = true,
-                "super" | "hyper" | "meta" | "release" => accel.other_modifier = true,
-                _ => return Err(invalid()),
+        let mut rest = text.trim();
+        if rest.starts_with('<') {
+            while let Some(inner) = rest.strip_prefix('<') {
+                let (name, after) = inner.split_once('>').ok_or_else(invalid)?;
+                accel.add_modifier(name).ok_or_else(invalid)?;
+                rest = after;
             }
-            rest = after;
+        } else {
+            while let Some((name, after)) = rest.split_once('+') {
+                accel.add_modifier(name.trim()).ok_or_else(invalid)?;
+                rest = after.trim_start();
+            }
         }
-        if rest.is_empty() || !rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-            return Err(invalid());
-        }
-        accel.key = canonical_key(rest);
+        accel.key = canonical_key(rest).ok_or_else(invalid)?;
         Ok(accel)
+    }
+
+    fn add_modifier(&mut self, name: &str) -> Option<()> {
+        match name.to_ascii_lowercase().as_str() {
+            "shift" => self.shift = true,
+            "control" | "ctrl" | "ctl" | "primary" => self.control = true,
+            "alt" | "mod1" => self.alt = true,
+            "super" | "hyper" | "meta" | "release" => self.other_modifier = true,
+            _ => return None,
+        }
+        Some(())
     }
 
     pub fn function_key(&self) -> Option<u8> {
@@ -99,14 +108,22 @@ impl Accel {
     }
 }
 
-fn canonical_key(key: &str) -> String {
-    if key.chars().count() == 1 {
-        return key.to_ascii_lowercase();
+/// GTK's name for `key`, from that name or from the one [`Accel::label`] shows.
+fn canonical_key(key: &str) -> Option<String> {
+    match key.to_ascii_lowercase().as_str() {
+        "?" => return Some("question".to_owned()),
+        "enter" => return Some("Return".to_owned()),
+        "esc" => return Some("Escape".to_owned()),
+        _ => {}
     }
-    match key.strip_prefix(['f', 'F']) {
-        Some(digits) if !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()) => {
-            format!("F{digits}")
-        }
+    if key.is_empty() || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return None;
+    }
+    if key.len() == 1 {
+        return Some(key.to_ascii_lowercase());
+    }
+    Some(match key.strip_prefix(['f', 'F']) {
+        Some(digits) if digits.chars().all(|c| c.is_ascii_digit()) => format!("F{digits}"),
         _ => key.to_owned(),
-    }
+    })
 }

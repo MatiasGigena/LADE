@@ -221,7 +221,10 @@ fn stale_reference_names_the_stale_drafts() {
             _ => None,
         })
         .unwrap();
-    assert!(message.contains("Stale draft: 3b1c2d3e."), "{message}");
+    assert!(
+        message.contains("Draft out of date: 3b1c2d3e."),
+        "{message}"
+    );
     assert!(
         !message.contains(D),
         "draft ids stay in the details: {message}"
@@ -422,7 +425,7 @@ fn several_stale_drafts_are_named_together() {
     let short = |i: &Id| DraftId::new(i.as_str()).short().to_owned();
     assert!(
         refusal.message.ends_with(&format!(
-            " Stale drafts: {}, {}. Re-anchor or remove them and submit again.",
+            " Drafts out of date: {}, {}. Remove them and submit again.",
             short(&ids[0]),
             short(&ids[1])
         )),

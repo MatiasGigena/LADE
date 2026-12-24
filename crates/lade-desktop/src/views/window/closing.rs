@@ -22,9 +22,9 @@ impl App {
     pub(in crate::views) fn confirm_exit(self: &Rc<Self>, opener: &gtk::Widget) {
         let controls = self.store.state().connection.is_connected();
         let body = if controls {
-            "Exit stops the LADE service: running agents are stopped and recorded as interrupted, terminals end, and nothing resumes on its own when LADE starts again. To keep agents working in the background, close the window instead."
+            "Running agents are interrupted, terminals end, and nothing resumes on its own. To keep agents working, close the window instead."
         } else {
-            "This window does not control the LADE service, so Exit only closes the window. The service and its agents are not affected."
+            "This window does not control the LADE service, so Exit only closes the window. Its agents keep running."
         };
         let weak = Rc::downgrade(self);
         dialogs::confirm(opener, "Exit LADE?", body, "Exit", controls, move || {

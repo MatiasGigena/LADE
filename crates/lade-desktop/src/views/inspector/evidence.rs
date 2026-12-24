@@ -45,8 +45,11 @@ impl Inspector {
         let verify = detail.availability(ActionName::ReviewVerify);
         if !configured.is_empty() {
             let presets = gtk::FlowBox::new();
+            presets.add_css_class("check-presets");
             presets.set_selection_mode(gtk::SelectionMode::None);
             presets.set_max_children_per_line(3);
+            presets.set_row_spacing(space::ITEM.unsigned_abs());
+            presets.set_column_spacing(space::ITEM.unsigned_abs());
             for command in configured {
                 let text = format::command_line(&command);
                 let preset = gtk::Button::new();
@@ -55,8 +58,8 @@ impl Inspector {
                     &[],
                     gtk::pango::EllipsizeMode::End,
                 )));
-                preset.add_css_class("quiet");
                 preset.add_css_class("mono");
+                preset.set_halign(gtk::Align::Start);
                 set_focus_key(&preset, &format!("preset:{text}"));
                 let entry = self.check_entry.clone();
                 preset.connect_clicked(move |_| entry.set_text(&text));
@@ -72,7 +75,7 @@ impl Inspector {
         run.append(&self.check_entry);
         let this = Rc::downgrade(self);
         let entry = self.check_entry.clone();
-        run.append(&action_row("Run check", &verify, &[], move |_| {
+        let start = action_row("Run check", &verify, &[], move |_| {
             if let Some(this) = this.upgrade() {
                 let result = this.controller.verify(&entry.text());
                 this.report_check(result.clone());
@@ -80,17 +83,18 @@ impl Inspector {
                     entry.set_tooltip_text(Some(&message));
                 }
             }
-        }));
+        });
+        widgets::explain_action(
+            &start,
+            "Runs in an isolated copy of the current candidate, so it can't change the candidate.",
+        );
+        run.append(&start);
         if let Some(error) = self.check_error.borrow().as_ref() {
             run.append(&inline_message(MessageKind::Error, error, None));
         }
         if let Some(refusal) = self.refusal(&detail.summary.objective_id, ActionSurface::Checks) {
             run.append(&refusal);
         }
-        run.append(&label(
-            "Runs in an isolated verification copy of the current candidate; it cannot change the candidate.",
-            &["meta"],
-        ));
         run
     }
 }
@@ -117,7 +121,7 @@ fn candidate_row(detail: &ObjectiveDetail, c: &CandidateSummary) -> gtk::Box {
     let title_line = hbox(space::ITEM);
     let title = label(
         &format!(
-            "Candidate {} · {}",
+            "Candidate {} ({})",
             c.ordinal,
             format::candidate_status(c.status)
         ),
@@ -129,17 +133,18 @@ fn candidate_row(detail: &ObjectiveDetail, c: &CandidateSummary) -> gtk::Box {
     counts.set_valign(gtk::Align::Center);
     title_line.append(&counts);
     row.append(&title_line);
-    row.append(&label(
+    let base = label(
         &format!(
-            "{} on {}@{} · {} file{}",
-            c.commit.short(),
-            detail.integration_target.branch,
-            c.base_target_commit.short(),
+            "{} file{} against {}@{}",
             c.files,
-            if c.files == 1 { "" } else { "s" }
+            if c.files == 1 { "" } else { "s" },
+            detail.integration_target.branch,
+            c.base_target_commit.short()
         ),
         &["meta"],
-    ));
+    );
+    base.set_tooltip_text(Some(&format!("Candidate commit {}", c.commit.hex)));
+    row.append(&base);
     if c.base_target_commit != detail.integration_target.commit
         && c.status == CandidateStatus::Current
     {
@@ -246,16 +251,21 @@ fn verification_row(detail: &ObjectiveDetail, v: &VerificationSummary) -> gtk::B
             || "unknown candidate".to_owned(),
             |c| format!("Candidate {}", c.ordinal),
         );
-    let exit = v
-        .exit_code
-        .map_or_else(|| "no exit code".to_owned(), |c| format!("exit {c}"));
-    row.append(&label(
-        &format!(
-            "{ordinal} · {exit} · {} · service-observed",
-            format::duration_label(v.started_at, v.ended_at)
-        ),
-        &["meta"],
-    ));
+    let facts = hbox(space::SECTION);
+    let mut shown = vec![ordinal];
+    if v.state != VerificationState::Passed {
+        shown.extend(v.exit_code.map(|c| format!("Exit {c}")));
+    }
+    shown.extend(
+        v.ended_at
+            .map(|end| format::duration_label(v.started_at, end)),
+    );
+    for fact in &shown {
+        let fact = label(fact, &["meta"]);
+        fact.set_wrap(false);
+        facts.append(&fact);
+    }
+    row.append(&facts);
     if !v.output_tail.is_empty() {
         let output = label(&v.output_tail, &["mono", "output"]);
         output.set_selectable(true);
@@ -274,8 +284,9 @@ fn verification_row(detail: &ObjectiveDetail, v: &VerificationSummary) -> gtk::B
     set_accessible_label(
         &row,
         &format!(
-            "{}: {text}, {exit}, {ordinal}",
-            format::command_line(&v.command)
+            "{}: {text}, {}",
+            format::command_line(&v.command),
+            shown.join(", ")
         ),
     );
     row

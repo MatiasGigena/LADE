@@ -17,6 +17,7 @@ pub struct BatchItem {
     pub draft_id: DraftId,
     pub revision: u64,
     pub reference_label: String,
+    pub reference_details: String,
     pub body: String,
     pub stale: bool,
 }
@@ -35,6 +36,7 @@ pub struct UnsavedDraft {
     pub draft_id: DraftId,
     pub objective: String,
     pub reference_label: String,
+    pub reference_details: String,
     pub status: String,
     pub pending: bool,
 }
@@ -122,15 +124,14 @@ impl Controller {
             .filter(|d| d.has_unsaved_text())
             .map(|d| {
                 let status = d.status(connected);
+                let detail = state.detail(&d.objective_id);
                 UnsavedDraft {
                     draft_id: d.draft_id.clone(),
                     objective: state
                         .objective(&d.objective_id)
                         .map_or_else(|| d.objective_id.short().to_owned(), |o| o.title.clone()),
-                    reference_label: format::reference_label(
-                        &d.reference,
-                        state.detail(&d.objective_id),
-                    ),
+                    reference_label: format::reference_label(&d.reference, detail),
+                    reference_details: format::reference_details(&d.reference, detail),
                     pending: matches!(status, SaveStatus::Unsaved | SaveStatus::Saving),
                     status: status.label(),
                 }
@@ -222,6 +223,7 @@ impl Controller {
                 draft_id: d.draft_id.clone(),
                 revision: d.durable_revision(),
                 reference_label: format::reference_label(&d.reference, detail),
+                reference_details: format::reference_details(&d.reference, detail),
                 body: d.body.clone(),
                 stale: d.stale,
             })
@@ -251,20 +253,18 @@ impl Controller {
                     .push("Submitting feedback is not offered for this Objective".to_owned()),
             }
         }
-        let stale_items: Vec<&BatchItem> = items.iter().filter(|i| i.stale).collect();
-        if !stale_items.is_empty() {
-            let names: Vec<String> = stale_items
-                .iter()
-                .map(|i| format!("{} (draft {})", i.reference_label, i.draft_id.short()))
-                .collect();
-            blockers.push(format!(
-                "{} stale item{} block{} the whole batch: {} — re-anchor or remove {}",
-                stale_items.len(),
-                if stale_items.len() == 1 { "" } else { "s" },
-                if stale_items.len() == 1 { "s" } else { "" },
-                names.join("; "),
-                if stale_items.len() == 1 { "it" } else { "them" },
-            ));
+        match items.iter().filter(|i| i.stale).count() {
+            0 => {}
+            1 if items.len() == 1 => {
+                blockers
+                    .push("This draft is out of date. Remove it to submit feedback.".to_owned());
+            }
+            1 => {
+                blockers.push("1 draft is out of date. Remove it to submit the others.".to_owned())
+            }
+            n => blockers.push(format!(
+                "{n} drafts are out of date. Remove them to submit feedback."
+            )),
         }
         if state
             .unsent_drafts(id)

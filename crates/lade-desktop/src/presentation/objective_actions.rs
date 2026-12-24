@@ -184,26 +184,25 @@ pub fn next_action(detail: &ObjectiveDetail) -> Option<PanelAction> {
         .map(|a| entry(detail, a, Tone::Neutral))
 }
 
+/// The other actions the service allows now, regular then destructive. An action that is not
+/// available is left out; only the next step keeps its place and says why it is blocked.
 pub fn more_actions(
     detail: &ObjectiveDetail,
     next: Option<&PanelAction>,
 ) -> (Vec<PanelAction>, Vec<PanelAction>) {
-    let shown = |action: &ActionName| {
-        next.is_none_or(|n| n.action != *action)
-            && detail.availability(*action) != ActionAvailability::NotOffered
+    let entries = |actions: &[ActionName], tone| {
+        actions
+            .iter()
+            .filter(|a| next.is_none_or(|n| n.action != **a))
+            .filter(|a| detail.availability(**a) == ActionAvailability::Enabled)
+            .filter(|a| !(detail.history_deleted && **a == ActionName::ObjectiveDeleteHistory))
+            .map(|a| entry(detail, *a, tone))
+            .collect()
     };
-    let regular = MORE_ORDER
-        .iter()
-        .filter(|a| shown(a))
-        .map(|a| entry(detail, *a, Tone::Neutral))
-        .collect();
-    let destructive = DESTRUCTIVE
-        .iter()
-        .filter(|a| shown(a))
-        .filter(|a| !(detail.history_deleted && **a == ActionName::ObjectiveDeleteHistory))
-        .map(|a| entry(detail, *a, Tone::Destructive))
-        .collect();
-    (regular, destructive)
+    (
+        entries(&MORE_ORDER, Tone::Neutral),
+        entries(&DESTRUCTIVE, Tone::Destructive),
+    )
 }
 
 #[cfg(test)]
@@ -237,21 +236,38 @@ pub fn activity_controls(detail: &ObjectiveDetail) -> Vec<PanelAction> {
         .collect()
 }
 
-pub fn agent_pointer(detail: &ObjectiveDetail, start_blocker: Option<&str>) -> Option<String> {
+/// The Overview's way to the agent's controls in Activity, which own starting and resuming it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentPointer {
+    pub label: &'static str,
+    /// Why the agent cannot start yet.
+    pub blocker: Option<String>,
+}
+
+pub fn agent_pointer(
+    detail: &ObjectiveDetail,
+    start_blocker: Option<String>,
+) -> Option<AgentPointer> {
     let enabled = |a| detail.availability(a) == ActionAvailability::Enabled;
     if enabled(ActionName::ExecutionStart) {
         Some(match start_blocker {
-            Some(blocker) => format!(
-                "The agent has not started — it cannot start yet: {}. Details are in Activity.",
-                blocker.trim_end_matches('.')
-            ),
-            None => "The agent has not started yet — start it in Activity.".to_owned(),
+            Some(reason) => AgentPointer {
+                label: "Set up the agent in Activity",
+                blocker: Some(format!(
+                    "The agent can't start yet. {}",
+                    format::sentence(&reason)
+                )),
+            },
+            None => AgentPointer {
+                label: "Start the agent in Activity",
+                blocker: None,
+            },
         })
     } else if enabled(ActionName::ExecutionResume) {
-        Some(format!(
-            "The agent is stopped ({}) — resume it in Activity.",
-            format::execution_label(&detail.summary.execution).to_lowercase()
-        ))
+        Some(AgentPointer {
+            label: "Resume the agent in Activity",
+            blocker: None,
+        })
     } else {
         None
     }
@@ -355,8 +371,18 @@ mod tests {
                     .filter(|(_, a)| *a == action)
                     .map(|(s, _)| *s)
                     .collect();
-                let offered = d.availability(action) != ActionAvailability::NotOffered;
+                let availability = d.availability(action);
                 let deleted = d.history_deleted && action == ActionName::ObjectiveDeleteHistory;
+                // More actions holds only what can be done now, so a disabled one shows there
+                // only as the next step.
+                let shown_disabled = !MORE_ORDER.contains(&action)
+                    && !DESTRUCTIVE.contains(&action)
+                    || next_action(d).is_some_and(|n| n.action == action);
+                let offered = match availability {
+                    ActionAvailability::Enabled => true,
+                    ActionAvailability::Disabled { .. } => shown_disabled,
+                    ActionAvailability::NotOffered => false,
+                };
                 let expected = usize::from(offered && !deleted);
                 assert_eq!(places.len(), expected, "{action:?} in {}", d.summary.title);
                 assert!(places.iter().all(|s| *s == home(action)), "{action:?}");
@@ -439,14 +465,15 @@ mod tests {
         let mut d = with(&base, &all(&[ActionName::ExecutionStart]));
         d.summary.lifecycle = Lifecycle::Defined;
         assert!(next_action(&d).is_none());
-        assert!(
-            agent_pointer(&d, None)
-                .unwrap()
-                .contains("start it in Activity")
+        let pointer = agent_pointer(&d, None).unwrap();
+        assert_eq!(pointer.label, "Start the agent in Activity");
+        assert_eq!(pointer.blocker, None);
+        let blocked = agent_pointer(&d, Some("no model provider has credentials".into())).unwrap();
+        assert_eq!(
+            blocked.blocker.as_deref(),
+            Some("The agent can't start yet. No model provider has credentials.")
         );
-        let blocked = agent_pointer(&d, Some("no model provider has credentials")).unwrap();
-        assert!(blocked.contains("cannot start yet: no model provider has credentials."));
-        assert!(!blocked.contains("start it in"));
+        assert_ne!(blocked.label, pointer.label);
         assert!(!overview_actions(&d).contains(&ActionName::ExecutionStart));
         let controls = activity_controls(&d);
         let start = controls
@@ -463,10 +490,9 @@ mod tests {
         let mut d = with(&base, &all(&[ActionName::ExecutionResume]));
         d.summary.lifecycle = Lifecycle::Active;
         d.summary.execution.state = ExecutionState::Cancelled;
-        assert!(
-            agent_pointer(&d, None)
-                .unwrap()
-                .contains("resume it in Activity")
+        assert_eq!(
+            agent_pointer(&d, None).unwrap().label,
+            "Resume the agent in Activity"
         );
         let d = with(&base, &all(&[]));
         assert!(agent_pointer(&d, None).is_none());
@@ -489,7 +515,7 @@ mod tests {
     }
 
     #[test]
-    fn shown_actions_keep_the_services_reason() {
+    fn shown_actions_keep_the_services_availability() {
         for d in test_fixture::details() {
             let next = next_action(&d);
             let (regular, destructive) = more_actions(&d, next.as_ref());
@@ -499,6 +525,13 @@ mod tests {
                 assert_eq!(p.availability, d.availability(p.action));
                 assert!(!p.label.is_empty());
             }
+            assert!(
+                regular
+                    .iter()
+                    .chain(&destructive)
+                    .all(|p| p.availability == ActionAvailability::Enabled),
+                "More actions lists only what can be done now"
+            );
             assert!(destructive.iter().all(|p| p.tone == Tone::Destructive));
             assert!(regular.iter().all(|p| p.tone != Tone::Primary));
         }

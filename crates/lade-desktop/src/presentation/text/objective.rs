@@ -2,7 +2,7 @@
 //! rows of its details section.
 
 use super::format;
-use crate::presentation::state::model::{ObjectiveDetail, ObjectiveSummary, Timestamp};
+use crate::presentation::state::model::{ObjectiveDetail, ObjectiveSummary};
 
 pub const DETAILS_TITLE: &str = "Details";
 
@@ -26,41 +26,26 @@ pub fn objective_row_line(summary: &ObjectiveSummary) -> Option<String> {
     }
 }
 
+/// One identifier in the details section: as shown, and in full for its tooltip.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DetailRow {
     pub key: &'static str,
     pub value: String,
-    pub full: Option<String>,
-    pub mono: bool,
+    pub full: String,
 }
 
-pub fn details_rows(detail: &ObjectiveDetail, now: Timestamp) -> Vec<DetailRow> {
-    let row = |key, value: String, full: Option<String>, mono| DetailRow {
-        key,
-        value,
-        full,
-        mono,
-    };
-    vec![
-        row(
-            "Lifecycle",
-            format::lifecycle_label(detail.summary.lifecycle).to_owned(),
-            None,
-            false,
-        ),
-        row(
-            "Updated",
-            format::relative_time(now, detail.summary.updated_at),
-            None,
-            false,
-        ),
-        row("Branch", detail.branch.clone(), None, true),
-        row(
-            "Started at",
-            detail.start_commit.short().to_owned(),
-            Some(detail.start_commit.hex.clone()),
-            true,
-        ),
+pub fn details_rows(detail: &ObjectiveDetail) -> [DetailRow; 2] {
+    [
+        DetailRow {
+            key: "Branch",
+            value: detail.branch.clone(),
+            full: detail.branch.clone(),
+        },
+        DetailRow {
+            key: "Start commit",
+            value: detail.start_commit.short().to_owned(),
+            full: detail.start_commit.hex.clone(),
+        },
     ]
 }
 
@@ -93,10 +78,8 @@ mod tests {
             .into_iter()
             .find(|d| d.session.is_some())
             .unwrap();
-        let rows = details_rows(&d, d.summary.updated_at);
-        let keys: Vec<&str> = rows.iter().map(|r| r.key).collect();
-        assert_eq!(keys, ["Lifecycle", "Updated", "Branch", "Started at"]);
-        let start = rows.iter().find(|r| r.key == "Started at").unwrap();
-        assert_eq!(start.full.as_deref(), Some(d.start_commit.hex.as_str()));
+        let rows = details_rows(&d);
+        assert_eq!(rows.each_ref().map(|r| r.key), ["Branch", "Start commit"]);
+        assert_eq!(rows[1].full, d.start_commit.hex);
     }
 }

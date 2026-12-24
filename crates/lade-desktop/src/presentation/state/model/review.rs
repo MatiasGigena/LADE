@@ -129,7 +129,6 @@ pub struct FilePage {
     pub text: Option<String>,
     pub eof: bool,
     pub version_label: String,
-    pub chunked: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -145,7 +144,6 @@ pub struct FileContent {
     pub loaded_bytes: u64,
     pub eof: bool,
     pub version_label: String,
-    pub chunked: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

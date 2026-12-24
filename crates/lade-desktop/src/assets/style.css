@@ -17,10 +17,9 @@
 @define-color ink_primary #E4E4E7;
 @define-color ink_secondary #B9B9C0;
 @define-color ink_metadata #A4A4AC;
-@define-color ink_optional #6E6E76;
 
 /* The fluorescent lime accent: primary action, checked and current controls, the mark, icons,
-   the live connection, the caret and text selection. */
+   the caret and text selection. */
 @define-color accent #C4F042;
 @define-color accent_hover #D3F76E;
 @define-color accent_ink #151A05;
@@ -146,13 +145,13 @@ button.pane-tab:focus:focus-visible { outline-offset: -3px; }
 /* ---------------------------------------------------------------- type roles */
 
 .wordmark { font-size: 14px; font-weight: 600; letter-spacing: 0.6px; color: @ink_strong; }
-.objective-heading, .empty-title {
+.objective-heading {
   font-size: 22px;
   font-weight: 600;
   letter-spacing: -0.2px;
   color: @ink_strong;
 }
-.section-title, .empty-heading, .popover-heading {
+.section-title, .empty-heading {
   font-size: 15px;
   font-weight: 600;
   color: @ink_strong;
@@ -251,9 +250,9 @@ menubutton.icon-button > button {
 }
 menubutton.icon-button > button:hover { background-color: @hover_fill; color: @ink_strong; }
 /* The accent as a detail: the header icons and the new-Objective sign. */
-.lade-header button.icon-button, .lade-header menubutton.icon-button > button,
+.lade-header menubutton.icon-button > button,
 .rail button.icon-button { color: @accent; }
-.lade-header button.icon-button:hover, .lade-header menubutton.icon-button > button:hover,
+.lade-header menubutton.icon-button > button:hover,
 .rail button.icon-button:hover { color: @accent_hover; }
 .rail button.icon-button:disabled { color: @ink_metadata; }
 
@@ -401,7 +400,6 @@ label.text-placeholder { color: @ink_metadata; padding: 8px 10px; margin: 1px; }
 .brand .mark { color: @accent; }
 .compact .lade-header { padding: 0 8px; }
 .connection { font-size: 12px; }
-.connection.connected { color: @accent; }
 
 /* Search: a raised card like the Activity composer; focus lights its rim. */
 .search {
@@ -477,7 +475,7 @@ label.text-placeholder { color: @ink_metadata; padding: 8px 10px; margin: 1px; }
   outline: none;
   box-shadow: inset 0 0 0 2px @focus_ring;
 }
-list.objective-list, list.file-list, list.plain-list, list.transcript {
+list.objective-list, list.file-list, list.tree-list, list.plain-list, list.transcript {
   background-color: transparent;
 }
 .objective-list > row {
@@ -489,14 +487,14 @@ list.objective-list, list.file-list, list.plain-list, list.transcript {
   box-shadow: none;
   border: none;
 }
-.objective-list > row:hover, .file-list > row:hover { background-color: @hover_fill; }
-.objective-list > row:selected, .file-list > row:selected {
+.objective-list > row:hover, .file-list > row:hover, .tree-list > row:hover { background-color: @hover_fill; }
+.objective-list > row:selected, .file-list > row:selected, .tree-list > row:selected {
   background-color: @selected_fill;
   color: @ink_strong;
   box-shadow: none;
 }
-.objective-list > row:selected label.objective-title, .file-list > row:selected label.file-name { color: @accent; }
-.objective-list > row:selected .objective-title { font-weight: 600; }
+.objective-list > row:selected label.objective-title, .file-list > row:selected label.file-name,
+.tree-list > row:selected label.tree-text { color: @accent; }
 .objective-title { font-weight: 500; font-size: 13px; color: @ink_primary; }
 .objective-sign { font-size: 12px; color: @ink_metadata; }
 .objective-list > row:selected .objective-sign { color: @accent; }
@@ -507,26 +505,9 @@ list.objective-list, list.file-list, list.plain-list, list.transcript {
 /* ---------------------------------------------------------------- work area */
 
 .centre-page { padding: 28px 32px 24px 32px; }
-.empty-state { padding: 32px; }
 .breadcrumb-current { font-size: 12px; font-weight: 500; }
 
-.journey { padding-top: 4px; }
-.journey-dot {
-  min-width: 16px;
-  min-height: 16px;
-  border-radius: 9999px;
-  border: 1.5px solid @control_edge;
-  font-size: 12px;
-  line-height: 1;
-  font-weight: 700;
-  padding: 0;
-}
-.journey-dot.done { background-color: @accent; border-color: @accent; color: @accent_ink; }
-.journey-dot.current { background-color: @surface; border: 2px solid @accent; }
-.journey-dot.upcoming { border-color: @control_edge; background-color: @surface; }
-.journey-label { color: @ink_metadata; font-size: 12px; font-weight: 500; }
-.journey-label.current { color: @ink_strong; font-weight: 600; }
-.journey-connector { min-height: 1px; min-width: 12px; background-color: @ink_optional; }
+.journey { font-size: 12px; font-weight: 500; }
 
 .basis-selector > button { min-width: 220px; }
 .narrow .basis-selector > button { min-width: 0; }
@@ -538,6 +519,7 @@ list.objective-list, list.file-list, list.plain-list, list.transcript {
   margin: 0 0 2px 0;
   min-height: 30px;
 }
+.tree-list > row { border-radius: 6px; padding: 5px 10px; margin: 0 0 2px 0; }
 .file-status { color: @ink_metadata; font-weight: 600; min-width: 12px; }
 .file-name { font-size: 13px; font-weight: 500; }
 .file-row .numeric { font-size: 12px; }
@@ -603,18 +585,12 @@ image.info-sign { color: @ink_metadata; }
 .evidence-row { padding: 10px 0; }
 .output { margin-top: 4px; }
 
-.draft {
-  padding: 12px;
-  border-radius: 12px;
-  background-color: @raised;
-  border: 1px solid @rim;
-}
 .draft-reference { font-weight: 500; }
-.draft button.destructive-quiet { margin-left: -8px; }
+.draft-footer button.destructive-quiet { margin-right: -12px; }
+.check-presets > flowboxchild { padding: 0; }
 .excerpt { color: @ink_secondary; }
 .save-state.save-failed { color: @del_ink; font-weight: 600; }
 .save-state.save-warning { color: @warn_ink; font-weight: 600; }
-.save-state.save-ok { color: @add_ink; }
 
 .error-box {
   background-color: @del_fill;

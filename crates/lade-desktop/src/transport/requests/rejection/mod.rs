@@ -68,7 +68,7 @@ fn stale_drafts_note(batch: &[DraftId], rejection: &Rejection) -> Option<String>
         _ => ("s", "them"),
     };
     Some(format!(
-        " Stale draft{plural}: {}. Re-anchor or remove {pronoun} and submit again.",
+        " Draft{plural} out of date: {}. Remove {pronoun} and submit again.",
         stale.join(", ")
     ))
 }

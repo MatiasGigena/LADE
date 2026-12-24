@@ -162,7 +162,6 @@ fn more_of_a_file_is_requested_only_until_its_end() {
             text: Some(text.into()),
             eof,
             version_label: "working".into(),
-            chunked: true,
         })
     };
     controller.store.apply(page(0, "abcd", false));
@@ -331,7 +330,6 @@ fn a_content_result_from_another_basis_switches_to_that_basis() {
     controller.store.apply(StoreUpdate::Search(SearchResults {
         scope: SearchScope::Content,
         query: "retry".into(),
-        scope_label: "Candidate".into(),
         basis: Some(candidate.clone()),
         objective_id: Some(id.clone()),
         results: Vec::new(),

@@ -334,7 +334,6 @@ mod tests {
             loaded_bytes: text.len() as u64,
             eof: true,
             version_label: "Working".into(),
-            chunked: false,
         })
     }
 

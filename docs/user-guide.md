@@ -89,7 +89,7 @@ opening a second one (and the service accepts only one controlling window anyway
   for the service to confirm). If a draft cannot be saved — the save failed, it conflicts, or the service is not
   reachable — the window asks: *Keep window open* (the default; retry beside the draft) or *Close and discard
   unsaved text* (the draft keeps the last revision the service saved). Exit asks the same way.
-- **Exit** (the power button in the header, or Ctrl+Q, after a confirmation) stops LADE: running agents are stopped
+- **Exit** (in the header menu, or Ctrl+Q, after a confirmation) stops LADE: running agents are stopped
   and recorded as interrupted, terminals end, the service exits. Nothing resumes on its own when LADE starts again —
   you resume each Objective explicitly. A window that does not control the service (another window does, or it is
   disconnected) only closes.
@@ -99,27 +99,29 @@ opening a second one (and the service accepts only one controlling window anyway
 - **Notifications.** When an Objective starts to need you, or becomes ready for review, while the window is not in
   front, LADE shows a desktop notification. Clicking it brings the window forward on that Objective (its Evidence
   for a review) — it never approves or sends anything. The Objectives list always shows the same attention, so if
-  your desktop has no notification service, nothing is lost: one quiet line under the Objectives list says
-  *Desktop notifications unavailable* (its tooltip gives the reason).
+  your desktop has no notification service, nothing is lost: the header says
+  *Notifications off* (its tooltip gives the reason). The header is otherwise silent about the service unless the
+  connection has a problem.
 
 Keyboard: F6 / Shift+F6 move between regions, Ctrl+1 Workbench, Ctrl+2 Activity, Ctrl+3 Terminal (and focus it),
 Ctrl+Shift+E leave the terminal, Ctrl+K search, Ctrl+N new Objective, Ctrl+O open repository, Ctrl+Shift+M add
 feedback on the selection, Ctrl+Shift+F switch diff/full file, Ctrl+Enter send a message, Ctrl+Q Exit, Escape
-closes a dialog, Ctrl+? (or the keyboard button in the header) lists every shortcut. In that dialog each action except F6 / Shift+F6 and Escape can be given a function key F1–F35, optionally
-with Shift, Control or Alt (other combinations stay with text fields for typing, editing and the clipboard); Apply
+closes a dialog, Ctrl+? (or *Keyboard shortcuts* in the header menu) lists every shortcut. In that dialog each action
+except F6 / Shift+F6 and Escape can be given a function key F1–F35, optionally with Ctrl, Shift or Alt, written like
+`Ctrl+F8` (other combinations stay with text fields for typing, editing and the clipboard); Apply
 checks the whole set, including duplicates, before using it and saves it to
 `$XDG_CONFIG_HOME/lade/keybindings.json` (default `~/.config/lade/keybindings.json`). An invalid file is ignored with
 a notice and the defaults apply; delete the file to return to them.
 
 **Where things are.** Each piece of information and each action has one place.
 - **Objectives list.** Objectives are grouped by attention. Each row is one line: the title (shortened when it does not fit) and, for what its group heading does not say, a sign for the attention reasons or a closed lifecycle. The tooltip gives the full title, state and outcome. This is the only place the Objective's title is shown.
-- **Workbench.** It shows the collaboration journey and the Change Set. Its version line says only what the version selector does not: `Captured · may change · vs main@…` or `Frozen · vs main@…`.
+- **Workbench.** It shows the current step of the collaboration (`Step 4 of 5: Review`; its tooltip lists all five) and the Change Set. Its version line says only what the version selector does not: `Compared with main@…`, with `may still change` for work that is not frozen.
 - **Overview** (right panel):
   - the approval state;
   - the **one next review step** the service currently allows, such as *Freeze for review*, *Approve Candidate N*, *Integrate into main* or, once the Objective is closed, *Clean up branch and worktree*, with the reason in one line when it is blocked;
-  - **More actions**: every other review decision (Return for revision, Refresh, Complete without changes and, last and separated, Discard, Clean up and Delete Git history), each with its reason when unavailable;
+  - **More actions**: every other review decision available now (Return for revision, Refresh, Complete without changes and, last and separated, Discard, Clean up and Delete Git history);
   - the intent, with *Edit intent*;
-  - **Details**: lifecycle, last update, branch and start commit.
+  - **Details**: branch and start commit.
 - **Activity** is the Agent Session's place:
   - its state line: one sentence on what the agent is doing (the session and generation are in its tooltip);
   - before the Objective's first start, **Set up the agent** in place of the transcript: provider, model, thinking
@@ -127,10 +129,11 @@ a notice and the defaults apply; delete the file to return to them.
   - once it has an Agent Session, the one agent action that applies now beside the *Activity* heading — **Cancel agent** while
     it runs, **Resume agent** once it stopped — and **Agent settings** (collapsed): the model and thinking, the
     session tools and the LADE profile resources;
-  - **Accepted inputs and delivery**. An uncertain or blocked delivery is stated above it;
+  - **Sent messages**, each with its delivery state. An uncertain or blocked delivery is stated above it;
   - the transcript and, with an Agent Session, the composer.
 
-When the Objective waits for the agent to be started or resumed, the Overview says so in one line, with **Open Activity**.
+When the Objective waits for the agent to be started or resumed, the Overview has one button for it, such as **Start the agent in
+Activity**, with the reason above it when the agent cannot start yet.
 
 When the service refuses an action, the reason is shown next to the control you used (for example under *Start
 agent*, under the composer, or beside *Run check*), with the error code under **Details**; it goes away once that
@@ -139,7 +142,7 @@ action succeeds or the Objective changes.
 Below about 1100 pixels of window width (for example 800 × 550, or a 1600 × 1100 screen at 200 % scaling) the
 window shows one region at a time: switch between **Objectives**, **Work area** and **Overview · Evidence ·
 Feedback** with the buttons below the header or F6. In this layout the work area also shows the Objective's status,
-and **Objective details** shows or hides the journey.
+and **Objective details** shows or hides the current step.
 Below 600 pixels the search field narrows, **Review** opens Overview / Evidence / Feedback,
 and the file list sits above the inspected file. Dialog content scrolls to keep its action buttons reachable.
 Text you type or paste into drafts, messages and intents is limited to 256 KiB per field (an override reason to
@@ -147,9 +150,8 @@ Text you type or paste into drafts, messages and intents is limited to 256 KiB p
 
 ## 3. Open a repository (Workspace)
 
-Ctrl+O, paste the full repository folder path and choose **Open repository** (or press Enter). **Browse…** opens
-the native folder chooser and returns the selected path for confirmation. Choose the **top-level directory**
-containing `.git`, not the `.git` directory itself; the repository needs at least one commit.
+Ctrl+O (or **Open repository…** on the first screen) opens the system folder chooser. Choose the **top-level
+directory** containing `.git`, not the `.git` directory itself; the repository needs at least one commit.
 LADE never runs the repository's hooks
 (including hooks defined in configuration), filters or credential helpers, and never edits your checkout except when
 you integrate into a checked-out target branch (§7).
@@ -178,12 +180,13 @@ specific commit). The intent stays editable until approval. Nothing runs yet: th
 **Costs and data**, on the initial screen and in **Set up the agent**, explains the provider boundary before a
 first run. Live models use your provider account and its billing, limits, terms and privacy policy. LADE does not
 estimate or cap provider charges. Instructions, repository content the agent reads and tool results are sent to
-the selected provider; Objectives, messages, drafts and captured changes are stored locally. An existing pi
-ChatGPT login cannot be reused by this build; the subscription-login restriction below still applies.
+the selected provider; Objectives, messages, drafts and captured changes are stored locally. ChatGPT and
+other subscription logins do not work; the subscription-login restriction below still applies.
 
 Pick a model when starting execution: in Activity, **Set up the agent** shows the provider, model and thinking
 level *Start agent* will use (the first usable ones are chosen for you). Once the agent has run, change them under
-**Agent settings** and apply them with *Apply model and thinking*.
+**Agent settings** and press *Apply model and thinking* below them; it is available when your choice differs from what
+the agent uses.
 
 Most providers need an API key. The recommended place is your **keyring** (GNOME Keyring, through the Secret
 Service; needs `sudo apt install libsecret-tools`):
@@ -245,8 +248,8 @@ processes; started by hand, LADE logs `cgroup limits unavailable (…)` and uses
 - **Activity** (Ctrl+2) shows the transcript: assistant text, thinking, tool calls and results, system notes.
 - The composer sends a **prompt**, a **steer** (delivered after the current tool calls) or a **follow-up**
   (delivered when the agent would stop). Every message — and every submitted feedback batch — is durably accepted
-  before it is delivered; its state (queued, dispatched, received, uncertain, blocked) is listed under **Accepted
-  inputs and delivery**, and an uncertain or blocked one is stated above that list. An *uncertain* message is never
+  before it is delivered; its state (queued, dispatched, received, uncertain, blocked) is listed under **Sent
+  messages**, and an uncertain or blocked one is stated above that list. An *uncertain* message is never
   resent automatically.
 - **Start agent** is in the *Set up the agent* card until the first start; it is disabled, with the reason in its
   tooltip and the state line, while the chosen provider needs credentials or is restricted. Afterwards the top of Activity shows only
@@ -254,8 +257,8 @@ processes; started by hand, LADE logs `cgroup limits unavailable (…)` and uses
   **Resume agent** (continues the same session) once it stopped. An unavailable one names its reason in its
   tooltip, and the state line next to it says why.
 - **Agent settings** (collapsed, at the top of Activity once the agent has a session) holds the model and
-  thinking pickers, the Agent Session tools — *Show session tree* (go to, fork or clone an entry), *Apply model and
-  thinking*, *Compact context*, *Reload session resources*, *Export session*, *Import session…* — and the LADE
+  thinking pickers with *Apply model and thinking*, the Agent Session tools — *Show session tree* (pick
+  an entry, then **Go here**, **Clone** or, on your own messages, **Fork**), *Compact context*, *Reload session resources*, *Export session*, *Import session…* — and the LADE
   profile resources with the approval of executable extensions.
 
 ### Terminal
@@ -282,15 +285,15 @@ commits and branch changes are LADE's (freeze and integrate). The prompt starts 
 
 1. **Inspect.** The Workbench lists the changed files of the Change Set with a diff or full-file view. Each view
    names its version: the selector (*Working inspection*, *Candidate N (current)*, …) and one line with what it
-   does not say — *Captured · may change · vs main@…* or *Frozen · vs main@…* — with the exact capture and target
+   does not say — *Compared with main@…*, plus *may still change* until it is frozen — with the exact capture and target
    commit in its tooltip. Ctrl+K searches Objectives, paths or content;
    opening a content result shows the full file with the first match selected, ready for *Add feedback*. Files
    larger than 64 MiB (up to 1 GiB) open in chunks of up to 256 KiB — *Load more* continues; larger files cannot be
    inspected. Syntax is highlighted for languages GtkSourceView recognises by file name; text over 2 MiB or 40,000
    lines is shown plain (the viewer says so) to stay responsive.
 2. **Feedback.** Select text in a diff or file and press Ctrl+Shift+M (or *Add feedback*). Drafts are stored by the
-   service (each shows whether its latest edit is saved: *Saved rN* appears only after the service confirmed that
-   revision; a refused save shows *Save failed* with *Retry*) and survive closing the window. **Submit** sends all selected drafts together to the identified
+   service (each shows whether its latest edit is saved: *Saved* appears only after the service confirmed that
+   edit; a refused save shows *Save failed* with *Retry*) and survive closing the window. **Submit** sends all selected drafts together to the identified
    Agent Session after you confirm the destination. If any referenced text changed since you selected it, the
    **whole batch** is refused as stale and nothing is sent; re-select and resubmit. Feedback is guidance, never
    approval.
@@ -318,7 +321,7 @@ commits and branch changes are LADE's (freeze and integrate). The prompt starts 
 - **Delete Git history** (under *More actions*, never suggested as the next step) — only after Clean up, and only
   when you confirm the dialog: deletes the Objective's retention
   refs (and its `lade/*` branch if one is left), so Git may later garbage-collect its captures and candidates; they can
-  then no longer be inspected. Integrated commits, the Objective record, accepted inputs, review evidence and stored
+  then no longer be inspected. Integrated commits, the Objective record, sent messages, check results and stored
   artifacts stay. LADE never does this on its own.
 
 ## 9. Where data lives

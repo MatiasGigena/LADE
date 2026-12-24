@@ -1,7 +1,7 @@
 //! Agent Session controls: the model picker, session status and tree, profile resources, and
 //! the host for extension dialogs.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -16,11 +16,13 @@ use crate::presentation::controller::{Controller, SessionUse};
 use crate::presentation::state::agent_session::{
     ForkPosition, ModelChoice, ModelInfo, ModelPicker, ModelRow, PickerChoices, ProviderInfo,
     ProviderStatus, Readiness, ResourceKind, ResourceState, SessionState, SessionTree,
-    ThinkingLevel, TreeEntryKind, UiAnswer, UiDialog, UiPrompt,
+    ThinkingLevel, TreeEntryKind, TreeNode, UiAnswer, UiDialog, UiPrompt,
 };
 use crate::presentation::state::model::{ActionAvailability, ObjectiveDetail};
 
 const TREE_ROWS: usize = 60;
+/// About nine entries; a longer tree scrolls, with its actions in view below it.
+const TREE_HEIGHT: i32 = 264;
 
 fn section(title: &str) -> gtk::Box {
     let section = vbox(space::GROUP);
@@ -100,7 +102,7 @@ fn provider_field(controller: &Rc<Controller>, picker: &PickerChoices) -> gtk::B
     let field = picker_field("Provider", &providers);
     if let Some(provider) = picker.provider() {
         let subtitle = provider.subtitle();
-        field.append(&label(&subtitle, &["meta"]));
+        providers.set_tooltip_text(Some(&subtitle));
         widgets::set_accessible_description(&providers, &subtitle);
         if let Some(reason) = &provider.reason {
             field.append(&match provider.status {
@@ -241,6 +243,7 @@ pub fn model_picker(controller: &Rc<Controller>) -> gtk::Box {
 pub fn session_section(
     controller: &Rc<Controller>,
     detail: &ObjectiveDetail,
+    picked: &Rc<RefCell<Option<String>>>,
     report: &Rc<dyn Fn(Result<(), String>)>,
 ) -> gtk::Box {
     let s = section("Agent Session (pi)");
@@ -255,50 +258,47 @@ pub fn session_section(
     };
     session_status(&s, session.as_ref(), export.as_deref());
     s.append(&session_tools(controller, report));
-    s.append(&label(
-        "Fork, clone and import start a new pi session; feedback addressed to the previous one is \
-         refused. Moving in the tree changes only the conversation, never files. Imports keep the \
-         conversation and never restore approvals or Git state.",
-        &["meta"],
-    ));
-
     if let Some(tree) = tree {
-        s.append(&session_tree(controller, &tree, report));
+        s.append(&session_tree(controller, &tree, picked, report));
     }
     s
 }
 
-/// The session's model, thinking level and pi id, or a note until it reports them, and the last
-/// export.
+/// The session's pi id once it reports one, and the last export.
 fn session_status(s: &gtk::Box, session: Option<&SessionState>, export: Option<&str>) {
-    match session {
-        Some(reported) => {
-            s.append(&label(
-                &format!(
-                    "Model {} · thinking {} · this generation: {}",
-                    reported.model.label(),
-                    reported.thinking.label(),
-                    reported.reason.label()
-                ),
-                &[],
-            ));
-            if let Some(pi) = &reported.pi_session_id {
-                let id =
-                    widgets::line_label(pi, &["mono", "meta"], gtk::pango::EllipsizeMode::Middle);
-                id.set_tooltip_text(Some(pi));
-                s.append(&field("pi session", &id));
-            }
-        }
-        None => s.append(&label(
-            "The pi session reports its state once the agent runs.",
-            &["meta"],
-        )),
+    if let Some(pi) = session.and_then(|s| s.pi_session_id.as_ref()) {
+        let id = widgets::line_label(pi, &["mono", "meta"], gtk::pango::EllipsizeMode::Middle);
+        s.append(&field("pi session", &id));
     }
     if let Some(path) = export {
         let line = widgets::line_label(path, &["mono", "meta"], gtk::pango::EllipsizeMode::Start);
-        line.set_tooltip_text(Some(path));
         s.append(&field("Last export", &line));
     }
+}
+
+/// The button that gives the running agent the chosen model and thinking level.
+pub fn apply_model(
+    controller: &Rc<Controller>,
+    report: &Rc<dyn Fn(Result<(), String>)>,
+) -> gtk::Box {
+    let row = vbox(space::TIGHT);
+    let change = controller.model_change();
+    let availability = match &change {
+        Ok(availability) => availability.clone(),
+        Err(reason) => ActionAvailability::Disabled {
+            reason: reason.clone(),
+        },
+    };
+    let (c, r) = (controller.clone(), Rc::clone(report));
+    let apply = widgets::compact_action("Apply model and thinking", &availability, move |_| {
+        r(c.configure_session());
+    });
+    apply.set_halign(gtk::Align::Start);
+    row.append(&apply);
+    if let Ok(ActionAvailability::Disabled { reason }) = &change {
+        row.append(&label(reason, &["meta"]));
+    }
+    row
 }
 
 /// The session commands, each enabled when the session allows it.
@@ -320,12 +320,6 @@ fn session_tools(controller: &Rc<Controller>, report: &Rc<dyn Fn(Result<(), Stri
         "Show session tree",
         SessionUse::Running,
         Rc::new(move || c.load_session_tree()),
-    ));
-    let c = controller.clone();
-    tools.append(&button(
-        "Apply model and thinking",
-        SessionUse::OutsideTurn,
-        Rc::new(move || c.configure_session()),
     ));
     let c = controller.clone();
     tools.append(&button(
@@ -367,64 +361,202 @@ fn session_tools(controller: &Rc<Controller>, report: &Rc<dyn Fn(Result<(), Stri
             });
         },
     );
+    widgets::explain_action(
+        &import,
+        "Starts a new pi session with the imported conversation. Approvals and Git state are not \
+         restored, and feedback addressed to this session is refused.",
+    );
     tools.append(&import);
     tools
 }
 
-/// The newest entries of the session tree, each with the moves it allows.
+/// The newest entries of the session tree, and the moves the picked one allows. The current entry
+/// is picked until the reader picks another, which `picked` keeps across rebuilds.
 fn session_tree(
     controller: &Rc<Controller>,
     tree: &SessionTree,
+    picked: &Rc<RefCell<Option<String>>>,
     report: &Rc<dyn Fn(Result<(), String>)>,
 ) -> gtk::Box {
-    let between_turns = controller.session_availability(SessionUse::BetweenTurns);
-    let list = vbox(space::TIGHT);
-    list.append(&widgets::section_title("Session tree"));
-    if tree.truncated {
-        list.append(&label("Older entries are not shown.", &["meta"]));
+    let section = vbox(space::ITEM);
+    section.append(&widgets::section_title("Session tree"));
+    if tree.truncated || tree.entries.len() > TREE_ROWS {
+        section.append(&label("Older entries are not shown.", &["meta"]));
     }
     let start = tree.entries.len().saturating_sub(TREE_ROWS);
-    for node in &tree.entries[start..] {
-        let row = hbox(space::ITEM);
-        let current = tree.leaf_id.as_deref() == Some(node.entry_id.as_str());
-        let text = format!(
-            "{}{}{}: {}{}",
-            "  ".repeat(node.depth.min(12)),
-            if current { "● " } else { "" },
+    let nodes: Rc<[TreeNode]> = tree.entries[start..].into();
+    if nodes.is_empty() {
+        section.append(&label("No entries yet.", &["meta"]));
+        return section;
+    }
+    let position = |id: Option<&str>| nodes.iter().position(|n| Some(n.entry_id.as_str()) == id);
+    let current = position(tree.leaf_id.as_deref());
+    let list = gtk::ListBox::new();
+    list.add_css_class("tree-list");
+    list.set_selection_mode(gtk::SelectionMode::Browse);
+    set_accessible_label(&list, "Session tree");
+    for (index, node) in nodes.iter().enumerate() {
+        list.append(&tree_row(node, current == Some(index)));
+    }
+    let actions = hbox(space::ITEM);
+    let show_actions = {
+        let (c, r, nodes, actions) = (
+            controller.clone(),
+            Rc::clone(report),
+            Rc::clone(&nodes),
+            actions.clone(),
+        );
+        move |list: &gtk::ListBox, index: usize| {
+            widgets::clear(&actions);
+            if let Some(node) = nodes.get(index) {
+                tree_actions(&actions, &c, list, node, current == Some(index), &r);
+            }
+        }
+    };
+    let selected = position(picked.borrow().as_deref())
+        .or(current)
+        .unwrap_or(nodes.len() - 1);
+    let row = i32::try_from(selected)
+        .ok()
+        .and_then(|i| list.row_at_index(i));
+    list.select_row(row.as_ref());
+    show_actions(&list, selected);
+    let picked = Rc::clone(picked);
+    list.connect_row_selected(move |list, row| {
+        if let Some(index) = row.and_then(|r| usize::try_from(r.index()).ok()) {
+            picked.replace(nodes.get(index).map(|n| n.entry_id.clone()));
+            show_actions(list, index);
+        }
+    });
+    let scroll = widgets::region_scroll(&list);
+    scroll.set_propagate_natural_height(true);
+    scroll.set_max_content_height(TREE_HEIGHT);
+    if let Some(row) = row {
+        reveal_once(&scroll, &row);
+    }
+    section.append(&scroll);
+    section.append(&actions);
+    section
+}
+
+/// Scrolls to `row` once, when the list first has a size.
+fn reveal_once(scroll: &gtk::ScrolledWindow, row: &gtk::ListBoxRow) {
+    let pending = Cell::new(true);
+    let row = row.downgrade();
+    scroll.vadjustment().connect_changed(move |adjustment| {
+        if adjustment.page_size() <= 0.0 || !pending.replace(false) {
+            return;
+        }
+        let row = row.clone();
+        gtk::glib::idle_add_local_once(move || {
+            if let Some(row) = row.upgrade()
+                && let Some(viewport) = row
+                    .ancestor(gtk::Viewport::static_type())
+                    .and_downcast::<gtk::Viewport>()
+            {
+                viewport.scroll_to(&row, None);
+            }
+        });
+    });
+}
+
+/// One entry: the reader's messages lead, and what follows each is set in under it.
+fn tree_row(node: &TreeNode, current: bool) -> gtk::ListBoxRow {
+    let row = gtk::ListBoxRow::new();
+    set_focus_key(&row, &format!("tree:{}", node.entry_id));
+    let line = hbox(space::ITEM);
+    let mine = node.kind == TreeEntryKind::User;
+    let steps = node.depth.min(12) + usize::from(!mine);
+    line.set_margin_start(i32::try_from(steps).unwrap_or_default() * space::SECTION);
+    let text = widgets::line_label(
+        &node.text(),
+        if mine {
+            &["tree-text", "file-name"]
+        } else {
+            &["tree-text", "meta"]
+        },
+        gtk::pango::EllipsizeMode::End,
+    );
+    text.set_hexpand(true);
+    line.append(&text);
+    if current {
+        let here = label("Current", &["meta"]);
+        here.set_wrap(false);
+        line.append(&here);
+    }
+    row.set_child(Some(&line));
+    set_accessible_label(
+        &row,
+        &format!(
+            "{}: {}{}",
             node.kind.label(),
             node.label,
-            node.bookmark
-                .as_ref()
-                .map(|b| format!(" [{b}]"))
-                .unwrap_or_default()
-        );
-        let entry = label(&text, if current { &[] } else { &["meta"] });
-        entry.set_hexpand(true);
-        row.append(&entry);
-        let enabled = between_turns == ActionAvailability::Enabled;
-        let go = widgets::button("Go here", &[]);
-        go.set_sensitive(enabled);
-        set_accessible_label(&go, &format!("Go to {}", node.label));
+            if current { ", current" } else { "" }
+        ),
+    );
+    row
+}
+
+/// The moves from one entry. Each hands focus back to the list, which outlives the buttons.
+fn tree_actions(
+    actions: &gtk::Box,
+    controller: &Rc<Controller>,
+    list: &gtk::ListBox,
+    node: &TreeNode,
+    current: bool,
+    report: &Rc<dyn Fn(Result<(), String>)>,
+) {
+    let between_turns = controller.session_availability(SessionUse::BetweenTurns);
+    let add = |text: &str,
+               availability: &ActionAvailability,
+               explanation: &str,
+               run: fn(&Controller, &str) -> Result<(), String>| {
         let (c, id, r) = (controller.clone(), node.entry_id.clone(), Rc::clone(report));
-        go.connect_clicked(move |_| r(c.navigate_session(&id)));
-        row.append(&go);
-        if node.kind == TreeEntryKind::User {
-            let fork = widgets::button("Fork", &[]);
-            fork.set_sensitive(enabled);
-            fork.set_tooltip_text(Some("New session with the history before this message"));
-            let (c, id, r) = (controller.clone(), node.entry_id.clone(), Rc::clone(report));
-            fork.connect_clicked(move |_| r(c.fork_session(&id, ForkPosition::Before)));
-            row.append(&fork);
+        let list = list.downgrade();
+        let button = widgets::compact_action(text, availability, move |_| {
+            if let Some(row) = list.upgrade().and_then(|l| l.selected_row()) {
+                row.grab_focus();
+            }
+            r(run(&c, &id));
+        });
+        if *availability == ActionAvailability::Enabled {
+            button.set_tooltip_text(Some(explanation));
+            widgets::set_accessible_description(&button, explanation);
         }
-        let clone = widgets::button("Clone", &[]);
-        clone.set_sensitive(enabled);
-        clone.set_tooltip_text(Some("New session with the history up to here"));
-        let (c, id, r) = (controller.clone(), node.entry_id.clone(), Rc::clone(report));
-        clone.connect_clicked(move |_| r(c.fork_session(&id, ForkPosition::At)));
-        row.append(&clone);
-        list.append(&row);
+        actions.append(&button);
+    };
+    let go = if current && !node.resends() && between_turns == ActionAvailability::Enabled {
+        ActionAvailability::Disabled {
+            reason: "The conversation is already here".to_owned(),
+        }
+    } else {
+        between_turns.clone()
+    };
+    add(
+        "Go here",
+        &go,
+        if node.resends() {
+            "Continue the conversation from before this message. Files don't change."
+        } else {
+            "Continue the conversation from here. Files don't change."
+        },
+        |c, id| c.navigate_session(id),
+    );
+    add(
+        "Clone",
+        &between_turns,
+        "Start a new pi session with the history up to here. Feedback addressed to this session is refused.",
+        |c, id| c.fork_session(id, ForkPosition::At),
+    );
+    // Last, so that the others stay put when the picked entry has no Fork.
+    if node.kind == TreeEntryKind::User {
+        add(
+            "Fork",
+            &between_turns,
+            "Start a new pi session with the history before this message. Feedback addressed to this session is refused.",
+            |c, id| c.fork_session(id, ForkPosition::Before),
+        );
     }
-    list
 }
 
 pub const RESOURCES_TITLE: &str = "LADE profile resources";
@@ -450,24 +582,40 @@ pub fn resources_section(controller: &Rc<Controller>) -> gtk::Box {
     }
     for entry in &inventory.entries {
         let row = vbox(space::TIGHT);
-        row.append(&label(
+        let approvable = entry.kind == ResourceKind::Extension
+            && !matches!(entry.state, ResourceState::Active | ResourceState::Refused);
+        let line = hbox(space::ITEM);
+        let name = label(&entry.name, &[]);
+        name.set_hexpand(true);
+        name.set_tooltip_text(entry.sha256.as_deref());
+        line.append(&name);
+        let state = match entry.state {
+            ResourceState::Active => label(entry.kind.label(), &["meta"]),
+            ResourceState::PendingApproval | ResourceState::Refused => {
+                label(entry.state.label(), &["warning-text"])
+            }
+            ResourceState::Rejected => label(entry.state.label(), &["meta"]),
+        };
+        state.set_wrap(false);
+        state.set_tooltip_text(Some(entry.kind.label()));
+        line.append(&state);
+        set_accessible_label(
+            &line,
             &format!(
-                "{}: {} — {}",
+                "{}: {}, {}",
                 entry.kind.label(),
                 entry.name,
                 entry.state.label()
             ),
-            if entry.state == ResourceState::Active {
-                &[]
-            } else {
-                &["meta"]
-            },
-        ));
-        if let Some(sha) = &entry.sha256 {
-            let hash =
-                widgets::line_label(sha, &["mono", "meta"], gtk::pango::EllipsizeMode::Middle);
-            hash.set_tooltip_text(Some(sha));
-            row.append(&hash);
+        );
+        row.append(&line);
+        // The hash is what an approval covers.
+        if let Some(sha) = entry.sha256.as_ref().filter(|_| approvable) {
+            row.append(&widgets::line_label(
+                sha,
+                &["mono", "meta"],
+                gtk::pango::EllipsizeMode::Middle,
+            ));
         }
         if let Some(reason) = &entry.reason {
             row.append(&match entry.state {
@@ -482,8 +630,8 @@ pub fn resources_section(controller: &Rc<Controller>) -> gtk::Box {
             && entry.state != ResourceState::Refused
         {
             let buttons = hbox(space::ITEM);
-            if entry.state != ResourceState::Active {
-                let approve = widgets::button("Approve this content", &["primary"]);
+            if approvable {
+                let approve = widgets::button(&format!("Approve {}", entry.name), &[]);
                 let (c, name, sha) = (controller.clone(), entry.name.clone(), sha.clone());
                 approve.connect_clicked(move |_| c.decide_resource(&name, &sha, true));
                 buttons.append(&approve);

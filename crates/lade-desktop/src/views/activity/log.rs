@@ -1,4 +1,4 @@
-//! The activity log and the accepted inputs list.
+//! The activity log and the list of sent messages.
 
 use gtk::prelude::*;
 use gtk4 as gtk;
@@ -26,44 +26,62 @@ impl Activity {
                 .unwrap_or_default()
         };
         self.inputs.set_visible(!inputs.is_empty());
-        let troubled = inputs
-            .iter()
-            .filter(|i| {
-                matches!(
-                    i.delivery,
-                    DeliveryState::Uncertain | DeliveryState::Blocked
-                )
-            })
-            .count();
-        if troubled > 0 {
-            self.inputs_alert.append(&widgets::warning_line(&format!(
-                "{troubled} accepted input{} with delivery uncertain or blocked — never resent automatically; see {INPUTS_TITLE}.",
-                if troubled == 1 { "" } else { "s" }
-            )));
+        let count = |delivery| inputs.iter().filter(|i| i.delivery == delivery).count();
+        let uncertain = match count(DeliveryState::Uncertain) {
+            0 => None,
+            1 => Some("1 message may not have reached the agent. LADE won't resend it.".to_owned()),
+            n => Some(format!(
+                "{n} messages may not have reached the agent. LADE won't resend them."
+            )),
+        };
+        let blocked = match count(DeliveryState::Blocked) {
+            0 => None,
+            1 => Some(format!("1 message is blocked. {INPUTS_TITLE} shows why.")),
+            n => Some(format!(
+                "{n} messages are blocked. {INPUTS_TITLE} shows why."
+            )),
+        };
+        for alert in uncertain.into_iter().chain(blocked) {
+            self.inputs_alert.append(&widgets::warning_line(&alert));
         }
         fit(&self.inputs_alert);
         for input in inputs.iter().rev() {
             let row = vbox(space::TIGHT);
             row.add_css_class("evidence-row");
-            let line = format::input_line(input);
-            let state_label = label(&line, &["strong"]);
-            if matches!(
+            let line = hbox(space::ITEM);
+            let mode = label(format::mode_label(input.mode), &["strong"]);
+            mode.set_hexpand(true);
+            line.append(&mode);
+            let delivery = format::delivery_label(input.delivery);
+            let troubled = matches!(
                 input.delivery,
                 DeliveryState::Uncertain | DeliveryState::Blocked
-            ) {
-                state_label.add_css_class("warning-text");
-            }
-            row.append(&state_label);
+            );
+            let state = label(
+                delivery,
+                if troubled {
+                    &["strong", "warning-text"]
+                } else {
+                    &["meta"]
+                },
+            );
+            state.set_wrap(false);
+            line.append(&state);
+            row.append(&line);
             row.append(&label(&input.text_preview, &[]));
-            row.append(&label(
-                &format!(
-                    "Accepted {} · input {}",
-                    format::relative_time(Timestamp(widgets::now_ms()), input.accepted_at),
-                    input.input_id.short()
-                ),
+            let mut spoken = format!("{}, {delivery}", format::mode_label(input.mode));
+            if let Some(reason) = &input.blocked_reason {
+                let reason = format::sentence(reason);
+                row.append(&label(&reason, &["meta", "warning-text"]));
+                spoken = format!("{spoken}. {reason}");
+            }
+            let sent = label(
+                &format::relative_time(Timestamp(widgets::now_ms()), input.accepted_at),
                 &["meta"],
-            ));
-            set_accessible_label(&row, &format!("{line}: {}", input.text_preview));
+            );
+            sent.set_tooltip_text(Some(&format!("Message {}", input.input_id.short())));
+            row.append(&sent);
+            set_accessible_label(&row, &format!("{spoken}: {}", input.text_preview));
             self.inputs_list.append(&row);
         }
     }
@@ -94,12 +112,7 @@ impl Activity {
             self.empty.append(&if board_empty {
                 workbench::first_objective_state(&self.controller)
             } else {
-                widgets::empty_state(
-                    "No Objective selected",
-                    "Select an Objective to see its agent.",
-                    None,
-                    None,
-                )
+                widgets::empty_state("Select an Objective", "", &[], None)
             });
             self.empty.set_visible(true);
             return;
@@ -122,7 +135,7 @@ impl Activity {
         self.empty.set_visible(empty.is_some());
         if let Some((title, body)) = empty {
             self.empty
-                .append(&widgets::empty_state(title, body, None, None));
+                .append(&widgets::empty_state(title, body, &[], None));
         }
     }
 
@@ -140,21 +153,24 @@ impl Activity {
         let content = vbox(space::TIGHT);
         let meta = hbox(space::ITEM);
         let role = format::role_label(item.role, item.tool_name.as_deref());
-        meta.append(&label(&role, &["strong", "role"]));
-        if !item.title.is_empty() && item.title != role && item.role != ActivityRole::Assistant {
+        // The reader's own messages are the only bubbles, so they carry no name.
+        if item.role != ActivityRole::User {
+            meta.append(&label(&role, &["strong", "role"]));
+        }
+        let titled = !matches!(item.role, ActivityRole::User | ActivityRole::Assistant);
+        if titled && !item.title.is_empty() && item.title != role {
             meta.append(&widgets::line_label(
                 &item.title,
                 &["meta"],
                 gtk::pango::EllipsizeMode::End,
             ));
         }
-        if item.role == ActivityRole::Assistant {
-            meta.append(&label("agent claim", &["meta"]));
-        }
         if item.is_error {
             meta.append(&label("✕ Error", &["removed", "strong"]));
         }
-        content.append(&meta);
+        if meta.first_child().is_some() {
+            content.append(&meta);
+        }
         let mut classes = vec!["activity-text"];
         if item.role == ActivityRole::Tool {
             classes.push("mono");

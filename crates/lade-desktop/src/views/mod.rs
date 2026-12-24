@@ -164,8 +164,7 @@ impl App {
         let probe = width_probe();
         root.prepend(&probe);
 
-        let empty = widgets::vbox(widgets::space::GROUP);
-        empty.add_css_class("empty-state");
+        let empty = widgets::vbox(0);
         let body = gtk::Stack::new();
         body.set_vexpand(true);
         body.add_named(&empty, Some("empty"));
@@ -344,7 +343,7 @@ impl App {
                         state.drafts.values().flatten().find(|d| &d.draft_id == id)
                     {
                         let status = editor.status(state.connection.is_connected());
-                        trace.changed("draft", &format!("{} {}", id.short(), status.label()));
+                        trace.changed("draft", &format!("{} {}", id.short(), status.trace_label()));
                     }
                 }
                 Change::Viewer => {

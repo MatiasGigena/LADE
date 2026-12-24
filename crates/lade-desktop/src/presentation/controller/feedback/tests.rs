@@ -70,7 +70,7 @@ fn stale_item_blocks_the_whole_batch() {
     let (controller, sink, _) = main_selected();
     let batch = controller.feedback_batch().unwrap();
     assert!(batch.items.iter().any(|i| i.stale));
-    assert!(batch.blockers.iter().any(|b| b.contains("stale")));
+    assert!(batch.blockers.iter().any(|b| b.contains("out of date")));
     assert!(controller.submit_feedback(&batch).is_err());
     assert!(sink.intents.borrow().is_empty());
 }

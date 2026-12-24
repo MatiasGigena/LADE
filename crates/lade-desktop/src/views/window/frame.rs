@@ -60,13 +60,8 @@ impl App {
                 Some(("Open repository…", false)),
             ),
         };
-        self.empty.append(&widgets::heading(title, "empty-title"));
-        if !body.is_empty() {
-            self.empty.append(&widgets::label(&body, &["secondary"]));
-        }
-        if let Some((text, retry)) = action {
+        let action = action.map(|(text, retry)| {
             let button = widgets::button(text, &["primary"]);
-            button.set_halign(gtk::Align::Start);
             let weak = Rc::downgrade(self);
             button.connect_clicked(move |_| {
                 if let Some(app) = weak.upgrade() {
@@ -77,14 +72,16 @@ impl App {
                     }
                 }
             });
-            self.empty.append(&button);
-        }
-        if matches!(connection, ConnectionState::Connected) {
+            button
+        });
+        let help = matches!(connection, ConnectionState::Connected).then(|| {
             let help = widgets::button("Costs and data", &["quiet"]);
-            help.set_halign(gtk::Align::Start);
             help.connect_clicked(dialogs::costs_and_data);
-            self.empty.append(&help);
-        }
+            help
+        });
+        let actions: Vec<&gtk::Button> = action.iter().chain(&help).collect();
+        self.empty
+            .append(&widgets::empty_state(title, &body, &actions, None));
         self.body.set_visible_child_name("empty");
     }
 
