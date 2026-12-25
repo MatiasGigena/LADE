@@ -475,11 +475,21 @@ impl PresentationState {
             Some(existing) => *existing = workspace,
             None => self.workspaces.push(workspace),
         }
-        vec![
+        let mut changes = vec![
             Change::Workspaces,
             Change::WorkspaceOpened,
             Change::Objectives,
-        ]
+        ];
+        if self
+            .selected_summary()
+            .is_some_and(|o| Some(&o.workspace_id) != self.active_workspace.as_ref())
+        {
+            self.ui.selected = None;
+            self.viewer.key = None;
+            self.viewer.content = ViewerContent::Empty;
+            changes.extend([Change::Selection, Change::Viewer]);
+        }
+        changes
     }
 
     fn apply_changes(&mut self, list: ChangeList) -> Vec<Change> {

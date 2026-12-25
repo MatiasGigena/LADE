@@ -501,6 +501,36 @@ fn a_snapshot_keeps_a_listed_active_workspace_and_drops_a_vanished_selection() {
 }
 
 #[test]
+fn opening_another_workspace_drops_the_selection_and_reopening_the_same_one_keeps_it() {
+    let mut state = PresentationState::new(ConnectionState::Connected);
+    let o = ObjectiveId::new("o");
+    state.apply(StoreUpdate::Snapshot {
+        workspaces: vec![workspace("w")],
+        objectives: vec![summary("o", Attention::Idle, Lifecycle::Active, 1)],
+        settings: Settings::default(),
+    });
+    state.ui.selected = Some(o.clone());
+    state.viewer.key = Some(viewer_key(&o, "a.txt", ViewerMode::Diff));
+    state.viewer.content = ViewerContent::Loading;
+    let opened = [
+        Change::Workspaces,
+        Change::WorkspaceOpened,
+        Change::Objectives,
+    ];
+    assert_eq!(
+        state.apply(StoreUpdate::WorkspaceOpened(workspace("w"))),
+        opened
+    );
+    assert_eq!(state.ui.selected, Some(o));
+    let changes = state.apply(StoreUpdate::WorkspaceOpened(workspace("other")));
+    assert_eq!(changes[..3], opened);
+    assert_eq!(changes[3..], [Change::Selection, Change::Viewer]);
+    assert_eq!(state.ui.selected, None);
+    assert_eq!(state.viewer.key, None);
+    assert_eq!(state.viewer.content, ViewerContent::Empty);
+}
+
+#[test]
 fn a_change_list_forgets_a_selected_file_it_no_longer_contains() {
     let mut state = PresentationState::default();
     let o = ObjectiveId::new("o");
