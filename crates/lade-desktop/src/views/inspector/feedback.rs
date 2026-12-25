@@ -211,7 +211,7 @@ impl Inspector {
                         .and_then(|d| d.session.as_ref())
                         .is_some_and(|s| editor.is_misaddressed(&s.session_id)),
                 );
-                w.retarget.set_sensitive(editor.is_saved());
+                w.retarget.set_sensitive(!editor.has_unsaved_text());
             }
         }
     }

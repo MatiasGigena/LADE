@@ -156,13 +156,6 @@ impl DraftEditor {
         self.edit_generation > self.saved_generation.max(pending)
     }
 
-    pub fn is_saved(&self) -> bool {
-        !self.dirty()
-            && self.in_flight.is_none()
-            && self.conflict.is_none()
-            && self.durable_revision > 0
-    }
-
     pub fn has_unsaved_text(&self) -> bool {
         let untouched = self.durable_revision == 0 && self.body.is_empty();
         !untouched && (self.dirty() || self.in_flight.is_some() || self.conflict.is_some())

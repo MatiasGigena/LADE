@@ -418,6 +418,21 @@ fn a_batch_waits_for_the_connection_and_for_unsaved_text() {
 }
 
 #[test]
+fn a_cleared_draft_whose_save_failed_blocks_the_batch() {
+    let (controller, _) = setup();
+    submittable(&controller);
+    let draft = DraftId::new(test_fixture::SAVED_DRAFT);
+    controller.edit_draft(&draft, "", 1_000);
+    controller.poll_drafts(1_300);
+    controller.store.update(|s| {
+        s.draft_mut(&draft).unwrap().fail("storage full");
+        ((), Vec::new())
+    });
+    let batch = controller.feedback_batch().unwrap();
+    assert_eq!(batch.blockers, ["Wait until every draft is saved"]);
+}
+
+#[test]
 fn an_empty_batch_says_so_instead_of_the_service_reason() {
     let (controller, _) = setup();
     let id = submittable(&controller);

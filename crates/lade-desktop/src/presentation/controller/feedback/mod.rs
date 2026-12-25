@@ -311,10 +311,7 @@ impl Controller {
                 "{n} drafts are addressed to an earlier Agent Session. Address them to the current one or remove them."
             )),
         }
-        if state
-            .unsent_drafts(id)
-            .any(|d| !d.is_saved() && !d.body.is_empty())
-        {
+        if state.unsent_drafts(id).any(DraftEditor::has_unsaved_text) {
             blockers.push("Wait until every draft is saved".to_owned());
         }
         Some(FeedbackBatch {
