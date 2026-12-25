@@ -23,7 +23,6 @@ use crate::presentation::state::model::{
     ActionAvailability, NoticeScope, ObjectiveDetail, ObjectiveId,
 };
 
-const TREE_ROWS: usize = 60;
 /// About nine entries; a longer tree scrolls, with its actions in view below it.
 const TREE_HEIGHT: i32 = 264;
 
@@ -374,7 +373,7 @@ fn session_tools(
     tools
 }
 
-/// The newest entries of the session tree, and the moves the picked one allows. The current entry
+/// The shown entries of the session tree, and the moves the picked one allows. The current entry
 /// is picked until the reader picks another, which `picked` keeps across rebuilds.
 fn session_tree(
     controller: &Rc<Controller>,
@@ -384,11 +383,10 @@ fn session_tree(
 ) -> gtk::Box {
     let section = vbox(space::ITEM);
     section.append(&widgets::section_title("Session tree"));
-    if tree.truncated || tree.entries.len() > TREE_ROWS {
+    if tree.truncated {
         section.append(&label("Older entries are not shown.", &["meta"]));
     }
-    let start = tree.entries.len().saturating_sub(TREE_ROWS);
-    let nodes: Rc<[TreeNode]> = tree.entries[start..].into();
+    let nodes: Rc<[TreeNode]> = tree.entries.as_slice().into();
     if nodes.is_empty() {
         section.append(&label("No entries yet.", &["meta"]));
         return section;
