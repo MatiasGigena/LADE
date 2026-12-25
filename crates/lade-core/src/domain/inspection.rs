@@ -1,5 +1,3 @@
-use core::fmt;
-
 use crate::domain::ids::{CandidateId, CaptureId, is_lower_hex};
 use crate::error::DomainError;
 
@@ -26,12 +24,6 @@ impl ArtifactDigest {
     #[must_use]
     pub fn hex(&self) -> &str {
         &self.0
-    }
-}
-
-impl fmt::Display for ArtifactDigest {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.0)
     }
 }
 
