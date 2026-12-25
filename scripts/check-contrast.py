@@ -167,7 +167,7 @@ for ink, fills, threshold, kind in pairs:
     if measured < threshold:
         errors.append(f'{ink} on {" + ".join(fills)} ({kind}): {measured:.2f} < {threshold}')
 
-print(json.dumps({'stylesheet': str(css_path.relative_to(root)), 'tokens': len(tokens) - 1,
+print(json.dumps({'stylesheet': str(css_path.relative_to(root)), 'tokens': len(tokens),
                   'viewer_colours': viewer_colours,
                   'syntax_scheme': {'colours': scheme_colours, 'inks': syntax_inks}, 'pairs': results,
                   'limits': 'Computed token pairs only; rendered contrast, Orca and human review are separate.'},
