@@ -453,12 +453,11 @@ impl Workbench {
             Load::Failed(message) => {
                 // A plain sentence ("Couldn't load Change Set. …"), never an error code.
                 self.files_status.set_visible(true);
-                self.files_status
-                    .append(&inline_message(MessageKind::Error, &message, None));
-                let retry = widgets::button("Retry", &[]);
                 let controller = self.controller.clone();
-                retry.connect_clicked(move |_| controller.refresh_changes());
-                self.files_status.append(&retry);
+                self.files_status
+                    .append(&widgets::failed_load(&message, move || {
+                        controller.refresh_changes();
+                    }));
                 return;
             }
             Load::Loaded(list) => list,

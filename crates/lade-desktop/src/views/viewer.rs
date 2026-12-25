@@ -499,13 +499,11 @@ impl Viewer {
     fn render_failed(&self, message: &str) {
         widgets::clear(&self.message);
         self.message.set_valign(gtk::Align::Start);
-        self.message
-            .append(&inline_message(MessageKind::Error, message, None));
-        self.stack.set_visible_child_name("message");
-        let retry = widgets::button("Retry", &[]);
         let controller = self.controller.clone();
-        retry.connect_clicked(move |_| controller.refresh_changes());
-        self.message.append(&retry);
+        self.message.append(&widgets::failed_load(message, move || {
+            controller.refresh_changes();
+        }));
+        self.stack.set_visible_child_name("message");
     }
 
     fn render_diff(&self, key: &ViewerKey, diff: &FileDiff) {
