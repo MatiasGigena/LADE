@@ -82,7 +82,7 @@ fn row(objective: Objective) -> ObjectiveRow {
 }
 
 /// A recorded Objective (in a fresh Workspace) that other rows can reference.
-fn objective(conn: &Connection, n: u8) -> ObjectiveId {
+pub(in crate::storage) fn objective(conn: &Connection, n: u8) -> ObjectiveId {
     let objective = defined(workspace(conn, n), n, i64::from(n));
     let id = objective.id();
     save_objective(conn, &row(objective)).expect("objective");

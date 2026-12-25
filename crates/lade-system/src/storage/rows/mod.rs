@@ -11,7 +11,7 @@ mod objective;
 mod operation;
 mod review;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 mod workspace;
 
 use lade_core::Revision;

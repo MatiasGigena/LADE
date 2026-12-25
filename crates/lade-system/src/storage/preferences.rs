@@ -97,49 +97,9 @@ pub fn load_approvals(conn: &Connection) -> Sql<Vec<ApprovalRow>> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-
-    use lade_core::domain::ids::{GitAlgorithm, GitId, Timestamp, WorkspaceId};
-    use lade_core::domain::objectives::{BranchName, Intent, NewObjective, Objective, Title};
-
     use super::*;
-    use crate::storage::{ObjectiveRow, WorkspaceRow, insert_workspace, memory, save_objective};
-
-    fn objective(conn: &Connection, n: u8) -> ObjectiveId {
-        let workspace_id = WorkspaceId::new(Uuid::from_random_bytes([n; 16]));
-        insert_workspace(
-            conn,
-            &WorkspaceRow {
-                id: workspace_id,
-                path: PathBuf::from(format!("/repo/{n}")),
-                name: "w".into(),
-                default_branch: None,
-                opened_at: 0,
-            },
-        )
-        .expect("workspace");
-        let objective = Objective::define(
-            NewObjective {
-                id: ObjectiveId::new(Uuid::from_random_bytes([n + 100; 16])),
-                workspace_id,
-                title: Title::new("t").expect("title"),
-                intent: Intent::new("o", "c", "a").expect("intent"),
-                integration_target: BranchName::new("main").expect("branch"),
-                start_commit: GitId::new(GitAlgorithm::Sha1, &"a".repeat(40)).expect("commit"),
-            },
-            Timestamp::from_unix_ms(0),
-        );
-        let id = objective.id();
-        let row = ObjectiveRow {
-            objective,
-            git_branch: None,
-            worktree: None,
-            integration_conflict: false,
-            history_deleted: false,
-        };
-        save_objective(conn, &row).expect("objective");
-        id
-    }
+    use crate::storage::memory;
+    use crate::storage::rows::tests::objective;
 
     #[test]
     fn thinking_levels_are_replaced_per_objective_and_need_a_recorded_objective() {
