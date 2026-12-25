@@ -21,7 +21,7 @@ use crate::presentation::state::model::{
 use crate::presentation::state::store::{Change, MainView, StoreUpdate};
 use crate::presentation::terminal::{
     MAX_COLS, MAX_ROWS, MIN_COLS, MIN_ROWS, Mods, TermKey, TerminalMode, TerminalSession,
-    TerminalStatus, awaits_first_start, encode_key, paste_text,
+    TerminalStatus, awaits_first_start, encode_key,
 };
 
 const SCOPE_LINE: &str = "Sandboxed, with no network or credentials.";
@@ -304,18 +304,22 @@ impl TerminalPane {
     }
 
     pub fn paste(self: &Rc<Self>) {
+        let Some(objective_id) = self.selected() else {
+            return;
+        };
+        let terminal_id = self.with_session(|s| s.terminal_id.clone()).flatten();
         let weak = Rc::downgrade(self);
         self.view
             .clipboard()
             .read_text_async(None::<&gtk::gio::Cancellable>, move |text| {
                 let Some(pane) = weak.upgrade() else { return };
                 let Ok(Some(text)) = text else { return };
-                let bracketed = pane
-                    .with_session(|s| s.screen.bracketed_paste)
-                    .unwrap_or(false);
-                let pasted = paste_text(&text, bracketed)
-                    .and_then(|data| pane.controller.terminal_input(&data));
-                if let (Err(message), Some(objective_id)) = (pasted, pane.selected()) {
+                let pasted = pane.controller.paste_into_terminal(
+                    &objective_id,
+                    terminal_id.as_deref(),
+                    &text,
+                );
+                if let Err(message) = pasted {
                     pane.controller.store.apply(StoreUpdate::TerminalProblem {
                         objective_id,
                         message,

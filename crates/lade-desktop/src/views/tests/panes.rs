@@ -1019,3 +1019,43 @@ fn an_extension_dialog_keeps_a_refused_answer_until_the_service_closes_it() {
         app.window.close();
     });
 }
+
+#[test]
+#[ignore = "requires a graphical display"]
+fn a_paste_goes_to_the_terminal_it_started_in() {
+    gtk::test_synced(|| {
+        let (app, sink) = connected(1440, 900);
+        let first = ObjectiveId::new(test_fixture::MAIN_OBJECTIVE);
+        let second = ObjectiveId::new(test_fixture::SECOND_OBJECTIVE);
+        for (id, terminal_id) in [(&first, "first"), (&second, "second")] {
+            app.store.apply(StoreUpdate::TerminalOpened {
+                objective_id: id.clone(),
+                terminal_id: terminal_id.into(),
+                mode: TerminalMode::ReadWrite,
+                cols: 80,
+                rows: 24,
+            });
+        }
+        app.terminal.view.clipboard().set_text("ls");
+        app.terminal.paste();
+        app.controller.select_objective(&second);
+        let inputs = || {
+            sink.intents
+                .borrow()
+                .iter()
+                .filter(|i| matches!(i, Intent::TerminalInput { .. }))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        settle_until("the paste is sent", || !inputs().is_empty());
+        app.window.close();
+        assert_eq!(
+            inputs(),
+            [Intent::TerminalInput {
+                objective_id: first,
+                terminal_id: "first".into(),
+                data: "ls".into(),
+            }]
+        );
+    });
+}
