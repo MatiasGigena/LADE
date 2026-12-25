@@ -3,7 +3,7 @@
 
     import -window root -depth 8 ppm:- | scripts/e2e-find-button.py primary X1 X2 Y_MIN Y_MAX
     import -window root -depth 8 ppm:- | scripts/e2e-find-button.py edge INK X1 X2 Y_MIN Y_MAX
-    import -window root -depth 8 ppm:- | scripts/e2e-find-button.py text INK X1 X2 Y_MIN Y_MAX
+    import -window root -depth 8 ppm:- | scripts/e2e-find-button.py text red X1 X2 Y_MIN Y_MAX
     import -window root -depth 8 ppm:- | scripts/e2e-find-button.py box X_MIN X_MAX Y_MIN Y_MAX
 
 Prints the vertical centre of the first match from the top; exit status 1 if there is none.
@@ -26,12 +26,12 @@ matches none of them.
   (`del_rim` on `raised`: 108,60,70; under the pointer, on `del_fill`, 119,49,60; a destructive
   next action such as "Clean up branch and worktree"). Evidence's "Run check" is raised with
   the same rim, so match `outline` on the Overview.
-- `text`: `text INK X1 X2 Y_MIN Y_MAX` — the first line of text in that ink between x = X1 and
-  x = X2 (at least 3 such pixels on each of 8 consecutive rows), for a quiet list action whose
-  label is the only text in that ink, such as the `del_ink` (255,107,129) "Delete Git history"
-  in More actions, which lists only available actions, once no other destructive action is
-  available. For `red`, any clearly rose pixel counts (red well above green, blue above green),
-  so antialiased glyphs match and the lime accent (green above red) does not.
+- `text`: `text red X1 X2 Y_MIN Y_MAX` — the first line of red text between x = X1 and x = X2 (at
+  least 3 such pixels on each of 8 consecutive rows), for a quiet list action whose label is the
+  only text in that ink, such as the `del_ink` (255,107,129) "Delete Git history" in More
+  actions, which lists only available actions, once no other destructive action is available.
+  Any clearly rose pixel counts (red well above green, blue above green), so antialiased glyphs
+  match and the lime accent (green above red) does not.
 - `box`: `box X_MIN X_MAX Y_MIN Y_MAX` — the first filled primary button anywhere in that area
   (accent fill over at least 50 px on each of 20 consecutive rows), printed as "X Y" (its
   centre), for a primary button whose horizontal position varies, such as Activity's "Start
@@ -111,18 +111,14 @@ def find_edge(width, height, pixels, ink, x1, x2, y_min, y_max):
     return min(y_max, height) - run // 2 - 1 if run >= 16 else None
 
 
-def find_text(width, height, pixels, ink, x1, x2, y_min, y_max):
-    def inked(r, g, b):
-        # Antialiased rose glyphs blend the ink with the fill: any clearly rose pixel counts.
-        if ink == 'red':
-            return r - g > 60 and b > g
-        return matches((r, g, b), EDGE_INKS[ink])
-
+def find_text(width, height, pixels, x1, x2, y_min, y_max):
     def line(y):
         count = 0
         for x in range(x1, min(x2, width)):
             offset = (y * width + x) * 3
-            if inked(*pixels[offset:offset + 3]):
+            r, g, b = pixels[offset:offset + 3]
+            # Antialiased rose glyphs blend the ink with the fill: any clearly rose pixel counts.
+            if r - g > 60 and b > g:
                 count += 1
         return count >= 3
 
@@ -172,8 +168,8 @@ def main():
         found = find_primary(width, height, pixels, *map(int, args[1:]))
     elif len(args) == 6 and args[0] == 'edge' and args[1] in EDGE_INKS:
         found = find_edge(width, height, pixels, args[1], *map(int, args[2:]))
-    elif len(args) == 6 and args[0] == 'text' and args[1] in EDGE_INKS:
-        found = find_text(width, height, pixels, args[1], *map(int, args[2:]))
+    elif len(args) == 6 and args[:2] == ['text', 'red']:
+        found = find_text(width, height, pixels, *map(int, args[2:]))
     elif len(args) == 5 and args[0] == 'box':
         found = find_box(width, height, pixels, *map(int, args[1:]))
     else:
