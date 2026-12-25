@@ -298,31 +298,28 @@ pub struct ObjectiveDetail {
     pub history_deleted: bool,
 }
 
+/// Maps an offered action's enabled flag and reason to what the window shows.
+fn offered(action: Option<(bool, Option<&str>)>) -> ActionAvailability {
+    match action {
+        None => ActionAvailability::NotOffered,
+        Some((true, _)) => ActionAvailability::Enabled,
+        Some((false, reason)) => ActionAvailability::Disabled {
+            reason: reason
+                .unwrap_or("Unavailable — the service gave no reason")
+                .to_owned(),
+        },
+    }
+}
+
 impl ObjectiveDetail {
     pub fn availability(&self, action: ActionName) -> ActionAvailability {
-        match self.available_actions.iter().find(|a| a.action == action) {
-            None => ActionAvailability::NotOffered,
-            Some(a) if a.enabled => ActionAvailability::Enabled,
-            Some(a) => ActionAvailability::Disabled {
-                reason: a
-                    .reason
-                    .clone()
-                    .unwrap_or_else(|| "Unavailable — the service gave no reason".to_owned()),
-            },
-        }
+        let action = self.available_actions.iter().find(|a| a.action == action);
+        offered(action.map(|a| (a.enabled, a.reason.as_deref())))
     }
 
     pub fn terminal_availability(&self) -> ActionAvailability {
-        match &self.terminal_open {
-            None => ActionAvailability::NotOffered,
-            Some(a) if a.enabled => ActionAvailability::Enabled,
-            Some(a) => ActionAvailability::Disabled {
-                reason: a
-                    .reason
-                    .clone()
-                    .unwrap_or_else(|| "Unavailable — the service gave no reason".to_owned()),
-            },
-        }
+        let action = self.terminal_open.as_ref();
+        offered(action.map(|a| (a.enabled, a.reason.as_deref())))
     }
 
     pub fn terminal_note(&self) -> Option<&str> {
