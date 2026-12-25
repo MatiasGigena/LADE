@@ -278,7 +278,7 @@ pub fn start_blocker(catalog: Option<&Catalog>) -> Option<String> {
     if catalog
         .providers
         .iter()
-        .any(|p| p.status != ProviderStatus::MissingCredentials)
+        .any(|p| p.status == ProviderStatus::Available)
     {
         return None;
     }
@@ -294,6 +294,7 @@ pub fn start_blocker(catalog: Option<&Catalog>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::presentation::state::agent_session::ProviderInfo;
     use crate::presentation::state::model::{AvailableAction, ExecutionState};
     use crate::presentation::test_fixture;
 
@@ -496,6 +497,33 @@ mod tests {
         );
         let d = with(&base, &all(&[]));
         assert!(agent_pointer(&d, None).is_none());
+    }
+
+    #[test]
+    fn only_an_available_provider_lets_the_agent_start() {
+        let provider = |status| ProviderInfo {
+            id: "p".into(),
+            name: "P".into(),
+            auth: Vec::new(),
+            status,
+            reason: None,
+            variables: Vec::new(),
+            models: 1,
+        };
+        let mut catalog = Catalog {
+            sdk_version: "1".into(),
+            providers: vec![
+                provider(ProviderStatus::MissingCredentials),
+                provider(ProviderStatus::Restricted),
+            ],
+            error: None,
+        };
+        assert_eq!(
+            start_blocker(Some(&catalog)).as_deref(),
+            Some("no model provider has credentials")
+        );
+        catalog.providers.push(provider(ProviderStatus::Available));
+        assert_eq!(start_blocker(Some(&catalog)), None);
     }
 
     #[test]
