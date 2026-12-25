@@ -307,40 +307,36 @@ fn session_tools(
     report: &Rc<dyn Fn(Result<(), String>)>,
 ) -> gtk::Box {
     let tools = vbox(space::TIGHT);
-    let button = |text: &str, when: SessionUse, run: Rc<dyn Fn() -> Result<(), String>>| {
-        let report = Rc::clone(report);
+    let button = |text: &str, when: SessionUse, run: fn(&Controller) -> Result<(), String>| {
+        let (c, report) = (controller.clone(), Rc::clone(report));
         widgets::list_action_row(
             text,
             &controller.session_availability(when),
             false,
             move |_| {
-                report(run());
+                report(run(&c));
             },
         )
     };
-    let c = controller.clone();
     tools.append(&button(
         "Show session tree",
         SessionUse::Running,
-        Rc::new(move || c.load_session_tree()),
+        Controller::load_session_tree,
     ));
-    let c = controller.clone();
     tools.append(&button(
         "Compact context",
         SessionUse::BetweenTurns,
-        Rc::new(move || c.compact_session()),
+        Controller::compact_session,
     ));
-    let c = controller.clone();
     tools.append(&button(
         "Reload session resources",
         SessionUse::BetweenTurns,
-        Rc::new(move || c.reload_session()),
+        Controller::reload_session,
     ));
-    let c = controller.clone();
     tools.append(&button(
         "Export session",
         SessionUse::Running,
-        Rc::new(move || c.export_session()),
+        Controller::export_session,
     ));
     let (c, r, o) = (controller.clone(), Rc::clone(report), objective.clone());
     let import = widgets::list_action_row(
