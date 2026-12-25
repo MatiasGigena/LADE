@@ -124,7 +124,7 @@ impl Inspector {
 
     fn draft_widgets(self: &Rc<Self>, draft_id: &DraftId) -> DraftWidgets {
         let root = vbox(space::ITEM);
-        let reference = label("", &["meta", "draft-reference"]);
+        let reference = label("", &["meta"]);
         root.append(&reference);
         let excerpt = label("", &["mono", "excerpt"]);
         excerpt.set_wrap_mode(gtk::pango::WrapMode::Char);

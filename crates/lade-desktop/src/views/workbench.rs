@@ -590,7 +590,6 @@ impl Workbench {
 
 fn file_row(file: &ChangedFile) -> gtk::ListBoxRow {
     let row = gtk::ListBoxRow::new();
-    row.add_css_class("file-row");
     set_focus_key(&row, &format!("file:{}", file.path.display));
     let content = hbox(space::ITEM);
     let (symbol, status) = file_status(file.status);
@@ -610,7 +609,7 @@ fn file_row(file: &ChangedFile) -> gtk::ListBoxRow {
     let second = hbox(space::ITEM);
     let directory = widgets::line_label(
         directory.unwrap_or_default(),
-        &["meta", "file-directory"],
+        &["meta"],
         gtk::pango::EllipsizeMode::Start,
     );
     directory.set_tooltip_text(None);

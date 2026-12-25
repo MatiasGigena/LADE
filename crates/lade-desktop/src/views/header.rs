@@ -196,7 +196,6 @@ fn results_popover(search: &gtk::Box) -> (gtk::Popover, gtk::Label, gtk::ListBox
     let popover_status = label("", &["meta"]);
     popover_box.append(&popover_status);
     let results = gtk::ListBox::new();
-    results.add_css_class("plain-list");
     results.set_selection_mode(gtk::SelectionMode::None);
     set_accessible_label(&results, "Search results");
     let results_scroll = gtk::ScrolledWindow::builder()
@@ -241,7 +240,7 @@ fn profile() -> (gtk::Box, gtk::Label) {
 
 /// The connection status line, shown only while something needs attention.
 fn connection_status() -> gtk::Label {
-    let status = label("", &["connection", "meta"]);
+    let status = label("", &["meta"]);
     status.set_wrap(false);
     status.set_ellipsize(gtk::pango::EllipsizeMode::End);
     status.set_valign(gtk::Align::Center);
