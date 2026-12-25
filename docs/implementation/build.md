@@ -151,8 +151,9 @@ Native code that does ship needs no script: `@silvia-odwyer/photon-node` and `qu
 
 ## Install
 
-`scripts/bundle [--with-node DIR] [--sign KEY]` builds the release binaries and assembles the checksummed bundle
-`dist/lade-0.2.0/`; `scripts/install`, `scripts/install --rollback` and `scripts/uninstall` manage a per-user
+`scripts/bundle [--out DIR] [--with-node DIR] [--sign KEY]` builds the release binaries and assembles the checksummed
+bundle `dist/lade-0.2.0/` (or `DIR`, which must be absent, empty or an earlier bundle; it is replaced only once the
+new bundle is complete); `scripts/install`, `scripts/install --rollback` and `scripts/uninstall` manage a per-user
 installation; and `scripts/test-install [--bundle DIR [--allowed-signers FILE]]` exercises them in a disposable HOME
 (the synthetic-bundle run is part of `scripts/verify`). Layout, prerequisites and the systemd user unit
 (`packaging/`) are described in the [user guide](../user-guide.md#1-install); open gates are in

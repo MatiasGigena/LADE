@@ -100,6 +100,14 @@ bwrap --unshare-all --die-with-parent --new-session --ro-bind / / --proc /proc -
 try_install() { "$b1/install" --prefix "$prefix" $probe "$@" >"$work/out" 2>&1; }
 run_install() { try_install "$@" || { cat "$work/out" >&2; return 1; }; }
 
+busy="$work/busy"
+mkdir "$busy"
+printf 'mine\n' >"$busy/notes"
+if ./scripts/bundle --skip-build --out "$busy" >"$work/out" 2>&1; then die "bundle replaced a foreign directory"; fi
+grep -q 'is not an earlier bundle' "$work/out" || die "foreign --out refusal: $(cat "$work/out")"
+[ "$(cat "$busy/notes")" = mine ] || die "refused bundle changed $busy"
+ok "bundle --out refuses a directory that is not an earlier bundle"
+
 bad="$work/bad"
 cp -R "$b1" "$bad"
 printf 'tampered\n' >>"$bad/lib/lade/pi-worker/src/worker.ts"
