@@ -260,8 +260,9 @@ to retrieve the whole history; there is no 512-record retrieval ceiling or trunc
 An existing record that cannot fit even by itself is refused explicitly rather than omitted.
 
 Commands (all journaled; a duplicate `operation_id` with the same canonical digest returns the recorded reply without
-re-executing, a different digest is `duplicate_conflict`, a duplicate while pending is `conflict`/`query_operation`;
-a reused `request_id` with different content is `duplicate_conflict`):
+re-executing, a different digest is `duplicate_conflict`, a duplicate while pending is `conflict`/`query_operation`,
+a duplicate of an `uncertain` operation without a recorded outcome is `conflict`/`refresh`; a reused `request_id` with
+different content is `duplicate_conflict`):
 
 - `workspace.open`: `Repository::open` (top level, non-bare, supported Git); idempotent per canonical path.
 - `objective.create`: target branch must exist; start = target tip or an explicit commit of the repository.

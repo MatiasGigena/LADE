@@ -300,15 +300,21 @@ impl Service {
             Some(Outcome::Rejected { name, rejection }) => {
                 Reply::rejected(request_id, Some(*name), rejection.clone())
             }
-            None => Reply::rejected(
-                request_id,
-                Some(name),
-                Rejection::new(
-                    ErrorCode::Conflict,
-                    SafeAction::QueryOperation,
-                    "operation is still in progress",
-                ),
-            ),
+            None => {
+                let (action, detail) = if row.state == OperationState::Pending {
+                    (SafeAction::QueryOperation, "operation is still in progress")
+                } else {
+                    (
+                        SafeAction::Refresh,
+                        "the operation's outcome is unknown; re-read state",
+                    )
+                };
+                Reply::rejected(
+                    request_id,
+                    Some(name),
+                    Rejection::new(ErrorCode::Conflict, action, detail),
+                )
+            }
         }
     }
 
@@ -357,7 +363,9 @@ impl Service {
 #[cfg(test)]
 mod tests {
     use lade_core::domain::objectives::Lifecycle;
-    use lade_protocol::client::{CandidateCommand, Request, ServiceStopCommand, StopReason};
+    use lade_protocol::client::{
+        CandidateCommand, Request, ServiceStopCommand, SettingsUpdateCommand, StopReason,
+    };
 
     use super::*;
     use crate::adapters_support::commit_all;
@@ -406,5 +414,28 @@ mod tests {
         });
         let _ = harness.send(&wire_id(new_uuid()), stop);
         assert!(harness.service.stopping, "Exit works all the same");
+    }
+
+    #[test]
+    fn resending_an_operation_with_a_lost_outcome_says_that_it_is_unknown() {
+        let mut harness = Harness::new("link-uncertain");
+        refuse_operations(&harness, OperationState::Completed);
+        let operation = wire_id(new_uuid());
+        let update = Request::SettingsUpdate(SettingsUpdateCommand {
+            verification_commands: Some(Vec::new()),
+            default_model: None,
+        });
+        let lost = harness
+            .send(&operation, update.clone())
+            .expect_err("not recorded");
+        assert_eq!(lost.code, ErrorCode::DurabilityFailure);
+
+        let resent = harness.send(&operation, update).expect_err("not run again");
+        assert_eq!(resent.code, ErrorCode::Conflict);
+        assert_eq!(resent.action, SafeAction::Refresh);
+        assert_eq!(
+            resent.detail,
+            "the operation's outcome is unknown; re-read state"
+        );
     }
 }
