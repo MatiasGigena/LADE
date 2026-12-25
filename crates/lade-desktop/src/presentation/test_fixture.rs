@@ -44,14 +44,6 @@ fn action(action: ActionName, reason: Option<&str>) -> AvailableAction {
     }
 }
 
-fn digest(side: &str, path: &str) -> ArtifactDigest {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in side.bytes().chain(path.bytes()) {
-        h = (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3);
-    }
-    ArtifactDigest::new(format!("{h:016x}{h:016x}{h:016x}{h:016x}"))
-}
-
 fn summary(
     objective: &str,
     title: &str,
@@ -409,7 +401,7 @@ fn simple_detail(summary: &ObjectiveSummary, now: Timestamp) -> ObjectiveDetail 
 
 fn reference(path: &str, version: ReferenceVersion, needle: &str, side: Side) -> Reference {
     Reference {
-        artifact_digest: digest(if side == Side::New { "new" } else { "old" }, path),
+        artifact_digest: ArtifactDigest::new("digest"),
         path: RepoPath::utf8(path),
         version,
         side,
@@ -574,7 +566,8 @@ fn workspace() -> Workspace {
     }
 }
 
-pub fn fixture_updates_at(now: Timestamp) -> Vec<StoreUpdate> {
+pub fn fixture_updates() -> Vec<StoreUpdate> {
+    let now = Timestamp(1_790_000_000_000);
     let objectives = summaries(now);
     let mut updates = vec![StoreUpdate::Snapshot {
         workspaces: vec![workspace()],
@@ -686,10 +679,6 @@ fn agent_session_fixture() -> Vec<StoreUpdate> {
             ],
         })),
     ]
-}
-
-pub fn fixture_updates() -> Vec<StoreUpdate> {
-    fixture_updates_at(Timestamp(1_790_000_000_000))
 }
 
 /// The loaded details of every fixture Objective.
