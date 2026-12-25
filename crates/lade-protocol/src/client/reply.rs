@@ -11,13 +11,15 @@ use serde_json::Value;
 pub const MAX_DETAIL_CHARS: usize = 512;
 pub const MAX_STALE_DRAFTS: usize = 256;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Rejection {
     pub code: ErrorCode,
     pub action: SafeAction,
     /// Human-readable reason; never a code or an identifier list.
     pub detail: String,
     /// For `stale_reference` from a feedback batch: the drafts whose anchors no longer match.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stale_drafts: Vec<Id>,
 }
 impl Rejection {
@@ -41,28 +43,15 @@ impl Rejection {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 enum RawResult {
-    Ok {
-        data: Value,
-    },
-    Rejected {
-        code: ErrorCode,
-        action: SafeAction,
-        detail: String,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        stale_drafts: Vec<Id>,
-    },
+    Ok { data: Value },
+    Rejected(Rejection),
 }
 fn raw_result(data: Result<&ReplyData, &Rejection>) -> Result<RawResult, WireError> {
     Ok(match data {
         Ok(data) => RawResult::Ok {
             data: data.payload_value()?,
         },
-        Err(r) => RawResult::Rejected {
-            code: r.code,
-            action: r.action,
-            detail: r.detail.clone(),
-            stale_drafts: r.stale_drafts.clone(),
-        },
+        Err(rejection) => RawResult::Rejected(rejection.clone()),
     })
 }
 fn typed_result(
@@ -71,17 +60,7 @@ fn typed_result(
 ) -> Result<Result<ReplyData, Rejection>, WireError> {
     Ok(match raw {
         RawResult::Ok { data } => Ok(ReplyData::from_parts(name, data)?),
-        RawResult::Rejected {
-            code,
-            action,
-            detail,
-            stale_drafts,
-        } => Err(Rejection {
-            code,
-            action,
-            detail,
-            stale_drafts,
-        }),
+        RawResult::Rejected(rejection) => Err(rejection),
     })
 }
 
@@ -144,22 +123,9 @@ impl TryFrom<RawReply> for Reply {
                     rejection,
                 },
             },
-            (
-                None,
-                RawResult::Rejected {
-                    code,
-                    action,
-                    detail,
-                    stale_drafts,
-                },
-            ) => ReplyResult::Rejected {
+            (None, RawResult::Rejected(rejection)) => ReplyResult::Rejected {
                 name: None,
-                rejection: Rejection {
-                    code,
-                    action,
-                    detail,
-                    stale_drafts,
-                },
+                rejection,
             },
             (None, RawResult::Ok { .. }) => return Err(WireError::InvalidSchema),
         };
