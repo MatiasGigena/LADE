@@ -115,13 +115,6 @@ const ARCH: Option<Arch> = Some(Arch {
 #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
 const ARCH: Option<Arch> = None;
 
-#[must_use]
-pub fn denied() -> Vec<&'static str> {
-    ARCH.as_ref()
-        .map(|arch| arch.denied.iter().map(|(name, _)| *name).collect())
-        .unwrap_or_default()
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Target {
     Next,

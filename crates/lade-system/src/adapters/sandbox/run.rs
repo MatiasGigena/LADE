@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 use std::io::{self, Read};
-use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
@@ -17,12 +17,9 @@ const STOP_POLL: Duration = Duration::from_millis(100);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunOutcome {
     pub exit_code: Option<i32>,
-    pub signal: Option<i32>,
     pub timed_out: bool,
     pub output_tail: Vec<u8>,
-    pub total_bytes: u64,
     pub truncated: bool,
-    pub elapsed: Duration,
 }
 
 struct Tail {
@@ -129,7 +126,6 @@ pub fn run_bounded_with(
             break child.wait()?;
         }
     };
-    let elapsed = start.elapsed();
     if done_rx.recv_timeout(DRAIN_GRACE).is_err() {
         kill_group(pgid);
         let _ = done_rx.recv_timeout(DRAIN_GRACE);
@@ -137,12 +133,9 @@ pub fn run_bounded_with(
     let tail = tail.lock().unwrap_or_else(PoisonError::into_inner);
     Ok(RunOutcome {
         exit_code: status.code(),
-        signal: status.signal(),
         timed_out,
         output_tail: tail.bytes.iter().copied().collect(),
-        total_bytes: tail.total,
         truncated: tail.total > max_output as u64,
-        elapsed,
     })
 }
 
@@ -192,24 +185,20 @@ mod tests {
         )
         .expect("run");
         assert_eq!(outcome.exit_code, Some(7));
-        assert_eq!(outcome.signal, None);
         assert!(!outcome.timed_out && !outcome.truncated);
-        assert_eq!(outcome.total_bytes, 6);
-        let text = String::from_utf8(outcome.output_tail).expect("utf-8");
-        assert!(text.contains("out") && text.contains("err"), "{text}");
+        assert_eq!(outcome.output_tail, b"outerr");
     }
 
     #[test]
     fn long_output_keeps_only_its_tail() {
         let outcome = run_bounded(
-            sh("i=0; while [ $i -lt 2000 ]; do printf 0123456789; i=$((i+1)); done; printf END"),
+            sh("i=0; while [ $i -lt 7000 ]; do printf 0123456789; i=$((i+1)); done; printf END"),
             Duration::from_secs(30),
             100,
         )
         .expect("run");
         assert_eq!(outcome.exit_code, Some(0));
         assert!(outcome.truncated);
-        assert_eq!(outcome.total_bytes, 20_003);
         assert_eq!(outcome.output_tail.len(), 100);
         assert!(outcome.output_tail.ends_with(b"789END"));
     }
@@ -224,7 +213,6 @@ mod tests {
         )
         .expect("run");
         assert!(outcome.timed_out);
-        assert_eq!(outcome.signal, Some(9));
         assert!(
             start.elapsed() < Duration::from_secs(10),
             "the background sleep was killed too"

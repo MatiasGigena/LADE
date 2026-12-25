@@ -180,11 +180,6 @@ impl SandboxSpec {
         Ok(())
     }
 
-    #[must_use]
-    pub fn limits(&self) -> Limits {
-        self.limits
-    }
-
     fn bwrap_args(&self, seccomp: i32, gate: i32) -> Vec<OsString> {
         let mut args: Vec<OsString> = [
             "--unshare-all",
