@@ -17,7 +17,7 @@ use lade_system::adapters::sandbox::{
 use lade_system::diagnostics;
 use lade_system::service::{self, ResourceLimits, ServiceConfig};
 use lade_system::storage::{self, backup};
-use lade_system::supervision::credentials::{fixture_switch_on, provider_env_vars};
+use lade_system::supervision::credentials::provider_env_vars;
 use lade_system::supervision::secret_service::{
     MAX_SECRET_BYTES, SecretService, valid_provider_id,
 };
@@ -473,7 +473,7 @@ fn serve(parsed: &Args) -> ExitCode {
     };
     let config = ServiceConfig {
         cgroups: delegated_cgroups(),
-        test_fixture_provider: fixture_switch_on(),
+        test_fixture_provider: std::env::var_os(FIXTURE_SWITCH).is_some_and(|v| v == "1"),
         ..config
     };
     if config.test_fixture_provider {

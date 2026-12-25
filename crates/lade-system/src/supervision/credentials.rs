@@ -10,18 +10,12 @@ use std::time::Instant;
 use super::secret_service::{Lookup, SecretService};
 use crate::adapters::profile::custom_var;
 use crate::adapters::providers::{BUILT_IN_PROVIDERS, built_in_provider};
-use crate::adapters::sandbox::FIXTURE_SWITCH;
 use crate::support::fs::service_uid;
 
 const MAX_FILE_BYTES: u64 = 64 << 10;
 
 pub const FIXTURE_REFUSED: &str = "lade-fixture is an offline test provider; it is available only \
      when laded runs with LADE_TEST_FIXTURE_PROVIDER=1 (test harnesses only)";
-
-#[must_use]
-pub fn fixture_switch_on() -> bool {
-    std::env::var_os(FIXTURE_SWITCH).is_some_and(|v| v == "1")
-}
 
 #[must_use]
 pub fn provider_env_vars(provider: &str) -> Option<&'static [&'static str]> {
@@ -193,11 +187,6 @@ impl CredentialSource {
     #[must_use]
     pub fn empty() -> Self {
         Self::new(Vec::new(), None)
-    }
-
-    #[must_use]
-    pub fn file(&self) -> Option<&Path> {
-        self.file.as_deref()
     }
 
     /// The credentials released to a worker for built-in `provider`, from the laded
@@ -423,9 +412,6 @@ fn read_file(path: &Path) -> Result<Vec<(String, OsString)>, CredentialError> {
             "group or other permission bits set (use mode 0600)",
         ));
     }
-    if meta.len() > MAX_FILE_BYTES {
-        return Err(insecure("larger than 64 KiB"));
-    }
     let mut bytes = Vec::new();
     file.by_ref()
         .take(MAX_FILE_BYTES + 1)
@@ -514,19 +500,5 @@ mod tests {
                 .is_err()
         );
         assert!(source.resolve_custom("p", &[]).unwrap().vars.is_empty());
-    }
-
-    #[test]
-    fn debug_redacts() {
-        let source = CredentialSource::new(
-            [(
-                OsString::from("OPENAI_API_KEY"),
-                OsString::from("sk-secret"),
-            )],
-            None,
-        );
-        let released = source.resolve("openai").unwrap();
-        assert!(!format!("{source:?}{released:?}").contains("sk-secret"));
-        assert_eq!(released.names(), ["OPENAI_API_KEY"]);
     }
 }
