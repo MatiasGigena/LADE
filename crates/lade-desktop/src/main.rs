@@ -53,14 +53,6 @@ struct Live {
     open: Option<PathBuf>,
 }
 
-fn absolute(path: OsString) -> PathBuf {
-    let path = PathBuf::from(path);
-    if path.is_absolute() {
-        return path;
-    }
-    std::env::current_dir().map_or(path.clone(), |cwd| cwd.join(path))
-}
-
 fn parse_args(args: &[OsString]) -> Result<Live, LaunchError> {
     let mut live = Live::default();
     let mut args = args.iter().cloned();
@@ -79,7 +71,7 @@ fn parse_args(args: &[OsString]) -> Result<Live, LaunchError> {
             .next()
             .filter(|v| !v.is_empty())
             .ok_or(LaunchError::Usage)?;
-        *slot = Some(absolute(value));
+        *slot = Some(std::path::absolute(&value).unwrap_or_else(|_| value.into()));
     }
     Ok(live)
 }
