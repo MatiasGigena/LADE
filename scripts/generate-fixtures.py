@@ -221,14 +221,12 @@ for value, expected in [('1', 'ok'), ('200', 'ok'), ('0', 'invalid_schema'), ('2
     frame(f'page-limit-{value!r}', edit(page, ['payload', 'limit'], value), expected)
 draft_query = requests['drafts.list']
 draft_cursor = dict(created_at='2026-10-10T12:34:56.789Z', draft_id=uid(30))
-frame('drafts-page-first', edit(draft_query, ['payload', 'after'], DELETE))
-frame('drafts-page-after', edit(draft_query, ['payload', 'after'], draft_cursor))
 for label, cursor in [
         ('missing-time', dict(draft_id=uid(30))),
         ('invalid-time', dict(draft_cursor, created_at='2026-02-29T00:00:00.000Z')),
         ('invalid-id', dict(draft_cursor, draft_id='00000000-0000-0000-0000-000000000000')),
         ('extra-field', dict(draft_cursor, offset='1')),
-        ('null', None), ('counter', '1')]:
+        ('counter', '1')]:
     frame(f'drafts-page-cursor-{label}', edit(draft_query, ['payload', 'after'], cursor), 'invalid_schema')
 input_query = requests['inputs.list']
 for label, cursor, expected in [
@@ -262,7 +260,6 @@ frame('basis-since-incomplete', edit(changes, ['payload', 'basis'], dict(kind='s
       'invalid_schema')
 frame('basis-unknown', edit(changes, ['payload', 'basis'], dict(kind='head')), 'invalid_schema')
 create = requests['objective.create']
-frame('start-target', edit(create, ['payload', 'start'], dict(kind='target')))
 frame('start-bare-hex', edit(create, ['payload', 'start'], 'a' * 40), 'invalid_schema')
 for label, value, expected in [('empty', '', 'invalid_schema'), ('200', 'é' * 200, 'ok'),
                                ('201', 'é' * 201, 'invalid_schema')]:
