@@ -326,11 +326,3 @@ No unrelated edits, real credentials, personal source text or raw provider trans
 Update the owning contract when its implementation changes; do not fork another spec into an issue comment. UI changes update visual tokens centrally and retain actual native captures. New durable stores, frameworks, security exceptions, APIs or dependencies need a concrete reason and review, not a generic claim of cleanliness. Product-policy changes require the maintainer; a supported implementation detail can be accepted in its owning technical PR.
 
 Before choosing work, read the increment and its dependencies above. Further splitting is allowed only for a genuinely reviewable result with explicit acceptance; do not create a task for every folder.
-
-## 8. Handoff and next authorized action
-
-This spec, the architecture and the proposed visual tokens have been reviewed.
-
-Once production implementation is separately authorized, assign a driver to IMP-001 and then IMP-002/003 as their prerequisites permit. No extra broad decision-stage prototype, pi-internals certification project or microservice design phase is required. The hard-limit and containment gates still precede any untrusted execution.
-
-This specification is deliberately executable in increments: initial contracts and native component validation first, one complete collaboration loop next, full compatibility/concurrency and installed release afterward. A later issue's open engineering detail cannot silently relax an accepted contract; resolve it at its named boundary before the corresponding code performs effects.
