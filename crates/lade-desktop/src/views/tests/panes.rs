@@ -15,7 +15,7 @@ use crate::presentation::state::model::{
     Timestamp, WorkspaceId,
 };
 use crate::presentation::state::store::{InspectorTab, MainView, PresentationState, ViewerMode};
-use crate::presentation::terminal::TerminalMode;
+use crate::presentation::terminal::{TerminalEnd, TerminalMode};
 use crate::presentation::test_fixture;
 use crate::views::tests::capture::populate_changes;
 use crate::views::tests::{button_named, descendants, laid_out, settle_until, shows};
@@ -395,6 +395,41 @@ fn a_terminal_takes_the_panes_size_when_its_objective_is_selected_again() {
                 })
             });
         }
+        app.window.close();
+    });
+}
+
+#[test]
+#[ignore = "requires a graphical display"]
+fn a_program_can_hide_the_terminal_cursor_until_the_terminal_ends() {
+    gtk::test_synced(|| {
+        let (app, _) = connected(1440, 900);
+        app.store.apply_all(vec![
+            StoreUpdate::TerminalOpened {
+                objective_id: ObjectiveId::new(test_fixture::MAIN_OBJECTIVE),
+                terminal_id: "terminal".into(),
+                mode: TerminalMode::ReadWrite,
+                cols: 80,
+                rows: 24,
+            },
+            StoreUpdate::TerminalOutput {
+                terminal_id: "terminal".into(),
+                seq: 1,
+                data: "\x1b[?25l".into(),
+                dropped: 0,
+            },
+        ]);
+        app.controller.set_view(MainView::Terminal);
+        settle_until("the cursor is hidden", || {
+            !app.terminal.view.is_cursor_visible()
+        });
+        app.store.apply(StoreUpdate::TerminalClosed {
+            terminal_id: "terminal".into(),
+            end: TerminalEnd::ConnectionLost,
+        });
+        settle_until("the ended terminal has a cursor to read with", || {
+            app.terminal.view.is_cursor_visible()
+        });
         app.window.close();
     });
 }

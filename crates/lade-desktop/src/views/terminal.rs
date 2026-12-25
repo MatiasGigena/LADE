@@ -565,10 +565,13 @@ impl TerminalPane {
         self.show_screen(session.as_ref(), open);
     }
 
-    /// Shows the session's screen and, while it is open, keeps its cursor in view.
+    /// Shows the session's screen and, while it is open, keeps its cursor in view unless the
+    /// program hid it. An ended terminal always has one, to read and select with the keyboard.
     fn show_screen(&self, session: Option<&TerminalSession>, open: bool) {
         let (text, cursor) = session.map(|s| s.screen.render()).unwrap_or_default();
         self.set_text(&text);
+        self.view
+            .set_cursor_visible(!open || session.is_none_or(|s| s.screen.cursor_visible));
         if open {
             let buffer = self.view.buffer();
             let at_cursor = buffer.iter_at_offset(i32::try_from(cursor).unwrap_or(i32::MAX));
