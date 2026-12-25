@@ -1,10 +1,12 @@
 use std::ffi::OsString;
-use std::io::{self, BufRead, Read};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use rustix::termios::{LocalModes, OptionalActions, Termios, isatty, tcgetattr, tcsetattr};
+use rustix::termios::{
+    LocalModes, OptionalActions, SpecialCodeIndex, Termios, isatty, tcgetattr, tcsetattr,
+};
 
 use lade_system::adapters::providers::FIXTURE_PROVIDER;
 use lade_system::adapters::sandbox::{
@@ -85,6 +87,8 @@ fn parse_credentials(
     Ok((action, provider.to_owned(), variable))
 }
 
+/// The terminal on stdin without echo, restored on drop. The interrupt and quit keys end the line
+/// like Enter does, instead of raising a signal that would kill the process before the drop.
 struct EchoOff(Termios);
 
 impl EchoOff {
@@ -92,8 +96,35 @@ impl EchoOff {
         let saved = tcgetattr(io::stdin())?;
         let mut quiet = saved.clone();
         quiet.local_modes.remove(LocalModes::ECHO);
+        for (key, end_of_line) in [
+            (SpecialCodeIndex::VINTR, SpecialCodeIndex::VEOL),
+            (SpecialCodeIndex::VQUIT, SpecialCodeIndex::VEOL2),
+        ] {
+            quiet.special_codes[end_of_line] = saved.special_codes[key];
+            quiet.special_codes[key] = 0;
+        }
         tcsetattr(io::stdin(), OptionalActions::Flush, &quiet)?;
         Ok(Self(saved))
+    }
+
+    /// Reads one line into `key`; `false` when the interrupt or quit key ended it.
+    fn read_line(&self, key: &mut Vec<u8>) -> io::Result<bool> {
+        let codes = &self.0.special_codes;
+        let cancel = [
+            codes[SpecialCodeIndex::VINTR],
+            codes[SpecialCodeIndex::VQUIT],
+        ];
+        for byte in io::stdin().lock().take(MAX_SECRET_BYTES as u64 + 2).bytes() {
+            let byte = byte?;
+            if cancel.contains(&byte) {
+                return Ok(false);
+            }
+            key.push(byte);
+            if byte == b'\n' {
+                break;
+            }
+        }
+        Ok(true)
     }
 }
 
@@ -111,18 +142,20 @@ fn read_key(variable: &str, provider: &str) -> Result<Vec<u8>, ExitCode> {
             return Err(ExitCode::from(65));
         };
         eprint!("{variable} for {provider} (input hidden): ");
-        let read = io::stdin()
-            .lock()
-            .take(MAX_SECRET_BYTES as u64 + 2)
-            .read_until(b'\n', &mut key);
+        let read = echo.read_line(&mut key);
         drop(echo);
         eprintln!();
-        read
+        if matches!(read, Ok(false)) {
+            eprintln!("laded: cancelled; nothing was stored");
+            return Err(ExitCode::from(130));
+        }
+        read.map(drop)
     } else {
         io::stdin()
             .lock()
             .take(MAX_SECRET_BYTES as u64 + 2)
             .read_to_end(&mut key)
+            .map(drop)
     };
     if read.is_err() {
         eprintln!("laded: could not read the key from stdin");

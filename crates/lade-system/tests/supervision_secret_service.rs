@@ -9,7 +9,7 @@ mod adapters_support;
 
 use std::ffi::OsString;
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 use adapters_support::TempDir;
 use lade_system::supervision::credentials::{CredentialError, CredentialSource};
 use lade_system::supervision::secret_service::SecretService;
+use rustix::pty::{OpenptFlags, grantpt, ioctl_tiocgptpeer, openpt, unlockpt};
+use rustix::termios::{LocalModes, tcgetattr};
 
 fn env(pairs: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
     pairs
@@ -364,6 +366,51 @@ fn laded_credentials_without_a_secret_service_points_to_the_credentials_file() {
             .is_none()
     );
     assert!(!fake.dir().join(".config").exists());
+}
+
+#[test]
+fn an_interrupt_at_the_hidden_key_prompt_restores_the_terminal_echo() {
+    let fake = FakeSecretTool::new("ss-interrupt");
+    let controller =
+        openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC).unwrap();
+    grantpt(&controller).unwrap();
+    unlockpt(&controller).unwrap();
+    let terminal = ioctl_tiocgptpeer(
+        &controller,
+        OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC,
+    )
+    .unwrap();
+    let echoes = || {
+        tcgetattr(&terminal)
+            .unwrap()
+            .local_modes
+            .contains(LocalModes::ECHO)
+    };
+    // The terminal must control the session for Ctrl-C to raise a signal.
+    let mut child = Command::new("setsid")
+        .arg("--ctty")
+        .arg(env!("CARGO_BIN_EXE_laded"))
+        .args(["credentials", "set", "openai"])
+        .env_clear()
+        .env("PATH", format!("{}:/usr/bin:/bin", fake.dir().display()))
+        .env("HOME", fake.dir())
+        .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent")
+        .stdin(terminal.try_clone().unwrap())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut prompt = [0; 41];
+    let mut stderr = child.stderr.take().unwrap();
+    stderr.read_exact(&mut prompt).unwrap();
+    assert_eq!(&prompt, b"OPENAI_API_KEY for openai (input hidden):");
+    assert!(!echoes());
+
+    rustix::io::write(&controller, b"sk-partial\x03").unwrap();
+    let status = child.wait().unwrap();
+    assert!(echoes(), "{status}");
+    assert_eq!(status.code(), Some(130));
+    assert!(fake.calls().is_empty());
 }
 
 fn on_path(program: &str) -> Option<PathBuf> {

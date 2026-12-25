@@ -23,7 +23,7 @@ Defaults: state `$XDG_STATE_HOME/lade` (`~/.local/state/lade`), runtime `$XDG_RU
 unopenable/corrupt/newer store, pre-migration backup failed, another instance holds the state directory), `70`
 internal; `store restore`: `75` while a service holds the state directory, `1` refused (no intact backup of that
 schema, or the database is not newer); `diagnostics export`: `73` the output exists (never overwritten), `74` I/O; `credentials`: `65` the key could not be
-read or is not one non-empty line of at most 64 KiB, `69` the Secret Service is unavailable (the message names the
+read or is not one non-empty line of at most 64 KiB, `130` the prompt was cancelled with Ctrl-C, `69` the Secret Service is unavailable (the message names the
 `credentials.env` fallback). The process sets umask
 `077`. It runs until the controlling client asks it to stop (`service.stop`, explicit Exit or logout: exit status
 `0`, see [Lifetime](#lifetime-close-exit-logout)) or until killed; `SIGTERM` is not trapped (no `unsafe` signal

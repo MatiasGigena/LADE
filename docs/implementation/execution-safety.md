@@ -376,7 +376,8 @@ Secret Service lookups:
   ones over 64 KiB (exit 65), and runs `secret-tool store --label "LADE <provider> <NAME>" service lade provider
   <id> variable <NAME>` with the key on its stdin (60 s bound for a possible unlock prompt). The variable defaults
   to the provider's first one and must be one of the provider's variables (or a `LADE_PROVIDER_*` name for a
-  custom provider, where `--variable` is required). `laded credentials clear <provider> [--variable NAME]` removes
+  custom provider, where `--variable` is required). Ctrl-C at the prompt restores the terminal and exits 130 without
+  storing anything. `laded credentials clear <provider> [--variable NAME]` removes
   the provider's items (all of them without `--variable`). When the Secret Service is unavailable or the keyring is
   locked, either command exits 69 with the reason and the credentials-file alternative; it never writes the file
   itself.
@@ -390,7 +391,7 @@ call, and the CLI (stdin only, refusals, clear, unavailable → exit 69 and no f
 disposable HOME and runs `laded credentials set`, a launch-path lookup, a locked collection (lookup, store and clear
 report the lock), unlock, and `laded credentials clear` against the real `secret-tool` (skipped with the reason when
 `secret-tool`, `gnome-keyring-daemon`, `dbus-daemon` or `dbus-send` is missing; it ran on the development host).
-The terminal echo-off path was checked by hand on a pseudo-terminal, not by a test.
+`an_interrupt_at_the_hidden_key_prompt_restores_the_terminal_echo` covers the terminal prompt on a pseudo-terminal.
 
 The released key is readable by the worker process and every tool it runs inside the sandbox (in-process exposure
 accepted by the permissions decision): the Secret Service protects the key **at rest**, not inside the sandbox.
