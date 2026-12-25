@@ -233,12 +233,8 @@ impl App {
         self.workbench
             .set_objective_details(c.objective_details, compact);
         self.updating_layout.set(true);
-        let shown = match region {
-            Region::Header => Region::Main,
-            other => other,
-        };
         for (r, toggle) in &self.region_switches {
-            toggle.set_active(*r == shown);
+            toggle.set_active(*r == region);
         }
         self.updating_layout.set(false);
         if compact {
@@ -251,7 +247,7 @@ impl App {
             && previous != Region::Header
             && !self.region_widget(previous).is_visible()
         {
-            self.focus_region(shown);
+            self.focus_region(region);
         }
     }
 }

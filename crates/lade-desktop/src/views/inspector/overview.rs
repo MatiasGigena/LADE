@@ -206,8 +206,7 @@ impl Inspector {
                 }))
             }
             _ => action.note.clone(),
-        }
-        .filter(|_| enabled);
+        };
         let row = if prominent {
             let classes: &[&str] = match action.tone {
                 Tone::Primary if note.is_none() => &["primary"],
