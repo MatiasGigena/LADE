@@ -607,16 +607,10 @@ pub fn shortcuts(
             })
             .collect();
         match Keymap::propose(&proposal) {
-            Err(errors) => {
+            Err(mut errors) => {
                 status.set_visible(false);
-                let mut shown = errors.clone();
-                shown.push("Nothing was changed; the current shortcuts still apply.".to_owned());
-                dialog.show_errors(&shown);
-                widgets::announce(
-                    button,
-                    &errors.join(" "),
-                    gtk::AccessibleAnnouncementPriority::Medium,
-                );
+                errors.push("Nothing was changed; the current shortcuts still apply.".to_owned());
+                dialog.show_errors(&errors);
             }
             Ok(keymap) => {
                 widgets::clear(&dialog.error);
