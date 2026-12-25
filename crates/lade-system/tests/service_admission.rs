@@ -181,7 +181,9 @@ fn invalid_request_keeps_the_link_and_restart_rotates_admission() {
     assert_ne!(env.capability(), old_capability);
     assert_ne!(service.service_epoch(), old_epoch);
     assert!(Client::connect(&env.socket(), &old_capability).is_err());
-    let client = env.connect();
+    let mut client = env.connect();
+    // Notices for a new client are sent before the reply to its first request.
+    assert!(client.call(Request::Snapshot(Empty {})).is_ok());
     let notice = client
         .events
         .iter()
