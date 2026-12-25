@@ -302,16 +302,13 @@ impl Workbench {
         if self.narrow.replace(narrow) == narrow {
             return;
         }
-        self.body.set_orientation(if narrow {
+        let orientation = if narrow {
             gtk::Orientation::Vertical
         } else {
             gtk::Orientation::Horizontal
-        });
-        self.change_row.set_orientation(if narrow {
-            gtk::Orientation::Vertical
-        } else {
-            gtk::Orientation::Horizontal
-        });
+        };
+        self.body.set_orientation(orientation);
+        self.change_row.set_orientation(orientation);
         self.files_scroll.set_vexpand(!narrow);
         self.files_scroll.set_size_request(
             if narrow {
@@ -446,7 +443,7 @@ impl Workbench {
         let title = widgets::section_title("Change Set");
         title.set_wrap(false);
         self.change_heading.append(&title);
-        match &changes {
+        let list = match changes {
             Load::NotLoaded | Load::Loading => {
                 self.files_status.set_visible(true);
                 self.files_status
@@ -457,16 +454,15 @@ impl Workbench {
                 // A plain sentence ("Couldn't load Change Set. …"), never an error code.
                 self.files_status.set_visible(true);
                 self.files_status
-                    .append(&inline_message(MessageKind::Error, message, None));
+                    .append(&inline_message(MessageKind::Error, &message, None));
                 let retry = widgets::button("Retry", &[]);
                 let controller = self.controller.clone();
                 retry.connect_clicked(move |_| controller.refresh_changes());
                 self.files_status.append(&retry);
                 return;
             }
-            Load::Loaded(_) => {}
-        }
-        let Load::Loaded(list) = changes else { return };
+            Load::Loaded(list) => list,
+        };
         let n = list.total_files;
         // An empty Change Set says so once, below, instead of "0 files changed +0 −0".
         if n > 0 {
