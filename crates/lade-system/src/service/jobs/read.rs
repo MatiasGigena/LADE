@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
 use lade_core::domain::ids::GitId;
-use lade_core::domain::inspection::{CurrentContent, Reference, Side};
+use lade_core::domain::inspection::{Reference, Side};
 use lade_core::domain::review::ChangeCounts;
 use lade_protocol::client::Rejection;
 use sha2::{Digest as _, Sha256};
@@ -147,7 +147,7 @@ pub fn reference_stale(repo: &Repository, old: &GitId, new: &GitId, reference: &
         Side::New => new,
     };
     match read_file_bytes(repo, tree, &path) {
-        Ok(None) => reference.staleness(CurrentContent::Missing).is_stale(),
+        Ok(None) => true,
         Ok(Some(FileBytes::Large { blob })) => {
             let digest = repo.with_blob_reader(&blob, |reader| {
                 let mut hasher = Sha256::new();
@@ -180,12 +180,7 @@ pub fn reference_stale(repo: &Repository, old: &GitId, new: &GitId, reference: &
             else {
                 return true;
             };
-            reference
-                .staleness(CurrentContent::Present {
-                    digest: &digest,
-                    bytes: &bytes,
-                })
-                .is_stale()
+            reference.is_stale(&digest, &bytes)
         }
         Err(_) => true,
     }

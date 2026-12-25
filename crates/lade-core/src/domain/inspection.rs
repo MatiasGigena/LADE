@@ -227,44 +227,12 @@ impl Reference {
         self.line_hint
     }
 
+    /// Whether the selected bytes are no longer at their offsets in the file that now has `digest`
+    /// and `bytes`.
     #[must_use]
-    pub fn staleness(&self, current: CurrentContent<'_>) -> Staleness {
-        match current {
-            CurrentContent::Missing => Staleness::Missing,
-            CurrentContent::Present { digest, .. } if *digest == self.artifact_digest => {
-                Staleness::Fresh
-            }
-            CurrentContent::Present { bytes, .. } => {
-                if self.byte_range.slice(bytes) == Some(self.selected_text.as_bytes()) {
-                    Staleness::Fresh
-                } else {
-                    Staleness::Changed
-                }
-            }
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-pub enum CurrentContent<'a> {
-    Missing,
-    Present {
-        digest: &'a ArtifactDigest,
-        bytes: &'a [u8],
-    },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Staleness {
-    Fresh,
-    Changed,
-    Missing,
-}
-
-impl Staleness {
-    #[must_use]
-    pub const fn is_stale(self) -> bool {
-        !matches!(self, Self::Fresh)
+    pub fn is_stale(&self, digest: &ArtifactDigest, bytes: &[u8]) -> bool {
+        *digest != self.artifact_digest
+            && self.byte_range.slice(bytes) != Some(self.selected_text.as_bytes())
     }
 }
 
@@ -317,13 +285,7 @@ mod tests {
     fn same_digest_is_fresh_without_byte_comparison() {
         let reference = reference_at(1, 0, 3, "abc").expect("valid");
         let same = digest(1);
-        assert_eq!(
-            reference.staleness(CurrentContent::Present {
-                digest: &same,
-                bytes: b""
-            }),
-            Staleness::Fresh
-        );
+        assert!(!reference.is_stale(&same, b""));
     }
 
     #[test]
@@ -334,45 +296,12 @@ mod tests {
         let reference = reference_at(1, start, end, "\tlet x").expect("valid");
         let other = digest(2);
         let edited_after = format!("{file}// trailing edit\n");
-        assert_eq!(
-            reference.staleness(CurrentContent::Present {
-                digest: &other,
-                bytes: edited_after.as_bytes()
-            }),
-            Staleness::Fresh
-        );
+        assert!(!reference.is_stale(&other, edited_after.as_bytes()));
         let shifted = file.replacen("é", "éé", 1);
-        assert_eq!(
-            reference.staleness(CurrentContent::Present {
-                digest: &other,
-                bytes: shifted.as_bytes()
-            }),
-            Staleness::Changed
-        );
+        assert!(reference.is_stale(&other, shifted.as_bytes()));
         let lf = file.replace("\r\n", "\n");
-        assert_eq!(
-            reference.staleness(CurrentContent::Present {
-                digest: &other,
-                bytes: lf.as_bytes()
-            }),
-            Staleness::Changed
-        );
-        assert_eq!(
-            reference.staleness(CurrentContent::Present {
-                digest: &other,
-                bytes: &file.as_bytes()[..start]
-            }),
-            Staleness::Changed
-        );
-        assert_eq!(
-            reference.staleness(CurrentContent::Missing),
-            Staleness::Missing
-        );
-        assert!(
-            Staleness::Missing.is_stale()
-                && Staleness::Changed.is_stale()
-                && !Staleness::Fresh.is_stale()
-        );
+        assert!(reference.is_stale(&other, lf.as_bytes()));
+        assert!(reference.is_stale(&other, &file.as_bytes()[..start]));
     }
 
     #[test]
