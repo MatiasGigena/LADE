@@ -79,7 +79,7 @@ impl Core {
                 objective_id: o.clone(),
                 status: Some(note.clone()),
             });
-            step.extend(self.submit(Intent::LoadObjective {
+            step.extend(self.send(Intent::LoadObjective {
                 objective_id: o.clone(),
             }));
         }

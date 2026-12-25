@@ -4,11 +4,15 @@ use lade_protocol::client::{self as wire, Empty, ErrorCode, EventFrame, Rejectio
 use lade_protocol::types::{Counter, Id};
 
 use super::*;
+use crate::presentation::controller::intents::StartPoint;
 use crate::presentation::state::model::Basis;
 use crate::presentation::state::model::{
-    ArtifactDigest, CaptureId, DeliveryMode, DraftId, Reference, ReferenceVersion, RepoPath, Side,
+    ArtifactDigest, CaptureId, DeliveryMode, DraftId, Intent as ObjectiveIntent, Reference,
+    ReferenceVersion, RepoPath, Side, WorkspaceId,
 };
-use crate::transport::requests::tests::{O, epoch, event, input_summary, oid, snapshot_data};
+use crate::transport::requests::tests::{
+    O, epoch, event, input_summary, oid, snapshot_data, wire_detail,
+};
 
 pub(super) fn ids() -> impl FnMut() -> Id + Send + 'static {
     static NEXT: AtomicU8 = AtomicU8::new(1);
@@ -158,6 +162,103 @@ fn sequence_gap_triggers_resnapshot_and_requery_of_the_open_objective() {
     core.on_link_lost();
     assert!(core.on_welcome(epoch()).updates.contains(&missed));
     assert!(!names(&core.on_event(event(20))).contains(&"snapshot"));
+}
+
+fn other() -> ObjectiveId {
+    ObjectiveId::new("5d1c2d3e-4f50-4a61-8b72-839405a6b7c8")
+}
+
+fn select(core: &mut Core, objective_id: ObjectiveId) -> Step {
+    core.submit(Intent::LoadObjective { objective_id })
+}
+
+/// The Objectives a reconnect reloads and the one whose worktree it flags as changed.
+fn reloaded(step: &Step) -> (Vec<&str>, Vec<&ObjectiveId>) {
+    let details = step.frames.iter().filter_map(|f| match &f.request {
+        Request::ObjectiveGet(q) => Some(q.objective_id.as_str()),
+        _ => None,
+    });
+    let worktrees = step.updates.iter().filter_map(|u| match u {
+        StoreUpdate::WorktreeChanged { objective_id } => Some(objective_id),
+        _ => None,
+    });
+    (details.collect(), worktrees.collect())
+}
+
+#[test]
+fn a_created_objective_is_the_one_reloaded_after_a_reconnect() {
+    let (mut core, _) = connected();
+    let opened = select(&mut core, other()).frames.remove(0);
+    core.on_reply(ok(
+        &opened,
+        ReplyData::ObjectiveGet(Box::new(wire_detail(other().as_str()))),
+    ));
+    let create = core
+        .submit(Intent::CreateObjective {
+            workspace_id: WorkspaceId::new(O),
+            title: "Say hello".into(),
+            intent: ObjectiveIntent {
+                outcome: "hello.txt contains hi".into(),
+                constraints: String::new(),
+                acceptance: String::new(),
+            },
+            integration_target: "main".into(),
+            start: StartPoint::Target,
+        })
+        .frames
+        .remove(0);
+    core.on_reply(ok(
+        &create,
+        ReplyData::ObjectiveCreate(Box::new(wire_detail(O))),
+    ));
+    core.on_link_lost();
+    assert_eq!(reloaded(&core.on_welcome(epoch())), (vec![O], vec![&oid()]));
+}
+
+#[test]
+fn a_refresh_of_another_objective_does_not_move_the_reconnect_reload_to_it() {
+    let (mut core, _) = connected();
+    let command = core.submit(send_message()).frames.remove(0);
+    let opened = select(&mut core, other()).frames.remove(0);
+    core.on_reply(ok(
+        &opened,
+        ReplyData::ObjectiveGet(Box::new(wire_detail(other().as_str()))),
+    ));
+    let rejected = core.on_reply(Reply::rejected(
+        command.request_id,
+        Some(wire::RequestName::MessageSend),
+        Rejection::new(ErrorCode::InvalidLifecycle, SafeAction::None, "not running"),
+    ));
+    assert_eq!(
+        reloaded(&rejected).0,
+        [O],
+        "the rejection refreshes its own"
+    );
+    core.on_reply(ok(
+        &rejected.frames[0],
+        ReplyData::ObjectiveGet(Box::new(wire_detail(O))),
+    ));
+    core.on_link_lost();
+    assert_eq!(
+        reloaded(&core.on_welcome(epoch())),
+        (vec![other().as_str()], vec![&other()])
+    );
+}
+
+#[test]
+fn an_objective_selected_while_disconnected_replaces_the_one_before_it() {
+    let (mut core, _) = connected();
+    let opened = select(&mut core, oid()).frames.remove(0);
+    core.on_reply(ok(
+        &opened,
+        ReplyData::ObjectiveGet(Box::new(wire_detail(O))),
+    ));
+    core.on_link_lost();
+    assert!(select(&mut core, other()).frames.is_empty());
+    assert_eq!(
+        reloaded(&core.on_welcome(epoch())),
+        (vec![other().as_str()], vec![&other()])
+    );
 }
 
 #[test]

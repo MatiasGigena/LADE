@@ -101,6 +101,7 @@ pub struct Core {
     pending: HashMap<Id, Pending>,
     uncertain: Vec<Operation>,
     rechecks: Vec<Operation>,
+    /// The Objective on screen, reloaded after a reconnect or a sequence gap.
     focused: Option<ObjectiveId>,
     activity_loaded: HashSet<ObjectiveId>,
     drafts_reconciled: HashSet<ObjectiveId>,
@@ -144,7 +145,7 @@ impl Core {
         &self.uncertain
     }
 
-    /// Frames a read-only request. Queries never carry an operation id; `submit` routes every
+    /// Frames a read-only request. Queries never carry an operation id; `send` routes every
     /// mutating request through [`Self::send_command`] instead.
     fn query_frame(&mut self, request: Request) -> RequestFrame {
         debug_assert!(!request.name().is_mutating(), "queries are read-only");
@@ -197,7 +198,16 @@ impl Core {
         ))
     }
 
+    /// Sends an intent of the window. It loads an Objective only when the user selects it, so
+    /// that load moves the focus; the core's own refreshes go through [`Self::send`] and do not.
     pub fn submit(&mut self, intent: Intent) -> Step {
+        if let Intent::LoadObjective { objective_id } = &intent {
+            self.focused = Some(objective_id.clone());
+        }
+        self.send(intent)
+    }
+
+    fn send(&mut self, intent: Intent) -> Step {
         let (request, context) = match requests::request(&intent) {
             Ok(Some(mapped)) => mapped,
             Ok(None) => return Step::default(),
@@ -223,7 +233,7 @@ impl Core {
             && !self.drafts_reconciled.contains(objective_id)
         {
             if !self.draft_pages.contains_key(objective_id) {
-                step.extend(self.submit(Intent::LoadDrafts {
+                step.extend(self.send(Intent::LoadDrafts {
                     objective_id: objective_id.clone(),
                 }));
             }
@@ -265,15 +275,12 @@ impl Core {
         {
             return Step::default();
         }
-        match &intent {
-            Intent::LoadObjective { objective_id } => self.focused = Some(objective_id.clone()),
-            Intent::LoadActivity {
-                objective_id,
-                before: None,
-            } => {
-                self.activity_loaded.insert(objective_id.clone());
-            }
-            _ => {}
+        if let Intent::LoadActivity {
+            objective_id,
+            before: None,
+        } = &intent
+        {
+            self.activity_loaded.insert(objective_id.clone());
         }
         let frame = self.query(Some(intent), request, context.clone());
         match context {
@@ -316,7 +323,7 @@ impl Core {
             .push(StoreUpdate::Connection(ConnectionState::Connected));
         step.frames.extend(self.snapshot());
         if let Some(path) = self.open_on_connect.take() {
-            step.extend(self.submit(Intent::OpenWorkspace { path }));
+            step.extend(self.send(Intent::OpenWorkspace { path }));
         }
         let mut queries: Vec<Intent> = std::mem::take(&mut self.deferred_queries);
         if reconnect {
@@ -334,7 +341,7 @@ impl Core {
         for intent in queries {
             if !seen.contains(&intent) {
                 seen.push(intent.clone());
-                step.extend(self.submit(intent));
+                step.extend(self.send(intent));
             }
         }
         for operation in std::mem::take(&mut self.uncertain) {
@@ -478,12 +485,17 @@ impl Core {
     }
 
     fn apply_effects(&mut self, effects: Effects) -> Step {
+        for update in &effects.updates {
+            if let StoreUpdate::Select(objective_id) = update {
+                self.focused = Some(objective_id.clone());
+            }
+        }
         let mut step = Step {
             updates: effects.updates,
             frames: Vec::new(),
         };
         for intent in effects.follow_ups {
-            step.extend(self.submit(intent));
+            step.extend(self.send(intent));
         }
         step
     }
@@ -618,7 +630,7 @@ impl Core {
         }
         step.frames.extend(self.snapshot());
         for intent in queries {
-            step.extend(self.submit(intent));
+            step.extend(self.send(intent));
         }
         if let Some(o) = &self.focused {
             step.updates.push(StoreUpdate::WorktreeChanged {
