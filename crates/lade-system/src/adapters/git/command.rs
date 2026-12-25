@@ -71,11 +71,6 @@ impl Diagnostics {
         &self.bytes
     }
 
-    #[must_use]
-    pub fn truncated(&self) -> bool {
-        self.truncated
-    }
-
     pub(crate) fn contains(&self, needle: &str) -> bool {
         self.bytes
             .windows(needle.len())
@@ -503,11 +498,11 @@ mod tests {
         let warnings = "warning: noise\n".repeat(1000);
         let all = format!("{warnings}error: the cause\n");
         let kept = Diagnostics::read(all.as_bytes());
-        assert!(kept.truncated());
+        assert!(kept.truncated);
         assert_eq!(kept.as_bytes().len(), STDERR_LIMIT);
         assert!(kept.contains("error: the cause\n"));
         let short = Diagnostics::read(&b"error\n"[..]);
-        assert!(!short.truncated());
+        assert!(!short.truncated);
         assert_eq!(short.as_bytes(), b"error\n");
     }
 

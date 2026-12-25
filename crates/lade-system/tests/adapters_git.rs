@@ -277,7 +277,6 @@ fn retention_ref_survives_gc_prune() {
         !exists(&dropped),
         "unretained tree survived; test is not meaningful"
     );
-    repo.release_retention("capture-1", &kept).unwrap();
 }
 
 /// A repository whose two commits change line endings, UTF-8 text, a deleted, an added and a
@@ -799,7 +798,7 @@ fn capture_applies_only_the_configured_user_excludes_file() {
         repo.diff_numstat(&base, &tree)
             .unwrap()
             .into_iter()
-            .map(|c| c.path.into_bytes())
+            .map(|c| c.path.as_bytes().to_vec())
             .collect()
     };
     assert_eq!(

@@ -60,9 +60,9 @@ impl Repository {
     /// --write-tree`, a command error when it fails, or [`GitError::Parse`] when its output is
     /// malformed.
     pub fn merge_tree(&self, target: &GitId, candidate: &GitId) -> Result<MergeOutcome> {
-        if self.git_version() < MIN_MERGE_TREE_VERSION {
+        if self.version < MIN_MERGE_TREE_VERSION {
             return Err(GitError::UnsupportedVersion {
-                found: self.git_version(),
+                found: self.version,
                 required: MIN_MERGE_TREE_VERSION,
             });
         }

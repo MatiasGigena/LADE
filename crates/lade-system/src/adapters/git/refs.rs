@@ -296,15 +296,6 @@ impl Repository {
             other => other.map(|()| refname),
         }
     }
-
-    /// Deletes the retention ref for `id` if it still points at `expected`.
-    ///
-    /// # Errors
-    ///
-    /// Fails as [`Repository::retention_ref`] and [`Repository::delete_ref_cas`] do.
-    pub fn release_retention(&self, id: &str, expected: &GitId) -> Result<()> {
-        self.delete_ref_cas(&Self::retention_ref(id)?, expected)
-    }
 }
 
 #[must_use]

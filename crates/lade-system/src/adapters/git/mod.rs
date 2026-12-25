@@ -155,11 +155,6 @@ impl Repository {
     }
 
     #[must_use]
-    pub fn git_dir(&self) -> &Path {
-        &self.git_dir
-    }
-
-    #[must_use]
     pub fn common_dir(&self) -> &Path {
         &self.common_dir
     }
@@ -167,11 +162,6 @@ impl Repository {
     #[must_use]
     pub fn object_format(&self) -> GitAlgorithm {
         self.format
-    }
-
-    #[must_use]
-    pub fn git_version(&self) -> GitVersion {
-        self.version
     }
 
     pub(crate) fn git(&self, op: &'static str) -> GitCommand {
