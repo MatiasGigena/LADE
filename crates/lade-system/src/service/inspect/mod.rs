@@ -331,7 +331,11 @@ impl Service {
                 move |repo, _, resolved| search_tree(&repo, &resolved.new, &q, &resolved.label),
             )
         } else {
-            let branch = ws.default_branch.clone().unwrap_or_else(|| "main".into());
+            self.refresh_default_branch(workspace);
+            let branch = self.workspaces[&workspace]
+                .default_branch
+                .clone()
+                .unwrap_or_else(|| "main".into());
             let Some(tree) = self.resolve_target(workspace, &branch) else {
                 return self.reject(ctx, not_found("default branch"));
             };

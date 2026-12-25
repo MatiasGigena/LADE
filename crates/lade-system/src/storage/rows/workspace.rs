@@ -71,6 +71,19 @@ pub fn insert_workspace(conn: &Connection, row: &WorkspaceRow) -> Sql<()> {
     Ok(())
 }
 
+/// Replaces the default branch recorded for a Workspace.
+///
+/// # Errors
+///
+/// Returns the SQLite error when the update fails.
+pub fn save_default_branch(conn: &Connection, id: WorkspaceId, branch: &str) -> Sql<()> {
+    conn.execute(
+        "UPDATE workspaces SET default_branch = ?2 WHERE id = ?1",
+        params![id.to_string(), branch],
+    )?;
+    Ok(())
+}
+
 fn workspace_from_row(row: &Row<'_>) -> Sql<WorkspaceRow> {
     let path: Vec<u8> = row.get(1)?;
     Ok(WorkspaceRow {

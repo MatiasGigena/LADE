@@ -26,8 +26,8 @@ pub use rows::{
     load_activity_item, load_capture, load_drafts, load_inputs, load_objectives, load_operation,
     load_review, load_settings, load_verification_tails, load_workspaces, max_activity_seq,
     open_journal, pending_operations, pi_session_file, record_operation, record_pi_session,
-    save_delivery, save_draft, save_objective, save_review, save_session, save_settings,
-    set_verification_tail, update_journal, upsert_activity, workspace_by_path,
+    save_default_branch, save_delivery, save_draft, save_objective, save_review, save_session,
+    save_settings, set_verification_tail, update_journal, upsert_activity, workspace_by_path,
 };
 pub use schema::SCHEMA_VERSION;
 

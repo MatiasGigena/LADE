@@ -272,7 +272,11 @@ impl Service {
         }
     }
 
-    fn snapshot(&self) -> ReplyData {
+    fn snapshot(&mut self) -> ReplyData {
+        let workspaces: Vec<_> = self.workspaces.keys().copied().collect();
+        for id in workspaces {
+            self.refresh_default_branch(id);
+        }
         ReplyData::Snapshot(Self::budget_snapshot(self.snapshot_data(
             &self.settings,
             None,

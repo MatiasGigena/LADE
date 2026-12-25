@@ -36,8 +36,8 @@ pub use operation::{
 };
 pub use review::{load_review, load_verification_tails, save_review, set_verification_tail};
 pub use workspace::{
-    WorkspaceRow, insert_workspace, load_settings, load_workspaces, save_settings,
-    workspace_by_path,
+    WorkspaceRow, insert_workspace, load_settings, load_workspaces, save_default_branch,
+    save_settings, workspace_by_path,
 };
 
 pub(super) type Sql<T> = rusqlite::Result<T>;

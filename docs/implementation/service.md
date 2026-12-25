@@ -104,7 +104,7 @@ Schema v1 tables:
 | Table | Holds |
 | --- | --- |
 | `settings` | the wire `Settings` JSON (default model, verification commands) |
-| `workspaces` | id, canonical top-level path (bytes), name, default branch |
+| `workspaces` | id, canonical top-level path (bytes), name, default branch (the one checked out when the repository was first opened; once that branch is gone, a snapshot, a reopen or a search replaces it with the one checked out then) |
 | `objectives` | every `ObjectiveRecord` field (intent, revisions, target, start commit, lifecycle, execution state/generation/session association/model, cleaned_up, timestamps) plus the real Git branch, worktree path, the integration-conflict fact and (v3) whether its Git history was deleted |
 | `sessions` | each session association (session id, association revision, model, last generation, pi session id/file) |
 | `captures` | capture id → tree id, target commit, change counts, retention ref |
