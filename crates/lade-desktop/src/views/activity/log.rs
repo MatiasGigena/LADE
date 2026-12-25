@@ -7,7 +7,7 @@ use crate::presentation::state::model::{
     ActivityItem, ActivityRole, DeliveryState, ExecutionState, Timestamp,
 };
 use crate::presentation::text::format;
-use crate::views::widgets::{self, hbox, label, set_accessible_label, space, vbox};
+use crate::views::widgets::{self, MessageKind, hbox, label, set_accessible_label, space, vbox};
 use crate::views::workbench;
 
 use super::{Activity, INPUTS_TITLE, fit};
@@ -42,7 +42,8 @@ impl Activity {
             )),
         };
         for alert in uncertain.into_iter().chain(blocked) {
-            self.inputs_alert.append(&widgets::warning_line(&alert));
+            self.inputs_alert
+                .append(&widgets::inline_message(MessageKind::Warning, &alert, None));
         }
         fit(&self.inputs_alert);
         for input in inputs.iter().rev() {
@@ -186,8 +187,10 @@ impl Activity {
         }
         content.append(&text);
         if item.truncated {
-            content.append(&widgets::warning_line(
+            content.append(&widgets::inline_message(
+                MessageKind::Warning,
                 "Truncated — this item exceeded the retained size; the shown text is incomplete.",
+                None,
             ));
         }
         row.set_child(Some(&content));

@@ -8,7 +8,9 @@ use gtk::prelude::*;
 use gtk::{gio, glib};
 use gtk4 as gtk;
 
-use super::widgets::{self, Dialog, LimitedInput, label, set_accessible_label, space, vbox};
+use super::widgets::{
+    self, Dialog, LimitedInput, MessageKind, label, set_accessible_label, space, vbox,
+};
 use crate::presentation::controller::intents::StartPoint;
 use crate::presentation::controller::{
     Controller, FeedbackBatch, MAX_FEEDBACK_BATCH, UnsavedDraft,
@@ -85,9 +87,11 @@ pub fn unsaved_drafts(
     } else {
         "The service is not reachable, so it cannot be saved now"
     };
-    dialog.body.append(&widgets::warning_line(&format!(
-        "{count} feedback draft{plural} not saved. {why}."
-    )));
+    dialog.body.append(&widgets::inline_message(
+        MessageKind::Warning,
+        &format!("{count} feedback draft{plural} not saved. {why}."),
+        None,
+    ));
     let items = vbox(space::ITEM);
     for draft in drafts {
         let entry = vbox(space::TIGHT);
@@ -170,10 +174,14 @@ pub fn cleanup(
         &[],
     ));
     if unsent > 0 {
-        dialog.body.append(&widgets::warning_line(&format!(
-            "{unsent} unsent draft{} still reference this work.",
-            if unsent == 1 { "" } else { "s" }
-        )));
+        dialog.body.append(&widgets::inline_message(
+            MessageKind::Warning,
+            &format!(
+                "{unsent} unsent draft{} still reference this work.",
+                if unsent == 1 { "" } else { "s" }
+            ),
+            None,
+        ));
     }
     let check = gtk::CheckButton::with_label(
         "Also remove uncommitted or unretained data in the worktree (cannot be undone)",

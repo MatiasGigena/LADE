@@ -623,7 +623,8 @@ pub fn resources_section(controller: &Rc<Controller>) -> gtk::Box {
         if let Some(reason) = &entry.reason {
             row.append(&match entry.state {
                 ResourceState::PendingApproval | ResourceState::Refused => {
-                    widgets::warning_line(reason).upcast::<gtk::Widget>()
+                    widgets::inline_message(MessageKind::Warning, reason, None)
+                        .upcast::<gtk::Widget>()
                 }
                 _ => label(reason, &["meta"]).upcast(),
             });

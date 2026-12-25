@@ -12,8 +12,8 @@ use crate::presentation::text::bound::{
 };
 
 use super::{
-    announce, clear, error_line, label, set_accessible_description, set_accessible_label, space,
-    vbox,
+    MessageKind, announce, clear, inline_message, label, set_accessible_description,
+    set_accessible_label, space, vbox,
 };
 
 pub struct LimitedInput {
@@ -128,7 +128,8 @@ impl LimitedInput {
     fn show_rejection(&self, attempted: usize) {
         let message = self.guard.borrow().rejection(&self.what, attempted);
         clear(&self.error);
-        self.error.append(&error_line(&message));
+        self.error
+            .append(&inline_message(MessageKind::Error, &message, None));
         announce(
             &self.view,
             &message,

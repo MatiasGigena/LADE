@@ -153,7 +153,7 @@ Radii by role, so surfaces agree without one-off values:
 | 7 | Items inside a segmented track, tooltips |
 | 8 | Buttons, selects, fields, search, Objective rows |
 | 10 | Segmented tracks, inline messages, notices, the top corners of a tab and its concave feet |
-| 12 | Popovers, error and warning boxes |
+| 12 | Popovers |
 | 14 | Panes and dialogs |
 | 16–17 | Activity bubbles and the composer |
 

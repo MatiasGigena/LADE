@@ -516,31 +516,6 @@ pub fn compact_action(
     button
 }
 
-pub fn error_line(text: &str) -> gtk::Box {
-    let row = hbox(space::ITEM);
-    row.add_css_class("error-box");
-    let sign = gtk::Label::new(Some("✕"));
-    row.append(&sign);
-    let message = label(text, &[]);
-    message.set_hexpand(true);
-    row.append(&message);
-    set_accessible_label(&row, &format!("Error: {text}"));
-    row
-}
-
-pub fn warning_line(text: &str) -> gtk::Box {
-    let row = hbox(space::ITEM);
-    row.add_css_class("warning-box");
-    let sign = gtk::Label::new(Some("⚠"));
-    sign.set_valign(gtk::Align::Start);
-    row.append(&sign);
-    let message = label(text, &[]);
-    message.set_hexpand(true);
-    row.append(&message);
-    set_accessible_label(&row, &format!("Warning: {text}"));
-    row
-}
-
 pub fn field(key: &str, value: &impl IsA<gtk::Widget>) -> gtk::Box {
     let row = hbox(space::GROUP);
     let key_label = label(key, &["meta", "field-key"]);

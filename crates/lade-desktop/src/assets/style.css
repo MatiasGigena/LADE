@@ -547,21 +547,6 @@ image.info-sign { color: @ink_metadata; }
 .save-state.save-failed { color: @del_ink; font-weight: 600; }
 .save-state.save-warning { color: @warn_ink; font-weight: 600; }
 
-.error-box {
-  background-color: @del_fill;
-  border: 1px solid @del_rim;
-  color: @del_ink;
-  border-radius: 10px;
-  padding: 8px 12px;
-}
-.warning-box {
-  background-color: @warn_fill;
-  border: 1px solid @warn_rim;
-  color: @warn_ink;
-  border-radius: 10px;
-  padding: 8px 12px;
-}
-
 
 /* ---------------------------------------------------------------- activity */
 
@@ -618,7 +603,7 @@ window.lade-dialog {
 .dialog-footer { padding: 4px 24px 24px 24px; }
 .field-label { font-size: 13px; font-weight: 500; color: @ink_secondary; }
 .confirm-item { padding: 8px 0; }
-.limited-error > .error-box { margin-top: 4px; }
+.limited-error > .inline-message { margin-top: 4px; }
 
 
 /* ---------------------------------------------------------------- terminal */

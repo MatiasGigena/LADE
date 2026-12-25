@@ -6,7 +6,9 @@ use gtk4 as gtk;
 
 use crate::presentation::keys;
 
-use super::{announce, button, clear, error_line, hbox, heading, no_hyphens, space, vbox};
+use super::{
+    MessageKind, announce, button, clear, hbox, heading, inline_message, no_hyphens, space, vbox,
+};
 
 fn install_close_shortcut(window: &gtk::Window) {
     let controller = gtk::ShortcutController::new();
@@ -91,7 +93,8 @@ impl Dialog {
         self.error.set_visible(!messages.is_empty());
         self.error.set_spacing(space::ITEM);
         for message in messages {
-            self.error.append(&error_line(message));
+            self.error
+                .append(&inline_message(MessageKind::Error, message, None));
         }
         let scroll = self.scroll.clone();
         glib::idle_add_local_once(move || scroll.vadjustment().set_value(0.0));
