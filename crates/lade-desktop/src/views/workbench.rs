@@ -234,7 +234,7 @@ impl Workbench {
             self.render_basis();
         }
         if change_set {
-            widgets::rebuild_preserving_focus(&self.files.clone(), || self.render_change_set());
+            widgets::rebuild_preserving_focus(&self.files, || self.render_change_set());
         }
         self.viewer.refresh(changes);
     }

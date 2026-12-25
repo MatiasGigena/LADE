@@ -80,7 +80,7 @@ impl Rail {
                 Change::Objectives | Change::Workspaces | Change::Connection
             )
         }) {
-            widgets::rebuild_preserving_focus(&self.content.clone(), || self.rebuild());
+            widgets::rebuild_preserving_focus(&self.content, || self.rebuild());
         } else if changes.contains(&Change::Selection) {
             self.sync_selection();
         }

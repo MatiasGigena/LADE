@@ -189,17 +189,17 @@ impl Inspector {
             }
         }
         if overview {
-            widgets::rebuild_preserving_focus(&self.overview.clone(), || self.render_overview());
+            widgets::rebuild_preserving_focus(&self.overview, || self.render_overview());
         }
         if evidence {
-            widgets::rebuild_preserving_focus(&self.evidence.clone(), || self.render_evidence());
+            widgets::rebuild_preserving_focus(&self.evidence, || self.render_evidence());
         }
         if drafts {
             self.reconcile_drafts();
             self.render_drafts_refusal();
         }
         if submit {
-            widgets::rebuild_preserving_focus(&self.submit_box.clone(), || self.render_submit());
+            widgets::rebuild_preserving_focus(&self.submit_box, || self.render_submit());
         }
     }
 
@@ -216,13 +216,13 @@ impl Inspector {
 
     fn report(self: &Rc<Self>, result: Result<(), String>) {
         if Self::keep_error(&self.last_error, result) {
-            widgets::rebuild_preserving_focus(&self.overview.clone(), || self.render_overview());
+            widgets::rebuild_preserving_focus(&self.overview, || self.render_overview());
         }
     }
 
     fn report_check(self: &Rc<Self>, result: Result<(), String>) {
         if Self::keep_error(&self.check_error, result) {
-            widgets::rebuild_preserving_focus(&self.evidence.clone(), || self.render_evidence());
+            widgets::rebuild_preserving_focus(&self.evidence, || self.render_evidence());
         }
     }
 
