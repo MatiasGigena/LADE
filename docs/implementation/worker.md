@@ -227,40 +227,18 @@ makes global `fetch` use the same undici. The gateway sees only the authority.
 
 ## Tests
 
-`npm --prefix packages/pi-worker test` runs, in addition to the IMP-001 suites:
+`npm --prefix packages/pi-worker test` runs the worker suites and the shared contract suites (`contracts.test.ts`,
+`bounds.test.ts`):
 
-- `test/worker.test.ts` — spawns `node src/worker.ts` with disposable HOME/session dir/worktree
-  over real pipes (every stdout line must be a valid envelope): start → ready with isolated
-  profile; write directive → streamed items, real file in cwd, idle; steer + follow-up ordering;
-  prompt while streaming → follow-up; abort clears the queue and keeps the worker usable; resume
-  keeps `pi_session_id`/`session_file` and history; invalid frame → exit 2 without echo; frame
-  before start → exit 2; fixture failure → `provider_failed` and recovery; > 192 KiB tool item
-  truncated; stdin EOF → exit 0; unknown model → exit 1; launch environment not matching `session_dir` → exit 1; without `LADE_TEST_FIXTURE_PROVIDER=1` the
-  fixture model is not registered and `worker.start` fails with `startup_failed`.
-- `test/worker-wire.test.ts` — closed inbound validation, LF fragmentation/poisoning, outbound
-  bounds, UTF-8/frame-size truncation, drain backpressure and delta coalescing.
-- `test/worker-gateway.test.ts` — loopback-only CONNECT gateway on a Unix socket: tunnelled
-  `fetch`, `node:http` and WebSocket, `https`/`wss` with end-to-end TLS against a local origin whose certificate the
-  test builds with `node:crypto` (no openssl; a wrong host name is refused), refused tunnel, invalid authority,
-  CONNECT header bounds, and the no-gateway failure.
-- `test/worker-deps.test.ts` — the dependency seam: exactly one pi-ai is locked and installed (no
-  direct dependency, no nested copy), every locked package that depends on pi-ai (pi-coding-agent,
-  pi-agent-core, …) resolves the hoisted copy that `src/worker/pi-ai.ts` re-exports, the fixture
-  provider registered on a real `ModelRuntime` streams through the SDK's own
-  `AssistantMessageEventStream` class, and the installed SDK is the pinned distribution: its
-  `package.json` hash equals `vendor/pi-coding-agent/manifest.json`, it ships no shrinkwrap, the patch
-  inventory is empty, direct dependencies match `npm_distribution`, each exact dependency pin of the
-  SDK is locked and installed at that version where the SDK resolves it, every production package is
-  in the SDK's dependency closure, and that closure, apart from the recorded `overrides`, is exactly upstream's
-  release install lock
-  (`vendor/pi-coding-agent/upstream/install-lock/package-lock.json`: names, versions, resolved URLs
-  and integrity).
-- `test/worker-compat.test.ts` — IMP-011 corpus with a disposable LADE profile: shared hash
-  constants, resource precedence and untrusted repository `.pi`, single template expansion, refused
-  changed extension, dialogs with generations, timeout close, explicit failure of `custom()`, reload
-  generations and late answers, tree/navigate (files unchanged)/fork/clone, export/import, compaction,
-  configure and retry activity, concurrent command refusal, and the pinned manifest against the SDK
-  catalogue.
+- `test/worker.test.ts` — the worker process over real pipes with a disposable HOME, session dir and worktree:
+  start, input delivery, abort, resume, truncation, protocol errors and exit codes.
+- `test/worker-wire.test.ts` — inbound validation, line framing, outbound bounds, backpressure and delta coalescing.
+- `test/worker-gateway.test.ts` — `fetch`, `node:http` and WebSocket through a CONNECT gateway on a Unix socket,
+  with end-to-end TLS against a local origin, and refused or invalid tunnels.
+- `test/worker-deps.test.ts` — the installed SDK is the pinned distribution and the worker loads only its pi-ai (see
+  [Dependencies](#dependencies)).
+- `test/worker-compat.test.ts` — the pi compatibility corpus with a disposable LADE profile: resources, extensions,
+  dialogs, session commands and the pinned manifest.
 
 ## Dependencies
 
