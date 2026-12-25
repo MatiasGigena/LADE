@@ -15,9 +15,7 @@ use lade_core::domain::execution::ExecutionState;
 use lade_core::domain::ids::{ApprovalId, CandidateId, ObjectiveId, Timestamp, VerificationId};
 use lade_core::domain::inspection::ArtifactDigest;
 use lade_core::domain::objectives::Lifecycle;
-use lade_core::domain::review::{
-    ApproveCandidate, NewCandidate, NewVerification, RefreshOutcome, RefreshResult,
-};
+use lade_core::domain::review::{ApproveCandidate, NewCandidate, NewVerification, RefreshOutcome};
 use lade_protocol::client::{
     CandidateCommand, ErrorCode, Event, NoticeCode, NoticeLevel, Rejection, ReplyData,
     ReviewApproveCommand, ReviewVerifyCommand, SafeAction,
@@ -484,8 +482,7 @@ impl Service {
                     counts,
                     manifest_digest,
                 } => {
-                    let result = st
-                        .review
+                    st.review
                         .refresh(
                             &mut st.row.objective,
                             candidate_id,
@@ -502,12 +499,9 @@ impl Service {
                             now,
                         )
                         .map_err(domain_rejection)?;
-                    let RefreshResult::Refreshed { candidate_id } = result else {
-                        return Err(conflict("refresh did not produce a candidate"));
-                    };
                     let fresh = st
                         .review
-                        .candidate(candidate_id)
+                        .candidate(new_id)
                         .ok_or_else(|| not_found("candidate"))?;
                     let data = ReplyData::ReviewRefresh(wire_candidate(fresh));
                     st.row.integration_conflict = false;

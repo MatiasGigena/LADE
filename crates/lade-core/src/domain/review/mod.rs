@@ -12,9 +12,7 @@ mod verification;
 pub use approval::{
     Approval, ApprovalState, ApproveCandidate, IntegrationPlan, InvalidationReason,
 };
-pub use candidate::{
-    Candidate, CandidateStatus, ChangeCounts, NewCandidate, RefreshOutcome, RefreshResult,
-};
+pub use candidate::{Candidate, CandidateStatus, ChangeCounts, NewCandidate, RefreshOutcome};
 pub use verification::{
     Evidence, MAX_ARGV_ITEMS, NewVerification, Provenance, Verification, VerificationEnd,
     VerificationOutcome,

@@ -61,12 +61,6 @@ pub enum RefreshOutcome {
     Conflict,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RefreshResult {
-    Refreshed { candidate_id: CandidateId },
-    Conflicted,
-}
-
 impl Review {
     pub(super) fn current_named(
         &self,
@@ -244,7 +238,7 @@ impl Review {
         current_target: &GitId,
         outcome: RefreshOutcome,
         now: Timestamp,
-    ) -> Result<RefreshResult, DomainError> {
+    ) -> Result<(), DomainError> {
         self.check_objective(objective)?;
         let approved = match objective.lifecycle() {
             Lifecycle::Frozen => false,
@@ -270,8 +264,7 @@ impl Review {
                 let path: &[Lifecycle] = if approved { &[Lifecycle::Frozen] } else { &[] };
                 objective.transition(path, now)?;
                 self.invalidate_valid_approval(InvalidationReason::TargetMoved);
-                let candidate_id = self.push_candidate(new, ordinal, now);
-                Ok(RefreshResult::Refreshed { candidate_id })
+                self.push_candidate(new, ordinal, now);
             }
             RefreshOutcome::Conflict => {
                 let path: &[Lifecycle] = if approved {
@@ -282,9 +275,9 @@ impl Review {
                 objective.transition(path, now)?;
                 self.invalidate_valid_approval(InvalidationReason::TargetMoved);
                 self.retire_current();
-                Ok(RefreshResult::Conflicted)
             }
         }
+        Ok(())
     }
 }
 
