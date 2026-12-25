@@ -37,8 +37,7 @@ fn edit_intent_sends_the_edited_revision() {
 
 #[test]
 fn the_agent_line_is_one_sentence_per_state_with_ids_only_in_the_details() {
-    let (controller, _) = setup();
-    controller.select_objective(&ObjectiveId::new(test_fixture::MAIN_OBJECTIVE));
+    let (controller, _, _) = main_selected();
     let detail = controller
         .store
         .state()

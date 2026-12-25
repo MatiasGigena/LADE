@@ -26,9 +26,7 @@ fn submittable(controller: &Controller) -> ObjectiveId {
 
 #[test]
 fn feedback_without_a_session_states_that_once() {
-    let (controller, _) = setup();
-    let id = ObjectiveId::new(test_fixture::MAIN_OBJECTIVE);
-    controller.select_objective(&id);
+    let (controller, _, _) = main_selected();
     edit_detail(&controller, |detail| {
         *detail = without_session(detail, None);
         for available in &mut detail.available_actions {
@@ -159,10 +157,8 @@ fn typing_in_a_draft_schedules_a_save_intent() {
 
 #[test]
 fn draft_removal_waits_for_its_first_save_to_prevent_resurrection() {
-    let (controller, sink) = setup();
-    let objective_id = ObjectiveId::new(test_fixture::MAIN_OBJECTIVE);
+    let (controller, sink, objective_id) = main_selected();
     let draft_id = DraftId::new("new-draft");
-    controller.select_objective(&objective_id);
     controller.store.update(|state| {
         let template = state.drafts[&objective_id][0].clone();
         let editor = DraftEditor::new_local(
@@ -274,9 +270,7 @@ fn feedback_is_anchored_to_the_current_viewer_selection() {
 
 #[test]
 fn feedback_needs_an_agent_session_to_address() {
-    let (controller, _) = setup();
-    let id = ObjectiveId::new(test_fixture::MAIN_OBJECTIVE);
-    controller.select_objective(&id);
+    let (controller, _, id) = main_selected();
     controller.store.update(|s| {
         let reference = s.drafts[&id][0].reference.clone();
         s.objective_ui_mut(&id).selection = Some(Ok(reference));
@@ -429,9 +423,7 @@ fn an_empty_batch_says_so_instead_of_the_service_reason() {
 
 #[test]
 fn a_never_saved_draft_is_removed_locally_without_asking_the_service() {
-    let (controller, sink) = setup();
-    let id = ObjectiveId::new(test_fixture::MAIN_OBJECTIVE);
-    controller.select_objective(&id);
+    let (controller, sink, id) = main_selected();
     controller.store.update(|s| {
         let template = s.drafts[&id][0].clone();
         s.drafts.get_mut(&id).unwrap().push(DraftEditor::new_local(
@@ -442,7 +434,6 @@ fn a_never_saved_draft_is_removed_locally_without_asking_the_service() {
         ));
         ((), Vec::new())
     });
-    sink.intents.borrow_mut().clear();
     controller.delete_draft(&DraftId::new("local")).unwrap();
     assert!(sink.intents.borrow().is_empty());
     assert!(
@@ -459,9 +450,7 @@ fn a_never_saved_draft_is_removed_locally_without_asking_the_service() {
 
 #[test]
 fn unsaved_drafts_name_their_objective_and_sort_by_draft_id() {
-    let (controller, _) = setup();
-    let id = ObjectiveId::new(test_fixture::MAIN_OBJECTIVE);
-    controller.select_objective(&id);
+    let (controller, _, id) = main_selected();
     let ids: Vec<DraftId> = controller.store.state().drafts[&id]
         .iter()
         .map(|d| d.draft_id.clone())
