@@ -49,11 +49,5 @@ impl Drop for Transport {
     }
 }
 
-impl Default for Transport {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[cfg(test)]
 mod tests;

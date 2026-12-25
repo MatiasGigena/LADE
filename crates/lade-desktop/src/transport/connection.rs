@@ -110,13 +110,10 @@ pub enum ConnectError {
     Protocol(String),
 }
 
-fn own_uid() -> Option<u32> {
-    fs::metadata("/proc/self").ok().map(|m| m.uid())
-}
-
 pub fn read_capability(dir: &Path) -> Result<Capability, ConnectError> {
-    let uid =
-        own_uid().ok_or_else(|| ConnectError::Unsafe("cannot determine the user id".into()))?;
+    let uid = fs::metadata("/proc/self")
+        .map_err(|_| ConnectError::Unsafe("cannot determine the user id".into()))?
+        .uid();
     let unsafe_dir = || {
         ConnectError::Unsafe(format!(
             "the runtime directory {} is not private to you (expected 0700, owned by you)",
