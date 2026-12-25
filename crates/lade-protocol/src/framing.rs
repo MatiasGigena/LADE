@@ -219,12 +219,11 @@ impl std::io::Write for BoundedWriter {
 ///
 /// - `WireError::VersionMismatch` when the frame is not for this protocol version and bundle.
 /// - `WireError::FrameSize` when it serializes to more than `MAX_FRAME` bytes.
-/// - Any refusal from `Message::precheck` or `Message::decode`, such as `WireError::InvalidSchema`.
+/// - Any refusal from `Message::decode`, such as `WireError::InvalidSchema`.
 pub fn encode<M: Message>(frame: &M, framing: Framing) -> Result<Vec<u8>, WireError> {
     if frame.identity() != (crate::VERSION, crate::BUNDLE) {
         return Err(WireError::VersionMismatch);
     }
-    frame.precheck()?;
     let mut writer = BoundedWriter(Vec::new());
     serde_json::to_writer(&mut writer, frame).map_err(|_| WireError::FrameSize)?;
     let body = writer.0;

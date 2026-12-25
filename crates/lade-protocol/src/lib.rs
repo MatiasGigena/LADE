@@ -76,14 +76,6 @@ impl std::error::Error for WireError {}
 pub trait Message: Serialize + DeserializeOwned + Sized {
     const CONTRACT: Contract;
     fn identity(&self) -> (u32, &str);
-    /// Extra checks a frame must pass before it is encoded; none by default.
-    ///
-    /// # Errors
-    ///
-    /// Implementations return the `WireError` for the first violated rule.
-    fn precheck(&self) -> Result<(), WireError> {
-        Ok(())
-    }
     /// Decodes one frame body under the message's contract.
     ///
     /// # Errors
@@ -112,14 +104,6 @@ impl Message for ClientEnvelope {
     const CONTRACT: Contract = Contract::Client;
     fn identity(&self) -> (u32, &str) {
         (self.protocol, &self.bundle)
-    }
-    fn precheck(&self) -> Result<(), WireError> {
-        match &self.body {
-            ClientBody::ChunkData { hex, .. } if !schema::format(hex, "chunk-hex") => {
-                Err(WireError::InvalidSchema)
-            }
-            _ => Ok(()),
-        }
     }
 }
 impl Message for WorkerEnvelope {

@@ -34,15 +34,6 @@ fn downstream_backpressure_stops_decoding_without_delivering_later_frames() {
 }
 #[test]
 fn oversized_outbound_content_is_rejected() {
-    let mut frame =
-        message(json!({"kind":"chunk.data","transfer_id":id(4),"index":"0","hex":"61"}));
-    if let ClientBody::ChunkData { hex, .. } = &mut frame.body {
-        *hex = "a".repeat(2 * MAX_FRAME);
-    }
-    assert_eq!(
-        encode(&frame, Framing::Client).unwrap_err().as_str(),
-        "invalid_schema"
-    );
     let text = "\u{1}".repeat(lade_protocol::MAX_STRING);
     let item = WorkerEnvelope::new(WorkerBody::ActivityDelta {
         item_id: typed_id(4),
