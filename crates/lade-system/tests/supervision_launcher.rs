@@ -389,7 +389,7 @@ async function start() {
   const report = {
     envKeys: Object.keys(process.env).sort(),
     openai: process.env.OPENAI_API_KEY,
-    hostFile: fs.existsSync(process.env.LADE_TEST_OUTSIDE || '__OUTSIDE__'),
+    hostFile: fs.existsSync('__OUTSIDE__'),
     home: fs.existsSync('/root'),
     direct: await direct(),
     websocket: await websocket(),

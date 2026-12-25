@@ -206,7 +206,7 @@ struct Sampler {
     phase: Arc<Mutex<String>>,
     client: Arc<Mutex<Option<u32>>>,
     stop: Arc<AtomicBool>,
-    thread: Option<thread::JoinHandle<()>>,
+    thread: thread::JoinHandle<()>,
 }
 
 const CLK_TCK: f64 = 100.0;
@@ -269,7 +269,7 @@ impl Sampler {
             phase,
             client,
             stop,
-            thread: Some(thread),
+            thread,
         }
     }
 
@@ -281,11 +281,9 @@ impl Sampler {
         *self.client.lock().unwrap() = pid;
     }
 
-    fn finish(mut self) -> Vec<Sample> {
+    fn finish(self) -> Vec<Sample> {
         self.stop.store(true, Ordering::SeqCst);
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
+        let _ = self.thread.join();
         std::mem::take(&mut *self.samples.lock().unwrap())
     }
 }
@@ -498,10 +496,6 @@ impl Drop for Laded {
     }
 }
 
-fn stop_service(laded: Laded, client: Client) {
-    laded.stop(Some(client));
-}
-
 struct World {
     env: Env,
     objectives: Vec<Id>,
@@ -550,7 +544,7 @@ fn build_world(tag: &str) -> World {
             objective_id: probe.clone(),
         }))
         .unwrap();
-    stop_service(laded, client);
+    laded.stop(Some(client));
     World {
         env,
         objectives,
@@ -799,7 +793,7 @@ fn nominal_run(
             expected_revision: Counter::new(revision),
         },
     ));
-    stop_service(laded, client);
+    laded.stop(Some(client));
     sampler_out.extend(sampler.finish());
     result
 }
@@ -1100,7 +1094,7 @@ fn soak() {
             objective_id: objective.clone(),
         }));
     }
-    stop_service(laded, client);
+    laded.stop(Some(client));
     let recorded = sampler.finish();
     write_timeline(&out.join("soak-timeline.csv"), &recorded);
     let after: Vec<&(f64, Groups)> = quiescent

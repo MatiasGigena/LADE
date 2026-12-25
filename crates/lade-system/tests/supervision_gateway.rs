@@ -204,9 +204,6 @@ fn stop_closes_open_tunnels_and_removes_socket() {
     gateway.stop();
     assert!(!socket.exists());
     let mut buf = [0u8; 16];
-    stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
     assert_eq!(stream.read(&mut buf).unwrap(), 0, "tunnel closed");
     pending
         .set_read_timeout(Some(Duration::from_secs(5)))

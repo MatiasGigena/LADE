@@ -155,21 +155,10 @@ fn seccomp_refuses_terminal_input_injection_and_pwd_is_the_shells_own() {
         return skip_without_sandbox("/usr/bin/python3 is not installed");
     }
     let terminal = fx.open(true);
-    let out = run(
+    run(
         &terminal,
         "python3 -I -c 'import fcntl, termios\ntry:\n    fcntl.ioctl(0, termios.TIOCSTI, b\" \"); print(\"TI_\" + \"ok\")\nexcept OSError as e:\n    print(\"TI_%d_\" % e.errno)'",
-        "TI_",
-    );
-    let deadline = Instant::now() + TIMEOUT;
-    let mut seen = out;
-    while !seen.contains("TI_1_") && !seen.contains("TI_ok") && !seen.contains("TI_5_") {
-        assert!(Instant::now() < deadline, "{seen:?}");
-        seen.push_str(&String::from_utf8_lossy(&terminal.drain(64 << 10).bytes));
-        thread::sleep(Duration::from_millis(20));
-    }
-    assert!(
-        seen.contains("TI_1_"),
-        "TIOCSTI was not refused with EPERM: {seen:?}"
+        "TI_1_",
     );
     run(
         &terminal,
@@ -203,12 +192,11 @@ fn read_only_terminal_cannot_write_the_worktree() {
     };
     fs::write(fx.worktree().join("frozen.txt"), "reviewed\n").unwrap();
     let terminal = fx.open(false);
-    let out = run(
+    run(
         &terminal,
         "echo changed > frozen.txt 2>/dev/null; touch new.txt 2>/dev/null; echo RO_${LADE_TERMINAL}_$((5+5))",
         "RO_read_only_10",
     );
-    assert!(!out.contains("RO_read_write"), "{out:?}");
     assert_eq!(
         fs::read_to_string(fx.worktree().join("frozen.txt")).unwrap(),
         "reviewed\n"

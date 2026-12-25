@@ -186,10 +186,6 @@ fn forced_supervisor_loss_races_leave_no_survivors() {
     let alive: Vec<usize> = (0..RUNS)
         .filter(|i| sleepers(&sleep_marker(*i)) > 0)
         .collect();
-    eprintln!(
-        "{} of {RUNS} forced races left a running program before the sweep: {alive:?}",
-        alive.len()
-    );
     assert!(
         alive.iter().all(|i| i % 2 == 0),
         "a sandbox whose gate was never opened ran its program: {alive:?}"

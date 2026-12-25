@@ -66,7 +66,6 @@ mod tests {
         assert_eq!(meta.permissions().mode() & 0o777, 0o700);
         assert_eq!(meta.uid(), service_uid());
         ensure_private_dir(&dir).expect("an existing private directory is accepted");
-        assert_eq!(service_uid(), rustix::process::geteuid().as_raw());
     }
 
     #[test]

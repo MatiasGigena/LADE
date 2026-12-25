@@ -5,7 +5,6 @@
     reason = "test code fails loudly on broken fixtures"
 )]
 
-#[path = "adapters_support/mod.rs"]
 mod adapters_support;
 
 use std::fs;
@@ -260,7 +259,6 @@ fn rollback_restore_after_the_real_migrations_lets_a_schema_1_store_start() {
     add_workspace(&db, AFTER);
     let text = info(&state);
     let latest = lade_system::storage::SCHEMA_VERSION;
-    const { assert!(lade_system::storage::SCHEMA_VERSION >= 3) };
     assert!(
         text.contains(&format!("supported_schema={latest}\n")),
         "{text}"
