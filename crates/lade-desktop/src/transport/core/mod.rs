@@ -552,36 +552,24 @@ impl Core {
     }
 
     pub fn unsendable(&mut self, request_id: &Id, rejection: &Rejection) -> Step {
-        let context = match self.pending.remove(request_id) {
-            Some(Pending::Query {
+        let Some(pending) = self.pending.remove(request_id) else {
+            return Step::default();
+        };
+        let rejected = ReplyResult::Rejected {
+            name: None,
+            rejection: rejection.clone(),
+        };
+        let context = match pending {
+            Pending::Query {
                 context: Context::Drafts(o),
                 ..
-            }) => {
-                return self.draft_page(
-                    o,
-                    request_id,
-                    ReplyResult::Rejected {
-                        name: None,
-                        rejection: rejection.clone(),
-                    },
-                );
-            }
-            Some(Pending::Query {
+            } => return self.draft_page(o, request_id, rejected),
+            Pending::Query {
                 context: Context::Inputs(o),
                 ..
-            }) => {
-                return self.input_page(
-                    o,
-                    request_id,
-                    ReplyResult::Rejected {
-                        name: None,
-                        rejection: rejection.clone(),
-                    },
-                );
-            }
-            Some(Pending::Query { context, .. }) => context,
-            Some(Pending::Command(operation) | Pending::Recover(operation)) => operation.context,
-            None => return Step::default(),
+            } => return self.input_page(o, request_id, rejected),
+            Pending::Query { context, .. } => context,
+            Pending::Command(operation) | Pending::Recover(operation) => operation.context,
         };
         Step {
             updates: requests::rejection_effects(&context, rejection).updates,
