@@ -7,6 +7,7 @@ pub mod process;
 
 use std::fs::File;
 use std::io::Read;
+use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use lade_core::domain::ids::{self as core_ids, Uuid};
@@ -41,6 +42,14 @@ pub fn wire_ts(ms: i64) -> Timestamp {
     Timestamp::from_unix_ms(ms)
         .or_else(|| Timestamp::from_unix_ms(0))
         .expect("epoch is representable")
+}
+
+/// The directory the environment variable `name` holds, unless it is unset or not absolute.
+#[must_use]
+pub fn env_dir(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
 }
 
 /// Fills `buf` from the kernel's random source.

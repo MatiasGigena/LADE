@@ -18,6 +18,7 @@ use crate::supervision::launcher::{MAX_SOCKET_PATH, RESERVED_GENERATION};
 use crate::supervision::{
     GATEWAY_SOCKET_DIR, SupervisorEvent, WorkerLauncher, gateway_socket_path, socket_path_fits,
 };
+use crate::support::env_dir;
 use crate::support::fs::ensure_private_dir;
 use crate::transport::{self, Listener, TransportError};
 
@@ -39,11 +40,6 @@ pub struct ServiceConfig {
 impl ServiceConfig {
     #[must_use]
     pub fn from_environment(state: Option<PathBuf>, runtime: Option<PathBuf>) -> Option<Self> {
-        let env_dir = |name: &str| {
-            std::env::var_os(name)
-                .map(PathBuf::from)
-                .filter(|p| p.is_absolute())
-        };
         let state_dir = state.or_else(|| {
             env_dir("XDG_STATE_HOME")
                 .or_else(|| env_dir("HOME").map(|h| h.join(".local/state")))

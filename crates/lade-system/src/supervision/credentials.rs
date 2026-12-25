@@ -10,6 +10,7 @@ use std::time::Instant;
 use super::secret_service::{Lookup, SecretService};
 use crate::adapters::profile::custom_var;
 use crate::adapters::providers::{BUILT_IN_PROVIDERS, built_in_provider};
+use crate::support::env_dir;
 use crate::support::fs::service_uid;
 
 const MAX_FILE_BYTES: u64 = 64 << 10;
@@ -370,15 +371,8 @@ fn valid_value(value: &OsStr) -> bool {
 }
 
 fn default_file() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| {
-            std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .filter(|p| p.is_absolute())
-                .map(|home| home.join(".config"))
-        })?;
+    let base =
+        env_dir("XDG_CONFIG_HOME").or_else(|| env_dir("HOME").map(|home| home.join(".config")))?;
     Some(base.join("lade").join("credentials.env"))
 }
 
