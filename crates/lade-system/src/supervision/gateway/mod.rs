@@ -14,13 +14,14 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+use super::child::lock;
 use crate::adapters::providers::is_non_public;
 use crate::support::accept::accept_client;
-use crate::support::fs::ensure_private_dir;
+use crate::support::fs::{ensure_private_dir, ignore_missing};
 
 pub use policy::{EgressPolicy, EgressRule, default_policies};
 pub use proxy::UpstreamProxy;
@@ -64,11 +65,7 @@ struct Shared {
 
 impl Shared {
     fn register(&self, id: u64, stream: Box<dyn ShutdownBoth + Send>) -> bool {
-        let mut open = self
-            .connections
-            .open
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut open = lock(&self.connections.open);
         if self.stopped.load(Ordering::SeqCst) {
             stream.shutdown_both();
             return false;
@@ -78,11 +75,7 @@ impl Shared {
     }
 
     fn unregister(&self, id: u64) {
-        self.connections
-            .open
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&id);
+        lock(&self.connections.open).remove(&id);
     }
 
     fn log(&self, target: &str, code: &str) {
@@ -137,11 +130,7 @@ impl Gateway {
             .filter(|d| !d.as_os_str().is_empty())
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "gateway socket path"))?;
         ensure_private_dir(dir)?;
-        match fs::remove_file(socket) {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e),
-        }
+        ignore_missing(fs::remove_file(socket))?;
         let listener = Arc::new(UnixListener::bind(socket)?);
         fs::set_permissions(socket, fs::Permissions::from_mode(0o600))?;
         let label = socket
@@ -186,14 +175,7 @@ impl Gateway {
         let _ = rustix::net::shutdown(&*listener, rustix::net::Shutdown::Both);
         let _ = accept.join();
         let _ = fs::remove_file(&self.socket);
-        let open = std::mem::take(
-            &mut *self
-                .shared
-                .connections
-                .open
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-        );
+        let open = std::mem::take(&mut *lock(&self.shared.connections.open));
         for stream in open.values().flatten() {
             stream.shutdown_both();
         }
