@@ -100,7 +100,7 @@ fn transcript() -> (gtk::ListBox, gtk::ScrolledWindow) {
 /// The row under the composer: the delivery mode, its explanation and the send area.
 fn delivery_row() -> (gtk::Box, gtk::DropDown, gtk::Label, gtk::Box) {
     let row = hbox(space::GROUP);
-    let mode = widgets::dropdown(&MODES.map(format::mode_label));
+    let mode = widgets::dropdown_or(&MODES.map(format::mode_label), "None available");
     mode.set_hexpand(false);
     set_accessible_label(&mode, "Delivery mode");
     mode.set_valign(gtk::Align::Center);

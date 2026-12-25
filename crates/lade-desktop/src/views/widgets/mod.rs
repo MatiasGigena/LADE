@@ -209,10 +209,6 @@ fn string_factory(ellipsize: bool) -> gtk::SignalListItemFactory {
     factory
 }
 
-pub fn dropdown(choices: &[&str]) -> gtk::DropDown {
-    dropdown_or(choices, "None available")
-}
-
 pub fn dropdown_or(choices: &[&str], empty: &str) -> gtk::DropDown {
     let shown: &[&str] = if choices.is_empty() {
         &[empty]
@@ -612,8 +608,4 @@ pub fn find_named(root: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
 
 pub fn monotonic_ms() -> u64 {
     u64::try_from(glib::monotonic_time() / 1000).unwrap_or(0)
-}
-
-pub fn now_ms() -> i64 {
-    glib::real_time() / 1000
 }

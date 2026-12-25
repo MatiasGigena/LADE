@@ -76,7 +76,7 @@ impl Activity {
                 spoken = format!("{spoken}. {reason}");
             }
             let sent = label(
-                &format::relative_time(Timestamp(widgets::now_ms()), input.accepted_at),
+                &format::relative_time(Timestamp(gtk::glib::real_time() / 1000), input.accepted_at),
                 &["meta"],
             );
             sent.set_tooltip_text(Some(&format!("Message {}", input.input_id.short())));
