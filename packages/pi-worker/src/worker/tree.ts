@@ -1,12 +1,19 @@
-import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { FileEntry, SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { TreeEntry } from "../dto.ts";
+import { isString } from "../schema.ts";
 import { clip } from "./text.ts";
+import workerSchema from "./worker-schema.json" with { type: "json" };
 
 export const MAX_TREE_ENTRIES = 1024;
 
 const MAX_TREE_BYTES = 900 * 1024;
 
 const MAX_LABEL = 200;
+
+const MAX_ENTRY_ID = workerSchema.$defs.EntryId.maxLength;
+
+/** The bound of `pi_session_id` in the worker schema. */
+const MAX_SESSION_ID = 256;
 
 interface TreePage { entries: TreeEntry[]; truncated: boolean }
 
@@ -51,6 +58,15 @@ export function treeEntry(entry: SessionEntry, bookmark: string | undefined): Tr
   if (bookmark !== undefined) node.bookmark = clip(bookmark, MAX_LABEL);
 
   return node;
+}
+
+function fits(id: string, max: number): boolean {
+  return isString(id) && id.length > 0 && id.length <= max && id.isWellFormed();
+}
+
+/** Whether every id of a session file can be sent in a frame. pi does not validate the ids of the files it opens. */
+export function idsFit(entries: readonly FileEntry[]): boolean {
+  return entries.every(entry => entry.type === "session" ? fits(entry.id, MAX_SESSION_ID) : fits(entry.id, MAX_ENTRY_ID) && fits(entry.parentId ?? entry.id, MAX_ENTRY_ID));
 }
 
 /** The newest entries, oldest first, that fit one `session.result` frame. */

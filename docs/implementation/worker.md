@@ -125,7 +125,8 @@ which replaces the `AgentSession`; `setRebindSession` re-subscribes and re-binds
 replacement or reload increments the **generation** (starting at 1) reported in `session.changed`
 `{generation, reason, model, thinking, pi_session_id, session_file, leaf_id?}`. Navigation uses
 `navigateTree(entry, {summarize:false})`, which moves pi's leaf only and never touches files. Imports
-are accepted only from `<session_dir>/imports/`, exports written only under `<session_dir>/exports/`,
+are accepted only from `<session_dir>/imports/`, and only when every session, entry and parent id fits the
+worker schema (pi opens a file without validating them); exports are written only under `<session_dir>/exports/`,
 reload snapshots only inside `session_dir`. `configure` calls `setModel` and `setThinkingLevel` (pi
 clamps the level to the model).
 
@@ -163,7 +164,8 @@ automatically.
   sessionStartEvent?, thinkingLevel?})`; `AgentSessionRuntime` (`session`, `services`, `fork`, `importFromJsonl`,
   `setRebindSession`, `setBeforeSessionInvalidate`, `dispose`); `Theme` (a plain theme for the UI context).
 - `SessionManager.open(file, sessionsDir, cwd)`, `SessionManager.create(cwd, sessionsDir)`,
-  `SessionManager.continueRecent(cwd, sessionsDir)`.
+  `SessionManager.continueRecent(cwd, sessionsDir)`; `parseSessionEntries` and `migrateSessionEntries` (the id
+  check of an import).
 - `AgentSession`: `bindExtensions`, `navigateTree`, `compact`, `setModel`, `setThinkingLevel`,
   `exportToJsonl`, `reload`, `waitForIdle`, `extensionRunner.getCommand`, `model`, `thinkingLevel`,
   `isCompacting`, `sessionManager` (`getEntries`, `getEntry`, `getLeafId`, `getLabel`).

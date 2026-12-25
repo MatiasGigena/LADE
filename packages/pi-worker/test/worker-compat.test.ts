@@ -417,6 +417,39 @@ test("export writes the current branch; import restores conversation metadata on
   copyFileSync(exportPath, join(box.root, "unused.jsonl"));
 }));
 
+test("an import whose ids do not fit the protocol is refused and the session stays usable", () => withProfile(async (worker, box) => {
+  const at = new Date().toISOString();
+  const header = { type: "session", version: 3, id: "foreign", timestamp: at, cwd: "/elsewhere" };
+  const entry = (id: string, parentId: string | null): JsonObject => ({ type: "custom", id, parentId, timestamp: at, customType: "note" });
+  const path = join(box.sessionDir, "imports", "foreign.jsonl");
+
+  const load = (lines: JsonObject[]): Promise<JsonObject> => {
+    write(path, lines.map(line => `${JSON.stringify(line)}\n`).join(""));
+
+    return command(worker, { op: "import", path });
+  };
+
+  const refused = [
+    [header, entry("e".repeat(65), null), entry("leaf", null)],
+    [header, entry("leaf", "p".repeat(65))],
+    [header, entry("\uD83D", null)],
+    [header, { type: "custom", customType: "note" }],
+    [{ ...header, id: "s".repeat(257) }, entry("leaf", null)],
+  ];
+
+  for (const lines of refused) {
+    const result = await load(lines);
+    assert.equal(result.ok, false);
+    assert.match(text(result.message), /ids that LADE cannot use/);
+  }
+
+  assert.equal(worker.kinds("session.changed").length, 1, "the open session is kept");
+  assert.equal((await load([header, entry("e".repeat(64), null)])).ok, true);
+  assert.equal(list((await command(worker, { op: "tree" })).entries)[0]?.entry_id, "e".repeat(64));
+  const oldest = { type: "session", id: "foreign", timestamp: at, cwd: "/elsewhere" };
+  assert.equal((await load([oldest, { type: "message", timestamp: at, message: { role: "user", content: "old", timestamp: 0 } }])).ok, true, "pi gives the entries of a version 1 file their ids");
+}));
+
 test("manual compaction, model/thinking configuration and retries surface as activity", () => withProfile(async worker => {
   for (const turn of ["one", "two", "three", "four"]) await prompt(worker, `${turn} ${LONG_TURN}`);
   const mark = worker.frames.length;

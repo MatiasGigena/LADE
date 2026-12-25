@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
-import { createAgentSessionFromServices, createAgentSessionRuntime, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { createAgentSessionFromServices, createAgentSessionRuntime, migrateSessionEntries, ModelRuntime, parseSessionEntries, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import type { AgentSession, AgentSessionRuntime, AgentSessionServices, CreateAgentSessionRuntimeFactory, CreateAgentSessionRuntimeResult, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import type { Model, SessionChangeReason, SessionCommand, ThinkingLevel, WorkerErrorCode, WorkerResources, WorkerToService } from "../dto.ts";
 import { counter } from "../schema.ts";
@@ -9,7 +9,7 @@ import { registerTestFixture } from "./fixture.ts";
 import { isInside, piEnvironment, profilePaths } from "./paths.ts";
 import { LadeResourceLoader } from "./resources.ts";
 import { safeMessage } from "./text.ts";
-import { treePage } from "./tree.ts";
+import { idsFit, treePage } from "./tree.ts";
 import type { UiBridge } from "./ui.ts";
 import { workerError } from "./wire.ts";
 import type { ChangedBody, CommandBody, DeliverBody, ResultBody, StartBody } from "./wire.ts";
@@ -35,6 +35,15 @@ export class StartError extends Error {
 
 function isThinking(level: string): level is ThinkingLevel {
   return Object.hasOwn(THINKING_LEVELS, level);
+}
+
+/** Refuses a session file whose ids no frame can carry, before the import replaces the open session. */
+function requireUsableIds(path: string): void {
+  const entries = parseSessionEntries(readFileSync(path, "utf8"));
+  // pi migrates a file when it opens it: the entries of a version 1 file get their ids only then.
+  migrateSessionEntries(entries);
+
+  if (!idsFit(entries)) throw new Error("the session file has entries with missing or overlong ids that LADE cannot use");
 }
 
 /** The worker's own `input` handler: it drops an `rpc` input whose delivery was cancelled before the run started. */
@@ -381,6 +390,7 @@ export class SessionHost {
         this.requireIdle("importing");
 
         if (!isInside(join(this.start.session_dir, "imports"), command.path)) throw new Error("imports are read only from the service's import directory");
+        requireUsableIds(command.path);
         await this.replaceSession("import", () => runtime.importFromJsonl(command.path, this.start.cwd));
         break;
       case "export":
