@@ -389,7 +389,7 @@ authority; feedback items are re-checked against a fresh capture unless they wer
 `dispatched` state is committed before the frame is written; a write failure marks the input `uncertain`. Uncertain
 input is never resent automatically.
 
-Attention uses `lade_core::derive_attention` with facts the service tracks (uncertain delivery, stale unsent drafts,
+Attention uses `lade_core::domain::objectives::derive_attention` with facts the service tracks (uncertain delivery, stale unsent drafts,
 failed checks, integration conflict, cached target movement, non-empty latest capture); wire badges add
 `verification_missing`, `unsent_drafts` and `limit_reached` (first, for an execution that failed
 because an enforced limit was reached; its failure reason starts with `limit_reached:`).
