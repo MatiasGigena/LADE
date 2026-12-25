@@ -2,7 +2,7 @@ use super::*;
 use crate::presentation::controller::tests::{main_selected, setup};
 use crate::presentation::state::model::{
     ActivityItem, ActivityItemId, ActivityRole, ArtifactDigest, CandidateId, CaptureId, ChangeList,
-    ChangedFile, FileDiff, FileEncoding, FilePage, GitId, SearchResults, TargetRef, Timestamp,
+    ChangedFile, FileDiff, FileEncoding, FilePage, GitId, SearchResults, TargetRef,
 };
 use crate::presentation::state::store::StoreUpdate;
 use crate::presentation::test_fixture;
@@ -484,7 +484,6 @@ fn older_activity_is_requested_before_the_oldest_item_held() {
         items: vec![ActivityItem {
             item_id: ActivityItemId::new("i"),
             seq: 41,
-            at: Timestamp(0),
             role: ActivityRole::Assistant,
             title: String::new(),
             text: String::new(),

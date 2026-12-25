@@ -3,7 +3,7 @@ use crate::presentation::layout::Region;
 use crate::presentation::state::model::ConnectionState;
 use crate::presentation::state::model::{
     ActivityItem, ActivityItemId, ActivityRole, Basis, ChangeList, ChangeStatus, ChangedFile,
-    DiffHunk, DiffLine, DiffLineKind, FileDiff, ObjectiveId, RepoPath, Timestamp,
+    DiffHunk, DiffLine, DiffLineKind, FileDiff, ObjectiveId, RepoPath,
 };
 use crate::presentation::state::store::{InspectorTab, MainView, PresentationState};
 use crate::presentation::test_fixture;
@@ -172,7 +172,6 @@ fn populate_activity(app: &App) {
     let item = |seq: u64, role, title: &str, text: &str, tool: Option<&str>| ActivityItem {
         item_id: ActivityItemId::new(format!("capture-{seq}")),
         seq,
-        at: Timestamp(1_790_000_000_000 - (10 - i64::try_from(seq).unwrap()) * 60_000),
         role,
         title: title.into(),
         text: text.into(),

@@ -367,7 +367,6 @@ mod tests {
             revision,
             state: DraftState::Unsent,
             stale: false,
-            input_id: None,
         }
     }
 

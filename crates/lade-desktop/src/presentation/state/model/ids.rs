@@ -31,7 +31,6 @@ id_type!(
     CaptureId,
     DraftId,
     InputId,
-    OperationId,
     VerificationId,
     ApprovalId,
     ActivityItemId,

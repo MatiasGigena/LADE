@@ -85,7 +85,6 @@ fn a_feedback_batch_takes_at_most_the_wire_bound_and_defers_the_rest() {
                     revision: 1,
                     state: DraftState::Unsent,
                     stale: false,
-                    input_id: None,
                 })
             })
             .collect();
@@ -187,7 +186,6 @@ fn draft_removal_waits_for_its_first_save_to_prevent_resurrection() {
             revision: 1,
             state: DraftState::Unsent,
             stale: false,
-            input_id: None,
         }
     };
     sink.intents.borrow_mut().clear();
@@ -360,7 +358,6 @@ fn a_draft_for_an_earlier_session_blocks_the_batch_until_it_is_readdressed() {
             revision: 4,
             state: DraftState::Unsent,
             stale: false,
-            input_id: None,
         }
     };
     controller

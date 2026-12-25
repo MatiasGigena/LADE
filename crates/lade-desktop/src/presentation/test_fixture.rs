@@ -3,9 +3,8 @@ use super::state::model::{
     CandidateStatus, CandidateSummary, ConnectionState, DeliveryMode, DeliveryState, Draft,
     DraftId, DraftState, Execution, ExecutionState, GitId, InputId, InputSummary,
     Intent as ObjectiveIntent, Lifecycle, ModelRef, ObjectiveDetail, ObjectiveId, ObjectiveSummary,
-    OperationId, Reference, ReferenceVersion, RepoPath, SessionId, SessionInfo, Settings, Side,
-    TargetRef, Timestamp, VerificationId, VerificationState, VerificationSummary, Workspace,
-    WorkspaceId,
+    Reference, ReferenceVersion, RepoPath, SessionId, SessionInfo, Settings, Side, TargetRef,
+    Timestamp, VerificationId, VerificationState, VerificationSummary, Workspace, WorkspaceId,
 };
 use super::state::store::{PresentationState, StoreUpdate};
 
@@ -400,7 +399,6 @@ fn draft(n: u8, reference: Reference, body: &str, revision: u64, stale: bool) ->
         revision,
         state: DraftState::Unsent,
         stale,
-        input_id: None,
     }
 }
 
@@ -481,7 +479,6 @@ fn inputs(now: Timestamp) -> Vec<InputSummary> {
             objective_id: id(MAIN_OBJECTIVE),
             blocked_reason: (delivery == DeliveryState::Blocked)
                 .then(|| "execution generation 2 ended; resume explicitly".to_owned()),
-            operation_id: OperationId::new(format!("20000000-0000-4000-8000-00000000000{n}")),
             mode,
             text_preview: text.into(),
             accepted_at: minutes(now, at),

@@ -23,7 +23,6 @@ pub fn activity_item(i: &wire::ActivityItem) -> view::ActivityItem {
     view::ActivityItem {
         item_id: view::ActivityItemId::new(i.item_id.as_str()),
         seq: i.seq.value(),
-        at: timestamp(&i.at),
         role: activity_role(i.role),
         title: i.title.clone(),
         text: i.text.clone(),
@@ -216,7 +215,6 @@ pub fn draft(d: &wire::Draft) -> view::Draft {
             wire::DraftState::Submitted => view::DraftState::Submitted,
         },
         stale: d.stale,
-        input_id: d.input_id.as_ref().map(|i| view::InputId::new(i.as_str())),
     }
 }
 
@@ -224,7 +222,6 @@ pub fn input(i: &wire::InputSummary) -> view::InputSummary {
     view::InputSummary {
         input_id: view::InputId::new(i.input_id.as_str()),
         objective_id: view::ObjectiveId::new(i.objective_id.as_str()),
-        operation_id: view::OperationId::new(i.operation_id.as_str()),
         mode: delivery_mode(i.mode),
         text_preview: i.text_preview.clone(),
         accepted_at: timestamp(&i.accepted_at),

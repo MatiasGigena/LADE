@@ -220,7 +220,6 @@ fn draft_completion_preserves_same_revision_events_additions_and_successful_dele
             .collect::<Vec<_>>()
     );
     assert_eq!(drafts[0].state, DraftState::Submitted);
-    assert!(drafts[0].input_id.is_some());
 }
 
 #[test]

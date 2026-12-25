@@ -12,8 +12,8 @@ pub use activity::{
 };
 pub use ids::{
     ActivityItemId, ApprovalId, ArtifactDigest, CandidateId, CaptureId, DraftId, GitAlgorithm,
-    GitId, InputId, ModelRef, ObjectiveId, OperationId, RepoPath, SessionId, Timestamp,
-    VerificationId, WorkspaceId,
+    GitId, InputId, ModelRef, ObjectiveId, RepoPath, SessionId, Timestamp, VerificationId,
+    WorkspaceId,
 };
 pub use objective::{
     ActionAvailability, ActionName, ActionSurface, ApprovalState, ApprovalSummary, Attention,

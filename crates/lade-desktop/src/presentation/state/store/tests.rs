@@ -10,7 +10,6 @@ pub(super) fn item(id: &str, seq: u64, text: &str) -> ActivityItem {
     ActivityItem {
         item_id: ActivityItemId::new(id),
         seq,
-        at: Timestamp(0),
         role: ActivityRole::Assistant,
         title: String::new(),
         text: text.to_owned(),

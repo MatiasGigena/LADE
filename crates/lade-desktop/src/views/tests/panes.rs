@@ -12,7 +12,7 @@ use crate::presentation::state::agent_session::{
 use crate::presentation::state::model::{
     ActionSurface, ActivityItem, ActivityItemId, ActivityRole, ArtifactDigest, Basis, CandidateId,
     ConnectionState, FileEncoding, FilePage, Load, ObjectiveId, Refusal, RepoPath, ReportCode,
-    SessionId, Side, Timestamp, WorkspaceId,
+    SessionId, Side, WorkspaceId,
 };
 use crate::presentation::state::store::{InspectorTab, MainView, PresentationState, ViewerMode};
 use crate::presentation::terminal::{TerminalEnd, TerminalMode};
@@ -759,7 +759,6 @@ fn the_activity_log_shows_history_and_streamed_text() {
             items: vec![ActivityItem {
                 item_id: ActivityItemId::new("item-1"),
                 seq: 1,
-                at: Timestamp(1_790_000_000_000),
                 role: ActivityRole::Assistant,
                 title: String::new(),
                 text: "Reading retry.ts".into(),
