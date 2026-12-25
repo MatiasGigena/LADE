@@ -416,7 +416,7 @@ variables can be kept in the Secret Service; LADE never refreshes them.
 (rustix, no `unsafe`) to every live process of the service user whose command line carries the run directory's
 [marker](#launch-gate-and-supervisor-loss) as a whole argument (outer `prlimit`/`bwrap` and bwrap's forks, the
 namespace init among them), repeating for up to 3 s until none is left. Then, for every `worker-*.pid` and
-`terminal-*.pid`, it sends `SIGKILL` (via `kill`, no `unsafe`) to each recorded process whose pid **and** start time
+`terminal-*.pid`, it sends `SIGKILL` (rustix, no `unsafe`) to each recorded process whose pid **and** start time
 still match a live, non-zombie process — namespace init first — and skips the rest (pid reuse); then it removes
 all worker and terminal pidfiles. The report lists killed and skipped pids and the removed count.
 `sweep_sockets(socket_dir)` then removes the gateway sockets left in `$RUNTIME/g`.
