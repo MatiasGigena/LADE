@@ -41,7 +41,6 @@ pub struct Inspector {
     last_error: RefCell<Option<String>>,
     check_error: RefCell<Option<String>>,
     check_entry: gtk::Entry,
-    updating: Cell<bool>,
     on_draft_edit: RefCell<Option<Rc<dyn Fn()>>>,
     dialogs: session::DialogHost,
     more_open: Cell<bool>,
@@ -115,7 +114,6 @@ impl Inspector {
             last_error: RefCell::new(None),
             check_error: RefCell::new(None),
             check_entry,
-            updating: Cell::new(false),
             on_draft_edit: RefCell::new(None),
             dialogs: session::DialogHost::default(),
             more_open: Cell::new(false),
@@ -136,13 +134,11 @@ impl Inspector {
                 if let Some(tab) = this.tabs.tabs.get(index as usize) {
                     tab.set_active(true);
                 }
-                if !this.updating.get() {
-                    this.controller.set_inspector_tab(match index {
-                        1 => InspectorTab::Evidence,
-                        2 => InspectorTab::Feedback,
-                        _ => InspectorTab::Overview,
-                    });
-                }
+                this.controller.set_inspector_tab(match index {
+                    1 => InspectorTab::Evidence,
+                    2 => InspectorTab::Feedback,
+                    _ => InspectorTab::Overview,
+                });
             }
         });
         inspector.render_overview();
@@ -214,10 +210,8 @@ impl Inspector {
             InspectorTab::Evidence => 1,
             InspectorTab::Feedback => 2,
         };
-        self.updating.set(true);
         self.pages.set_current_page(Some(index));
         self.tabs.tabs[index as usize].set_active(true);
-        self.updating.set(false);
     }
 
     fn report(self: &Rc<Self>, result: Result<(), String>) {
