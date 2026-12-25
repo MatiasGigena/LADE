@@ -10,8 +10,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use lade_system::adapters::sandbox::{SandboxTools, sandbox_available};
 
 /// Reports a test skipped because a sandbox prerequisite (bubblewrap, prlimit, working user
-/// namespaces, or the node runtime of the worker tests) is missing. With `LADE_REQUIRE_SANDBOX=1`,
-/// as CI sets it, the missing prerequisite fails the test instead of skipping it.
+/// namespaces, or a program the test runs: node, python3 or openssl) is missing. With
+/// `LADE_REQUIRE_SANDBOX=1`, as CI sets it, the missing prerequisite fails the test instead of
+/// skipping it.
 pub fn skip_without_sandbox(why: impl std::fmt::Display) {
     assert!(
         std::env::var_os("LADE_REQUIRE_SANDBOX").is_none_or(|v| v != "1"),

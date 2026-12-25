@@ -16,7 +16,7 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use adapters_support::TempDir;
+use adapters_support::{TempDir, skip_without_sandbox};
 use lade_system::supervision::gateway::{
     EgressPolicy, EgressRule, Gateway, MAX_HEADER_BYTES, UpstreamProxy,
 };
@@ -444,8 +444,7 @@ fn worker_https_and_wss_reach_a_local_tls_origin_through_the_gateway() {
     use std::process::{Command, Stdio};
 
     let (Some(node), Some(openssl)) = (on_path("node"), on_path("openssl")) else {
-        eprintln!("skipping TLS gateway test: node or openssl not installed");
-        return;
+        return skip_without_sandbox("node or openssl is not installed");
     };
     let tmp = TempDir::new("gw-tls");
     let (key, cert) = (tmp.path().join("key.pem"), tmp.path().join("cert.pem"));

@@ -78,7 +78,8 @@ The pi worker validates its frames in `src/worker/contract.ts` against `worker-s
 `laded serve` runs in the foreground until killed (redacted diagnostics on stderr and in the bounded `$STATE/logs`, see [service.md](service.md#diagnostics)) and refuses to start (exit 78) on an unsafe runtime directory, an unopenable/corrupt/newer database or a second instance on the same state directory. `scripts/verify` checks the usage exit and that an unsafe (0777) runtime directory is refused before any socket exists. The service, its storage, admission and recovery are described in [service.md](service.md). The service tests use disposable repositories and state; the full-loop test runs the real pi worker with the `lade-fixture` test model (a test-only provider: the harnesses enable it with `LADE_TEST_FIXTURE_PROVIDER=1`, see [service.md](service.md#test-only-fixture-provider)) through the real bubblewrap launcher when bubblewrap works on the host (otherwise an unsandboxed **test-only** launcher), including sandboxed verification.
 
 Tests that need the sandbox (bubblewrap, prlimit and working user namespaces; the worker launcher tests also need
-node) print a `skipping:` note and pass when it is missing. With `LADE_REQUIRE_SANDBOX=1` they fail instead, and the
+node, the system-call and process-limit tests `/usr/bin/python3`) and the TLS gateway test (node and `openssl`) print
+a `skipping:` note and pass when a prerequisite is missing. With `LADE_REQUIRE_SANDBOX=1` they fail instead, and the
 tests that choose between the bubblewrap launcher and the unsandboxed test launcher refuse the fallback; CI sets it for
 `scripts/verify`, so a CI run never passes with the sandbox tests silently skipped. Some sandbox tests assume a
 non-root user (root is exempt from `RLIMIT_NPROC`). The desktop's live-service test runs the `laded` built in the same

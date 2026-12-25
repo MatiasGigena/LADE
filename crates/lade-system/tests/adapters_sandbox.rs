@@ -76,8 +76,7 @@ print("getpid=%d" % call("getpid"))
 fn seccomp_denies_the_reviewed_system_calls_with_eperm() {
     let Some(tools) = sandbox_tools() else { return };
     if !Path::new("/usr/bin/python3").is_file() {
-        eprintln!("skipping seccomp test: /usr/bin/python3 not installed");
-        return;
+        return skip_without_sandbox("/usr/bin/python3 is not installed");
     }
     let host = Command::new("/usr/bin/python3")
         .args(["-I", "-c", SYSCALLS])
@@ -365,8 +364,7 @@ except (OSError, ValueError):
 fn process_limit_is_enforced_inside_the_sandbox_and_cannot_be_raised() {
     let Some(tools) = sandbox_tools() else { return };
     if !Path::new("/usr/bin/python3").is_file() {
-        eprintln!("skipping process limit test: /usr/bin/python3 not installed");
-        return;
+        return skip_without_sandbox("/usr/bin/python3 is not installed");
     }
     let tmp = TempDir::new("sbx-nproc");
     let limits = Limits {
@@ -494,8 +492,7 @@ fn writes_outside_the_writable_bind_fail() {
 fn process_limit_is_applied_inside_the_user_namespace_and_enforced() {
     let Some(tools) = sandbox_tools() else { return };
     if !Path::new("/usr/bin/python3").is_file() {
-        eprintln!("skipping process limit test: /usr/bin/python3 not installed");
-        return;
+        return skip_without_sandbox("/usr/bin/python3 is not installed");
     }
     for limit in [1, 16] {
         let script = r#"

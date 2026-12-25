@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use adapters_support::{TempDir, sandbox_tools};
+use adapters_support::{TempDir, sandbox_tools, skip_without_sandbox};
 use lade_system::adapters::sandbox::{SandboxTools, TERMINAL_LIMITS};
 use lade_system::supervision::terminal::{RING_BYTES, Terminal, TerminalRequest};
 
@@ -153,8 +153,7 @@ fn seccomp_refuses_terminal_input_injection_and_pwd_is_the_shells_own() {
         return;
     };
     if !std::path::Path::new("/usr/bin/python3").is_file() {
-        eprintln!("skipping TIOCSTI test: /usr/bin/python3 not installed");
-        return;
+        return skip_without_sandbox("/usr/bin/python3 is not installed");
     }
     let terminal = fx.open(true);
     let out = run(
