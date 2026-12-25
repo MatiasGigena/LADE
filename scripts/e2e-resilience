@@ -6,30 +6,11 @@ OUT5=$OUT_ROOT/imp-005
 OUT10=$OUT_ROOT/imp-010
 DPY=:${E2E_DISPLAY:-79}
 BIN=$ROOT/target/debug
-W=1440
-H=900
-for tool in Xvfb xdotool import git bwrap python3; do
-  command -v "$tool" >/dev/null || { echo "e2e-resilience: $tool is required" >&2; exit 2; }
-done
-[ -x "$BIN/laded" ] && [ -x "$BIN/lade-desktop" ] || {
-  echo "e2e-resilience: build first: ./scripts/cargo build --workspace --locked" >&2
-  exit 2
-}
+. "$ROOT/scripts/e2e-lib.sh"
 mkdir -p "$OUT5" "$OUT10"
-T=$(mktemp -d /tmp/lres.XXXXXX)
-STATE=$T/state
-RUN=$T/run
-REPO=$T/repo
 FAULTS=$T/faults
 LOG=$OUT10/run.log
 : >"$LOG"
-pids=""
-cleanup() {
-  for pid in $pids; do kill "$pid" 2>/dev/null || true; done
-  wait 2>/dev/null || true
-  [ "${E2E_KEEP:-0}" = 1 ] || rm -rf "$T"
-}
-trap cleanup EXIT INT TERM
 fail() {
   echo "e2e-resilience: FAILED: $*" | tee -a "$LOG" >&2
   import -window root "$OUT10/failed.png" 2>/dev/null && echo "e2e-resilience: screenshot $OUT10/failed.png" >&2
@@ -39,60 +20,10 @@ fail() {
 }
 step() { echo "e2e-resilience: $*" | tee -a "$LOG"; }
 
-export DISPLAY=$DPY
-x() { xdotool "$@"; }
-click() { x mousemove "$1" "$2" click 1; sleep "${3:-1}"; }
-key() { x key "$@"; sleep 1; }
-typ() { x type --delay 8 "$1"; }
-park() { x mousemove 700 880; sleep 0.5; }
 shot() { park; import -window root "$1/$2.png"; step "screenshot $(basename "$1")/$2.png"; }
-scroll_inspector() {
-  x mousemove 1280 600
-  n=$1; b=5
-  [ "$n" -lt 0 ] && { n=$((0 - n)); b=4; }
-  i=0; while [ $i -lt "$n" ]; do x click $b; i=$((i + 1)); done; sleep 1
-}
 inspector_top() { scroll_inspector -20; }
-find_button() {
-  case $1 in
-    primary) import -window root -depth 8 ppm:- | python3 -I "$ROOT/scripts/e2e-find-button.py" primary 1148 1383 100 900 ;;
-    history) import -window root -depth 8 ppm:- |
-      python3 -I "$ROOT/scripts/e2e-find-button.py" text red 1124 1411 100 900 ;;
-    *) import -window root -depth 8 ppm:- |
-      python3 -I "$ROOT/scripts/e2e-find-button.py" edge "$1" 1124 1411 100 900 ;;
-  esac
-}
-click_inspector() {
-  inspector_top
-  tries=0
-  while ! y=$(find_button "$2"); do
-    tries=$((tries + 1))
-    [ $tries -le 16 ] || fail "no enabled button for $1"
-    scroll_inspector 2
-  done
-  click 1280 "$y" 1
-}
 click_primary() { click_inspector "$1" primary; }
-click_start() {
-  key ctrl+2
-  tries=0
-  until XY=$(import -window root -depth 8 ppm:- | python3 -I "$ROOT/scripts/e2e-find-button.py" box 270 1100 150 750); do
-    tries=$((tries + 1)); [ $tries -le 40 ] || fail "no Start agent button"; sleep 0.5
-  done
-  click ${XY% *} ${XY#* } 1
-}
-wait_for() {
-  limit=$1; what=$2; shift 2
-  n=0
-  while ! "$@" >/dev/null 2>&1; do
-    n=$((n + 1))
-    [ $n -le $((limit * 4)) ] || fail "timed out waiting for $what"
-    sleep 0.25
-  done
-}
-wt() { for d in "$STATE"/worktrees/*; do [ -d "$d" ] && echo "$d" && return 0; done; return 1; }
 wt_file_is() { d=$(wt) && [ "$(cat "$d/hello.txt" 2>/dev/null)" = "$1" ]; }
-session_ready() { ls "$STATE"/sessions/*/agent >/dev/null 2>&1; }
 worker_alive() { pgrep -f "$STATE/sessions" >/dev/null 2>&1; }
 no_worker() { ! worker_alive; }
 last_connection() { grep " connection " "$T/trace.log" | tail -1 | cut -d' ' -f3; }
@@ -127,11 +58,7 @@ start_desktop() {
     "$BIN/lade-desktop" --no-spawn --runtime-dir "$RUN" "$@" >>"$T/desktop.log" 2>&1 &
   DESKTOP=$!
   pids="$pids $DESKTOP"
-  wait_for 20 "LADE window" xdotool search --onlyvisible --name '^LADE$'
-  WID=$(xdotool search --onlyvisible --name '^LADE$' | head -1)
-  x windowmove "$WID" 0 0 windowsize "$WID" $W $H
-  sleep 2
-  click 700 60 0.5
+  place_window
 }
 desktop_gone() { ! kill -0 "$DESKTOP" 2>/dev/null; }
 close_window() { python3 -I "$ROOT/scripts/x11-close-window.py" "$WID"; }
@@ -139,17 +66,13 @@ draft_text() { click 1278 270 0.3; x key ctrl+End; typ "$1"; }
 
 step "development host, Xvfb ${W}x${H}, debug build; not the supported Mint/Cinnamon/X11 host"
 step "repository with main checked out and clean; service with the test-only fault directory"
-mkdir -p "$REPO" "$FAULTS" && mkdir -m 700 "$RUN"
-git -C "$REPO" init -q -b main
-git -C "$REPO" config user.email dev@example.com
-git -C "$REPO" config user.name Developer
+mkdir "$FAULTS"
+make_repo
 printf '# Demo\n\nA small repository.\n' >"$REPO/README.md"
 git -C "$REPO" add README.md
 git -C "$REPO" commit -q -m initial
 BASE=$(git -C "$REPO" rev-parse main)
-Xvfb "$DPY" -screen 0 ${W}x${H}x24 -nolisten tcp >"$T/xvfb.log" 2>&1 &
-pids="$pids $!"
-sleep 1
+start_xvfb "${W}x$H"
 start_laded
 grep -q "test fault injection enabled" "$T/laded.log" || fail "the service did not announce test fault injection"
 grep -q "offline test model lade-fixture enabled" "$T/laded.log" || fail "the service did not announce the test model"

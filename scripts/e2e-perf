@@ -6,31 +6,14 @@ DPY=:${E2E_DISPLAY:-80}
 N=${E2E_SAMPLES:-20}
 SUFFIX=${GSK_RENDERER:+-$GSK_RENDERER}
 BIN=$ROOT/target/release
-W=1440
-H=900
-for tool in Xvfb xdotool import git bwrap python3; do
-  command -v "$tool" >/dev/null || { echo "e2e-perf: $tool is required" >&2; exit 2; }
-done
-[ -x "$BIN/laded" ] && [ -x "$BIN/lade-desktop" ] || {
-  echo "e2e-perf: build first: ./scripts/cargo build --release --workspace --locked" >&2
-  exit 2
-}
+BUILD_FLAGS='--release '
+. "$ROOT/scripts/e2e-lib.sh"
+POLLS_PER_SECOND=20
+POLL_INTERVAL=0.05
 mkdir -p "$OUT"
-T=$(mktemp -d /tmp/lperf.XXXXXX)
-STATE=$T/state
-RUN=$T/run
-REPO=$T/repo
 TRACE=$T/trace.log
 LOG=$OUT/perf-run$SUFFIX.log
 : >"$TRACE"; : >"$LOG"
-pids=""
-cleanup() {
-  : >"$T/stop" 2>/dev/null || true
-  for pid in $pids; do kill "$pid" 2>/dev/null || true; done
-  wait 2>/dev/null || true
-  [ "${E2E_KEEP:-0}" = 1 ] || rm -rf "$T"
-}
-trap cleanup EXIT INT TERM
 fail() {
   echo "e2e-perf: FAILED: $*" | tee -a "$LOG" >&2
   import -window root "$OUT/perf-failed$SUFFIX.png" 2>/dev/null && echo "e2e-perf: screenshot $OUT/perf-failed$SUFFIX.png" >&2
@@ -39,56 +22,9 @@ fail() {
 }
 step() { echo "e2e-perf: $*" | tee -a "$LOG"; }
 phase() { echo "$1" >"$T/phase"; step "phase $1"; }
-export DISPLAY=$DPY
-x() { xdotool "$@"; }
-click() { x mousemove "$1" "$2" click 1; sleep "${3:-1}"; }
-key() { x key "$@"; sleep 1; }
-typ() { x type --delay 8 "$1"; }
-scroll_inspector() {
-  x mousemove 1280 600
-  n=$1; b=5
-  [ "$n" -lt 0 ] && { n=$((0 - n)); b=4; }
-  i=0; while [ $i -lt "$n" ]; do x click $b; i=$((i + 1)); done; sleep 1
-}
-find_button() {
-  case $1 in
-    primary) import -window root -depth 8 ppm:- | python3 -I "$ROOT/scripts/e2e-find-button.py" primary 1148 1383 100 900 ;;
-    *) import -window root -depth 8 ppm:- |
-      python3 -I "$ROOT/scripts/e2e-find-button.py" edge "$1" 1124 1411 100 900 ;;
-  esac
-}
-click_start() {
-  key ctrl+2
-  tries=0
-  until XY=$(import -window root -depth 8 ppm:- | python3 -I "$ROOT/scripts/e2e-find-button.py" box 270 1100 150 750); do
-    tries=$((tries + 1)); [ $tries -le 40 ] || fail "no Start agent button"; sleep 0.5
-  done
-  click ${XY% *} ${XY#* } 1
-}
-click_inspector() {
-  scroll_inspector -20
-  tries=0
-  while ! y=$(find_button "$2"); do
-    tries=$((tries + 1))
-    [ $tries -le 16 ] || fail "no enabled button for $1"
-    scroll_inspector 2
-  done
-  click 1280 "$y" 1
-}
-wait_for() {
-  limit=$1; what=$2; shift 2
-  n=0
-  while ! "$@" >/dev/null 2>&1; do
-    n=$((n + 1))
-    [ $n -le $((limit * 20)) ] || fail "timed out waiting for $what"
-    sleep 0.05
-  done
-}
 since() { tail -n +"$1" "$TRACE" | grep -q "$2"; }
 lines() { wc -l <"$TRACE"; }
-wt() { for d in "$STATE"/worktrees/*; do [ -d "$d" ] && echo "$d" && return 0; done; return 1; }
 wt_file_is() { d=$(wt) && [ "$(cat "$d/$1" 2>/dev/null)" = "$2" ]; }
-session_ready() { ls "$STATE"/sessions/*/agent >/dev/null 2>&1; }
 start_desktop() {
   echo "$(python3 -I -c 'import time; print(int(time.clock_gettime(time.CLOCK_MONOTONIC) * 1000))') launch" >>"$TRACE"
   LADE_DESKTOP_TRACE=$TRACE XDG_CONFIG_HOME=$T/config GTK_A11Y=none \
@@ -96,27 +32,18 @@ start_desktop() {
   DESKTOP=$!
   echo "$DESKTOP" >"$T/desktop.pid"
   pids="$pids $DESKTOP"
-  wait_for 20 "LADE window" xdotool search --onlyvisible --name '^LADE$'
-  WID=$(xdotool search --onlyvisible --name '^LADE$' | head -1)
-  x windowmove "$WID" 0 0 windowsize "$WID" $W $H
-  sleep 2
-  click 700 60 0.5
+  place_window
 }
 
 step "development host, Xvfb ${W}x${H}, release build; not the supported Mint/Cinnamon/X11 host"
 step "GTK renderer: ${GSK_RENDERER:-default (GL under Xvfb: Mesa software rendering)}"
 step "host: $(uname -srm); $(nproc) CPUs; $(awk '/MemTotal/ {print $2 " kB"}' /proc/meminfo); GTK $(pkg-config --modversion gtk4 2>/dev/null || echo '?'); commit $(git -C "$ROOT" rev-parse --short HEAD)"
-mkdir -p "$REPO" && mkdir -m 700 "$RUN"
-git -C "$REPO" init -q -b main
-git -C "$REPO" config user.email dev@example.com
-git -C "$REPO" config user.name Developer
+make_repo
 printf '# Demo\n' >"$REPO/README.md"
 awk 'BEGIN { for (i = 0; i < 2000; i++) printf "old line %036d\n", i }' >"$REPO/c-ref-diff.txt"
 git -C "$REPO" add README.md c-ref-diff.txt
 git -C "$REPO" commit -q -m initial
-Xvfb "$DPY" -screen 0 ${W}x${H}x24 -nolisten tcp >"$T/xvfb.log" 2>&1 &
-pids="$pids $!"
-sleep 1
+start_xvfb "${W}x$H"
 LADE_WORKER_DIR=$ROOT/packages/pi-worker LADE_TEST_FIXTURE_PROVIDER=1 "$BIN/laded" serve --state-dir "$STATE" --runtime-dir "$RUN" >"$T/laded.log" 2>&1 &
 LADED=$!
 echo "$LADED" >"$T/laded.pid"
