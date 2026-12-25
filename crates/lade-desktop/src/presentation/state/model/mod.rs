@@ -22,9 +22,8 @@ pub use objective::{
     SessionInfo, TargetRef, TerminalOpenAction, VerificationState, VerificationSummary, Workspace,
 };
 pub use review::{
-    Basis, ChangeList, ChangeStatus, ChangedFile, ContentNotice, ContentNoticeKind, DiffHunk,
-    DiffLine, DiffLineKind, FileContent, FileDiff, FileEncoding, FilePage, PageError, Reference,
-    ReferenceVersion, Side,
+    Basis, ChangeList, ChangeStatus, ChangedFile, ContentNotice, DiffHunk, DiffLine, DiffLineKind,
+    FileContent, FileDiff, FileEncoding, FilePage, PageError, Reference, ReferenceVersion, Side,
 };
 pub use service::{
     ConnectionState, Load, NoticeLevel, NoticeScope, ReportCode, SearchResult, SearchResultKind,

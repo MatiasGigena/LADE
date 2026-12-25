@@ -21,7 +21,6 @@ fn change_list(o: &ObjectiveId, basis: Basis, files: &[&str]) -> ChangeList {
             commit: GitId::sha1("abc"),
         },
         capture_id: None,
-        candidate_id: None,
         files: files
             .iter()
             .map(|path| ChangedFile {

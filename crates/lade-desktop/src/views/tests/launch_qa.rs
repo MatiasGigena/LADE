@@ -106,7 +106,6 @@ fn launch_qa_narrow_change_set_heading_stays_readable() {
             basis_label: "Working inspection".into(),
             target,
             capture_id: None,
-            candidate_id: None,
             files: vec![ChangedFile {
                 path: RepoPath::utf8("hello.txt"),
                 old_path: None,

@@ -17,7 +17,6 @@ fn changes(id: &ObjectiveId, files: &[(&str, ChangeStatus)]) -> StoreUpdate {
             commit: GitId::sha1("abc"),
         },
         capture_id: Some(CaptureId::new("capture")),
-        candidate_id: None,
         files: files
             .iter()
             .map(|(path, status)| ChangedFile {

@@ -65,10 +65,6 @@ pub fn change_list(
             .capture_id
             .as_ref()
             .map(|c| view::CaptureId::new(c.as_str())),
-        candidate_id: l
-            .candidate_id
-            .as_ref()
-            .map(|c| view::CandidateId::new(c.as_str())),
         files: l.files.iter().map(changed_file).collect(),
         truncated: l.truncated,
         total_files: l.total_files.value(),
@@ -79,14 +75,6 @@ pub fn change_list(
             .iter()
             .flatten()
             .map(|n| view::ContentNotice {
-                kind: match n.kind {
-                    wire::ContentNoticeKind::NestedRepository => {
-                        view::ContentNoticeKind::NestedRepository
-                    }
-                    wire::ContentNoticeKind::FilteredContent => {
-                        view::ContentNoticeKind::FilteredContent
-                    }
-                },
                 message: n.message.clone(),
                 path: n.path.as_ref().map(path),
             })

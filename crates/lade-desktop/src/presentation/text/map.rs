@@ -323,9 +323,6 @@ mod tests {
 
     fn file(text: &str) -> Vec<ViewLine> {
         file_lines(&FileContent {
-            objective_id: ObjectiveId::new("o"),
-            basis: Basis::Working,
-            path: RepoPath::utf8("a.txt"),
             side: Side::New,
             artifact_digest: ArtifactDigest::new("d"),
             total_bytes: text.len() as u64,

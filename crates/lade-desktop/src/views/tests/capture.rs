@@ -76,7 +76,6 @@ pub(super) fn populate_changes(app: &App) {
         basis_label: "Working inspection".into(),
         target,
         capture_id: None,
-        candidate_id: None,
         files: vec![
             file("src/net/retry.ts", ChangeStatus::Modified, 18, 6),
             file("src/net/errors.ts", ChangeStatus::Added, 24, 0),

@@ -684,9 +684,6 @@ impl PresentationState {
                     return Vec::new();
                 }
                 *content = ViewerContent::File(FileContent {
-                    objective_id: page.objective_id,
-                    basis: page.basis,
-                    path: page.path,
                     side: page.side,
                     artifact_digest: page.artifact_digest,
                     total_bytes: page.total_bytes,

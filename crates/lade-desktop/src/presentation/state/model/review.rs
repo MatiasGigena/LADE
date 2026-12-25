@@ -36,15 +36,8 @@ pub struct ChangedFile {
     pub filtered: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ContentNoticeKind {
-    NestedRepository,
-    FilteredContent,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContentNotice {
-    pub kind: ContentNoticeKind,
     pub message: String,
     pub path: Option<RepoPath>,
 }
@@ -56,7 +49,6 @@ pub struct ChangeList {
     pub basis_label: String,
     pub target: TargetRef,
     pub capture_id: Option<CaptureId>,
-    pub candidate_id: Option<CandidateId>,
     pub files: Vec<ChangedFile>,
     pub truncated: bool,
     /// How many files changed, which is more than `files` lists when it is `truncated`.
@@ -142,9 +134,6 @@ pub enum PageError {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileContent {
-    pub objective_id: ObjectiveId,
-    pub basis: Basis,
-    pub path: RepoPath,
     pub side: Side,
     pub artifact_digest: ArtifactDigest,
     pub total_bytes: u64,
