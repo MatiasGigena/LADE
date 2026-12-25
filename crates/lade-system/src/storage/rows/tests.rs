@@ -466,8 +466,6 @@ fn journal(n: u8, objective: ObjectiveId) -> JournalRow {
         target_branch: "main".into(),
         expected_target: sha1('c'),
         candidate_tree: sha1('d'),
-        state: JournalState::Intent,
-        result_commit: None,
         message: "Squash".into(),
         commit_time: 42,
     }
@@ -488,9 +486,8 @@ fn only_intent_journal_entries_stay_open_oldest_first() {
     );
     assert_eq!(open[0].message, "Squash");
     assert_eq!(open[0].commit_time, 42);
-    assert_eq!(open[0].state, JournalState::Intent);
     conn.execute(
-        "UPDATE integration_journal SET result_commit = 'xyz' WHERE id = ?1",
+        "UPDATE integration_journal SET expected_target = 'xyz' WHERE id = ?1",
         params![id(20).to_string()],
     )
     .expect("corrupt");
@@ -498,17 +495,7 @@ fn only_intent_journal_entries_stay_open_oldest_first() {
 }
 
 #[test]
-fn journal_states_round_trip_through_their_codes() {
-    for state in [
-        JournalState::Intent,
-        JournalState::Done,
-        JournalState::Failed,
-        JournalState::ReconciledDone,
-        JournalState::ReconciledAborted,
-    ] {
-        assert_eq!(JournalState::parse(state.as_str()).expect("parse"), state);
-    }
-    assert_corrupt(JournalState::parse("pending"), "journal state");
+fn operation_states_round_trip_through_their_codes() {
     for state in [
         OperationState::Pending,
         OperationState::Uncertain,

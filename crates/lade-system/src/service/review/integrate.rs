@@ -297,8 +297,6 @@ fn integration_journal(oid: ObjectiveId, st: &ObjState, plan: &IntegrationPlan) 
         target_branch: record.integration_target.as_str().to_string(),
         expected_target: plan.expected_target.clone(),
         candidate_tree: plan.candidate_tree.clone(),
-        state: JournalState::Intent,
-        result_commit: None,
         message: format!(
             "{}\n\nIntegrated by LADE from objective {oid} (candidate {}).",
             record.title.as_str(),
