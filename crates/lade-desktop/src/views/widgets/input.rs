@@ -182,7 +182,6 @@ pub fn bounded_text(view: &gtk::TextView, min: i32, max: i32) -> gtk::ScrolledWi
         .min_content_height(min)
         .max_content_height(max)
         .propagate_natural_height(true)
-        .overlay_scrolling(true)
         .child(view)
         .build();
     scroll.set_overflow(gtk::Overflow::Hidden);

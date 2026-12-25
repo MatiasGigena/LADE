@@ -576,7 +576,6 @@ pub fn resources_section(controller: &Rc<Controller>) -> gtk::Box {
         &["mono", "meta"],
         gtk::pango::EllipsizeMode::Start,
     );
-    dir.set_tooltip_text(Some(&inventory.profile_dir));
     s.append(&field("Profile", &dir));
     if inventory.entries.is_empty() {
         s.append(&label(

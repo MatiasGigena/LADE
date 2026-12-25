@@ -407,7 +407,6 @@ pub fn sign_text(sign: &str, text: &str) -> gtk::Box {
     let text_label = label(text, &[]);
     text_label.set_hexpand(true);
     row.append(&text_label);
-    set_accessible_label(&row, text);
     row
 }
 
@@ -446,11 +445,7 @@ pub fn action_row(
         ActionAvailability::Disabled { reason } => {
             button.set_sensitive(false);
             button.set_tooltip_text(Some(reason));
-            for class in classes {
-                if *class == "primary" {
-                    button.remove_css_class("primary");
-                }
-            }
+            button.remove_css_class("primary");
             let why = label(reason, &["meta"]);
             set_accessible_description(&button, reason);
             row.append(&why);

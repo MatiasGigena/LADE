@@ -156,7 +156,6 @@ impl TerminalPane {
         probe.set_hexpand(true);
         probe.set_vexpand(true);
         probe.set_can_target(false);
-        probe.set_focusable(false);
         let overlay = gtk::Overlay::new();
         overlay.set_child(Some(&probe));
         overlay.add_overlay(&body);

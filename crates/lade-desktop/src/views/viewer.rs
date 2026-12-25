@@ -168,13 +168,10 @@ fn code_view(buffer: &sourceview5::Buffer) -> sourceview5::View {
     view.set_editable(false);
     view.set_cursor_visible(true);
     view.set_monospace(true);
-    view.set_show_line_numbers(false);
-    view.set_highlight_current_line(false);
     view.set_tab_width(4);
     view.set_pixels_above_lines(3);
     view.set_pixels_below_lines(3);
     view.set_left_margin(8);
-    view.set_wrap_mode(gtk::WrapMode::None);
     view.add_css_class("code-view");
     view
 }
@@ -480,7 +477,6 @@ impl Viewer {
 
     fn render_no_file(&self) {
         self.path_label.set_text("");
-        self.root.set_sensitive(true);
         self.toolbar.set_visible(false);
         self.selection_label.set_visible(false);
         widgets::clear(&self.message);

@@ -41,7 +41,6 @@ impl Dialog {
             .modal(true)
             .title(title)
             .default_width(width.min(available_width))
-            .resizable(true)
             .build();
         window.set_transient_for(parent.as_ref());
         window.add_css_class("lade-dialog");
@@ -64,7 +63,6 @@ impl Dialog {
         outer.append(&scroll);
         let buttons = hbox(space::ITEM);
         buttons.add_css_class("dialog-footer");
-        buttons.set_halign(gtk::Align::Fill);
         let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         spacer.set_hexpand(true);
         buttons.append(&spacer);
