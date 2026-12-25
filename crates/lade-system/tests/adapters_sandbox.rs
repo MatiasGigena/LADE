@@ -319,7 +319,8 @@ except (OSError, ValueError):
 
 /// Inside the sandbox the process limit holds as soft and hard limit, counts only the sandbox's
 /// processes (the user has more than the limit outside), stops forks with `EAGAIN` and cannot be
-/// raised again.
+/// raised again. With a limit of 1 the program still starts, so the gate forks nothing after
+/// lowering the limit.
 #[test]
 fn process_limit_is_enforced_inside_the_sandbox_and_cannot_be_raised() {
     let Some(tools) = sandbox_tools() else { return };
@@ -327,36 +328,37 @@ fn process_limit_is_enforced_inside_the_sandbox_and_cannot_be_raised() {
         return skip_without_sandbox("/usr/bin/python3 is not installed");
     }
     let tmp = TempDir::new("sbx-nproc");
-    let limits = Limits {
-        processes: 32,
-        ..Limits::VERIFICATION
-    };
-    let mut spec = SandboxSpec::new(
-        vec![
-            "/usr/bin/python3".into(),
-            "-I".into(),
-            "-c".into(),
-            FORKS.into(),
-        ],
-        tmp.path(),
-        limits,
-    )
-    .unwrap();
-    spec.rw_bind(tmp.path()).unwrap();
     let _busy = ExtraThreads::spawn(64);
-    let outcome = run(&tools, &spec);
-    let out = String::from_utf8_lossy(&outcome.output_tail);
-    assert_eq!(outcome.exit_code, Some(0), "{out}");
-    assert!(out.contains("nproc=32/32\n"), "{out}");
-    let forked: u32 = out
-        .split("forked=")
-        .nth(1)
-        .and_then(|s| s.split(' ').next()?.parse().ok())
-        .unwrap_or(u32::MAX);
     // The program itself and the PID-namespace init also count.
-    assert!((24..32).contains(&forked), "{out}");
-    assert!(out.contains("error=EAGAIN\n"), "{out}");
-    assert!(out.contains("raise_refused\n"), "{out}");
+    for (limit, expected_forks) in [(1, 0..1), (32, 24..32)] {
+        let mut spec = SandboxSpec::new(
+            vec![
+                "/usr/bin/python3".into(),
+                "-I".into(),
+                "-c".into(),
+                FORKS.into(),
+            ],
+            tmp.path(),
+            Limits {
+                processes: limit,
+                ..Limits::VERIFICATION
+            },
+        )
+        .unwrap();
+        spec.rw_bind(tmp.path()).unwrap();
+        let outcome = run(&tools, &spec);
+        let out = String::from_utf8_lossy(&outcome.output_tail);
+        assert_eq!(outcome.exit_code, Some(0), "limit {limit}: {out}");
+        assert!(out.contains(&format!("nproc={limit}/{limit}\n")), "{out}");
+        let forked: u32 = out
+            .split("forked=")
+            .nth(1)
+            .and_then(|s| s.split(' ').next()?.parse().ok())
+            .unwrap_or(u32::MAX);
+        assert!(expected_forks.contains(&forked), "{out}");
+        assert!(out.contains("error=EAGAIN\n"), "{out}");
+        assert!(out.contains("raise_refused\n"), "{out}");
+    }
 }
 
 #[test]
@@ -445,72 +447,6 @@ fn writes_outside_the_writable_bind_fail() {
     assert_eq!(fs::read(rw.join("inside")).unwrap(), b"ok\n");
     assert!(!ro.join("f").exists() && !unbound.join("f").exists());
     assert!(!Path::new("/usr/lade-test").exists() && !Path::new("/lade-test").exists());
-}
-
-#[test]
-fn process_limit_is_applied_inside_the_user_namespace_and_enforced() {
-    let Some(tools) = sandbox_tools() else { return };
-    if !Path::new("/usr/bin/python3").is_file() {
-        return skip_without_sandbox("/usr/bin/python3 is not installed");
-    }
-    for limit in [1, 16] {
-        let script = r#"
-import errno, os, resource, sys
-limit = int(sys.argv[1])
-assert resource.getrlimit(resource.RLIMIT_NPROC) == (limit, limit)
-if os.getuid() == 0:
-    print("root is exempt from RLIMIT_NPROC")
-    sys.exit(0)
-reader, writer = os.pipe()
-children = []
-denied = False
-try:
-    for _ in range(32):
-        try:
-            pid = os.fork()
-        except OSError as error:
-            assert error.errno == errno.EAGAIN, error
-            denied = True
-            break
-        if pid == 0:
-            os.close(writer)
-            os.read(reader, 1)
-            os._exit(0)
-        children.append(pid)
-finally:
-    os.close(writer)
-    os.close(reader)
-    for pid in children:
-        os.waitpid(pid, 0)
-assert denied, "process limit was not enforced"
-assert len(children) < limit, children
-if limit > 1:
-    assert children, "host processes consumed the sandbox process budget"
-print("process limit enforced")
-"#;
-        let spec = SandboxSpec::new(
-            vec![
-                "/usr/bin/python3".into(),
-                "-I".into(),
-                "-c".into(),
-                script.into(),
-                limit.to_string().into(),
-            ],
-            Path::new("/"),
-            Limits {
-                processes: limit,
-                ..Limits::VERIFICATION
-            },
-        )
-        .unwrap();
-        let outcome = run(&tools, &spec);
-        assert_eq!(
-            outcome.exit_code,
-            Some(0),
-            "limit {limit}: {}",
-            String::from_utf8_lossy(&outcome.output_tail)
-        );
-    }
 }
 
 #[test]
