@@ -477,13 +477,6 @@ fn input_and_launch_windows_recover_without_replay() {
     assert!(git(&env.repo, &["status", "--porcelain"]).is_empty());
 }
 
-fn sleepers(marker: &str) -> usize {
-    processes_mentioning(&format!("sleep\0{marker}"))
-        .into_iter()
-        .filter(|pid| fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|c| c == "sleep\n"))
-        .count()
-}
-
 #[test]
 fn killing_the_service_ends_four_executions_and_their_terminals() {
     if !sandbox_works() {

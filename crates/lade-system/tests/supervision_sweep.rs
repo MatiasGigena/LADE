@@ -10,10 +10,9 @@ mod adapters_support;
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use adapters_support::{TempDir, sandbox_tools};
+use adapters_support::{TempDir, sandbox_tools, sleepers, wait_until};
 use lade_system::adapters::sandbox::{Limits, VerificationLaunch, verification_spec};
 use lade_system::supervision::sweep::{
     PidRecord, SweepReport, kill_marked, read_pidfile, sandbox_marker, sweep_stale, write_pidfile,
@@ -31,31 +30,6 @@ fn child_of(parent: u32) -> Option<u32> {
         .flatten()
         .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
         .find(|pid| stat_fields(*pid).is_some_and(|f| f[1] == parent.to_string()))
-}
-
-fn sleepers(marker: &str) -> usize {
-    let expected = format!("sleep\0{marker}\0").into_bytes();
-    fs::read_dir("/proc")
-        .unwrap()
-        .flatten()
-        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
-        .filter(|pid| {
-            stat_fields(*pid).is_some_and(|f| f[0] != "Z")
-                && fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|c| c == "sleep\n")
-                && fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| c.ends_with(&expected))
-        })
-        .count()
-}
-
-fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool) -> bool {
-    let start = Instant::now();
-    while start.elapsed() < timeout {
-        if condition() {
-            return true;
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
-    condition()
 }
 
 #[test]

@@ -17,7 +17,7 @@ use std::sync::{Arc, Barrier};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use adapters_support::{TempDir, sandbox_tools, skip_without_sandbox};
+use adapters_support::{TempDir, sandbox_tools, skip_without_sandbox, sleepers, wait_until};
 use lade_system::adapters::sandbox::{
     Limits, RunOutcome, SandboxError, SandboxSpec, SandboxTools, VerificationLaunch, WorkerLaunch,
     run_bounded, sandbox_available, verification_spec, worker_spec,
@@ -259,35 +259,6 @@ fn blocked_at_gate(outer: u32) -> bool {
                 .is_ok_and(|c| c.split(|b| *b == 0).any(|arg| arg == b"lade-gate"))
         })
         .any(|pid| descends(pid) && stat(pid).and_then(|s| field(&s, 0)).as_deref() == Some("S"))
-}
-
-fn processes_with(marker: &str) -> Vec<u32> {
-    let expected = format!("sleep\0{marker}\0").into_bytes();
-    fs::read_dir("/proc")
-        .unwrap()
-        .flatten()
-        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
-        .filter(|pid| {
-            let running = fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| {
-                s.rsplit(") ")
-                    .next()
-                    .is_some_and(|rest| !rest.starts_with('Z'))
-            });
-            running
-                && fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| c.ends_with(&expected))
-        })
-        .collect()
-}
-
-fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool) -> bool {
-    let start = Instant::now();
-    while start.elapsed() < timeout {
-        if condition() {
-            return true;
-        }
-        thread::sleep(Duration::from_millis(50));
-    }
-    condition()
 }
 
 /// Extra threads of this user, alive until dropped: `RLIMIT_NPROC` counts every thread.
@@ -596,9 +567,9 @@ fn timeout_kills_the_sandbox_and_detached_descendants() {
     assert!(String::from_utf8_lossy(&outcome.output_tail).contains("started"));
     assert_eq!(outcome.signal, Some(9));
     assert!(
-        wait_until(Duration::from_secs(5), || processes_with(marker).is_empty()),
+        wait_until(Duration::from_secs(5), || sleepers(marker) == 0),
         "descendants survived: {:?}",
-        processes_with(marker)
+        sleepers(marker)
     );
 }
 
@@ -614,14 +585,11 @@ fn killing_the_sandbox_or_its_supervisor_kills_descendants() {
         .stderr(Stdio::null());
     let (mut child, mut gate) = cmd.spawn().unwrap();
     gate.open().unwrap();
-    assert!(wait_until(Duration::from_secs(10), || !processes_with(
-        marker
-    )
-    .is_empty()));
+    assert!(wait_until(Duration::from_secs(10), || sleepers(marker) > 0));
     child.kill().unwrap();
     child.wait().unwrap();
     assert!(
-        wait_until(Duration::from_secs(5), || processes_with(marker).is_empty()),
+        wait_until(Duration::from_secs(5), || sleepers(marker) == 0),
         "descendants survived bwrap kill"
     );
 
@@ -641,14 +609,11 @@ fn killing_the_sandbox_or_its_supervisor_kills_descendants() {
         })
         .unwrap();
     gate.open().unwrap();
-    assert!(wait_until(Duration::from_secs(10), || !processes_with(
-        marker
-    )
-    .is_empty()));
+    assert!(wait_until(Duration::from_secs(10), || sleepers(marker) > 0));
     supervisor.kill().unwrap();
     supervisor.wait().unwrap();
     assert!(
-        wait_until(Duration::from_secs(5), || processes_with(marker).is_empty()),
+        wait_until(Duration::from_secs(5), || sleepers(marker) == 0),
         "descendants survived supervisor loss"
     );
 }

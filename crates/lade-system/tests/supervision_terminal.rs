@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use adapters_support::{TempDir, sandbox_tools, skip_without_sandbox};
+use adapters_support::{TempDir, sandbox_tools, skip_without_sandbox, sleepers, wait_until};
 use lade_system::adapters::sandbox::SandboxTools;
 use lade_system::supervision::terminal::{RING_BYTES, Terminal, TerminalRequest};
 
@@ -74,32 +74,6 @@ fn run(terminal: &Terminal, line: &str, needle: &str) -> String {
     terminal.write(format!("{line}\n").as_bytes()).unwrap();
     read_until(terminal, &mut seen, needle);
     seen
-}
-
-fn sleepers(marker: &str) -> usize {
-    let expected = format!("sleep\0{marker}\0").into_bytes();
-    fs::read_dir("/proc")
-        .unwrap()
-        .flatten()
-        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
-        .filter(|pid| {
-            let live = fs::read_to_string(format!("/proc/{pid}/stat"))
-                .is_ok_and(|s| s.rsplit(") ").next().is_some_and(|r| !r.starts_with('Z')));
-            live && fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|c| c == "sleep\n")
-                && fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| c.ends_with(&expected))
-        })
-        .count()
-}
-
-fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool) -> bool {
-    let start = Instant::now();
-    while start.elapsed() < timeout {
-        if condition() {
-            return true;
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
-    condition()
 }
 
 #[test]

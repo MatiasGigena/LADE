@@ -566,13 +566,6 @@ fn storage_pressure_warns_then_refuses_new_writers_and_keeps_history() {
     service.shutdown();
 }
 
-fn sleepers(marker: &str) -> usize {
-    processes_mentioning(&format!("sleep\0{marker}"))
-        .into_iter()
-        .filter(|pid| fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|c| c == "sleep\n"))
-        .count()
-}
-
 #[test]
 fn client_crash_kills_four_terminals_while_four_agents_keep_running() {
     if !sandbox_works() {

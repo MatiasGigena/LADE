@@ -16,7 +16,7 @@ use std::sync::mpsc::{Receiver, sync_channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use adapters_support::{TempDir, git, init_repo, sandbox_tools, skip_without_sandbox};
+use adapters_support::{TempDir, git, init_repo, sandbox_tools, skip_without_sandbox, wait_until};
 use lade_protocol::types::{DeliveryMode, Id, Model};
 use lade_protocol::worker::{TurnState, WorkerBody};
 use lade_system::adapters::sandbox::WORKER_LIMITS;
@@ -176,17 +176,6 @@ fn alive(pid: u32) -> bool {
             .next()
             .is_some_and(|rest| !rest.starts_with('Z'))
     })
-}
-
-fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool) -> bool {
-    let start = Instant::now();
-    while start.elapsed() < timeout {
-        if condition() {
-            return true;
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
-    condition()
 }
 
 #[test]
