@@ -10,6 +10,7 @@ mod adapters_support;
 use std::ffi::OsString;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
@@ -368,48 +369,96 @@ fn laded_credentials_without_a_secret_service_points_to_the_credentials_file() {
     assert!(!fake.dir().join(".config").exists());
 }
 
-#[test]
-fn an_interrupt_at_the_hidden_key_prompt_restores_the_terminal_echo() {
-    let fake = FakeSecretTool::new("ss-interrupt");
-    let controller =
-        openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC).unwrap();
-    grantpt(&controller).unwrap();
-    unlockpt(&controller).unwrap();
-    let terminal = ioctl_tiocgptpeer(
-        &controller,
-        OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC,
-    )
-    .unwrap();
-    let echoes = || {
-        tcgetattr(&terminal)
+/// `laded credentials set openai` waiting at its hidden prompt on a pseudo-terminal.
+struct KeyPrompt {
+    controller: OwnedFd,
+    terminal: OwnedFd,
+    child: Child,
+}
+
+impl KeyPrompt {
+    fn open(fake: &FakeSecretTool) -> Self {
+        let controller =
+            openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC).unwrap();
+        grantpt(&controller).unwrap();
+        unlockpt(&controller).unwrap();
+        let terminal = ioctl_tiocgptpeer(
+            &controller,
+            OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC,
+        )
+        .unwrap();
+        // The terminal must control the session for Ctrl-C to raise a signal.
+        let mut child = Command::new("setsid")
+            .arg("--ctty")
+            .arg(env!("CARGO_BIN_EXE_laded"))
+            .args(["credentials", "set", "openai"])
+            .env_clear()
+            .env("PATH", format!("{}:/usr/bin:/bin", fake.dir().display()))
+            .env("HOME", fake.dir())
+            .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent")
+            .stdin(terminal.try_clone().unwrap())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut prompt = [0; 41];
+        child
+            .stderr
+            .as_mut()
+            .unwrap()
+            .read_exact(&mut prompt)
+            .unwrap();
+        assert_eq!(&prompt, b"OPENAI_API_KEY for openai (input hidden):");
+        Self {
+            controller,
+            terminal,
+            child,
+        }
+    }
+
+    fn echoes(&self) -> bool {
+        tcgetattr(&self.terminal)
             .unwrap()
             .local_modes
             .contains(LocalModes::ECHO)
-    };
-    // The terminal must control the session for Ctrl-C to raise a signal.
-    let mut child = Command::new("setsid")
-        .arg("--ctty")
-        .arg(env!("CARGO_BIN_EXE_laded"))
-        .args(["credentials", "set", "openai"])
-        .env_clear()
-        .env("PATH", format!("{}:/usr/bin:/bin", fake.dir().display()))
-        .env("HOME", fake.dir())
-        .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent")
-        .stdin(terminal.try_clone().unwrap())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut prompt = [0; 41];
-    let mut stderr = child.stderr.take().unwrap();
-    stderr.read_exact(&mut prompt).unwrap();
-    assert_eq!(&prompt, b"OPENAI_API_KEY for openai (input hidden):");
-    assert!(!echoes());
+    }
 
-    rustix::io::write(&controller, b"sk-partial\x03").unwrap();
-    let status = child.wait().unwrap();
-    assert!(echoes(), "{status}");
+    fn type_keys(&self, keys: &[u8]) {
+        fs::File::from(self.controller.try_clone().unwrap())
+            .write_all(keys)
+            .unwrap();
+    }
+}
+
+#[test]
+fn an_interrupt_at_the_hidden_key_prompt_restores_the_terminal_echo() {
+    let fake = FakeSecretTool::new("ss-interrupt");
+    let mut prompt = KeyPrompt::open(&fake);
+    assert!(!prompt.echoes());
+
+    prompt.type_keys(b"sk-partial\x03");
+    let status = prompt.child.wait().unwrap();
+    assert!(prompt.echoes(), "{status}");
     assert_eq!(status.code(), Some(130));
+    assert!(fake.calls().is_empty());
+}
+
+#[test]
+fn a_key_the_terminal_cut_short_is_refused() {
+    let fake = FakeSecretTool::new("ss-long-line");
+    let mut prompt = KeyPrompt::open(&fake);
+
+    prompt.type_keys(&[b"k".repeat(5000), b"\n".to_vec()].concat());
+    let mut stderr = String::new();
+    prompt
+        .child
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut stderr)
+        .unwrap();
+    assert_eq!(prompt.child.wait().unwrap().code(), Some(65), "{stderr}");
+    assert!(stderr.contains("pipe the key on stdin"), "{stderr}");
     assert!(fake.calls().is_empty());
 }
 

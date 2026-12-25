@@ -87,6 +87,9 @@ fn parse_credentials(
     Ok((action, provider.to_owned(), variable))
 }
 
+/// The longest terminal line the kernel keeps; it silently drops the rest.
+const TERMINAL_LINE_BYTES: usize = 4095;
+
 /// The terminal on stdin without echo, restored on drop. The interrupt and quit keys end the line
 /// like Enter does, instead of raising a signal that would kill the process before the drop.
 struct EchoOff(Termios);
@@ -148,6 +151,10 @@ fn read_key(variable: &str, provider: &str) -> Result<Vec<u8>, ExitCode> {
         if matches!(read, Ok(false)) {
             eprintln!("laded: cancelled; nothing was stored");
             return Err(ExitCode::from(130));
+        }
+        if key.len() >= TERMINAL_LINE_BYTES {
+            eprintln!("laded: the terminal cuts lines this long; pipe the key on stdin instead");
+            return Err(ExitCode::from(65));
         }
         read.map(drop)
     } else {

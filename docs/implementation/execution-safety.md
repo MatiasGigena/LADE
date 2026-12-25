@@ -373,7 +373,7 @@ Secret Service lookups:
   fallback is created).
 - **Storing:** `laded credentials set <provider> [--variable NAME]` reads the key from stdin (a terminal: one line
   with echo off; otherwise everything piped in, one trailing newline dropped), refuses empty or multi-line values and
-  ones over 64 KiB (exit 65), and runs `secret-tool store --label "LADE <provider> <NAME>" service lade provider
+  ones over 64 KiB (exit 65; a terminal line of 4,095 bytes or more too, because the kernel cuts it), and runs `secret-tool store --label "LADE <provider> <NAME>" service lade provider
   <id> variable <NAME>` with the key on its stdin (60 s bound for a possible unlock prompt). The variable defaults
   to the provider's first one and must be one of the provider's variables (or a `LADE_PROVIDER_*` name for a
   custom provider, where `--variable` is required). Ctrl-C at the prompt restores the terminal and exits 130 without
@@ -391,7 +391,8 @@ call, and the CLI (stdin only, refusals, clear, unavailable → exit 69 and no f
 disposable HOME and runs `laded credentials set`, a launch-path lookup, a locked collection (lookup, store and clear
 report the lock), unlock, and `laded credentials clear` against the real `secret-tool` (skipped with the reason when
 `secret-tool`, `gnome-keyring-daemon`, `dbus-daemon` or `dbus-send` is missing; it ran on the development host).
-`an_interrupt_at_the_hidden_key_prompt_restores_the_terminal_echo` covers the terminal prompt on a pseudo-terminal.
+`an_interrupt_at_the_hidden_key_prompt_restores_the_terminal_echo` and
+`a_key_the_terminal_cut_short_is_refused` cover the terminal prompt on a pseudo-terminal.
 
 The released key is readable by the worker process and every tool it runs inside the sandbox (in-process exposure
 accepted by the permissions decision): the Secret Service protects the key **at rest**, not inside the sandbox.
