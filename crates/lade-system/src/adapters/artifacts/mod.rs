@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use lade_core::domain::inspection::ArtifactDigest;
 use sha2::{Digest as _, Sha256};
 
-use crate::support::fs::ensure_private_dir;
+use crate::support::fs::{RemoveOnDrop, ensure_private_dir};
 use crate::support::hex;
 
 pub const MAX_ARTIFACT_PAGE: usize = 1 << 20;
@@ -182,7 +182,7 @@ impl ArtifactStore {
             .mode(0o600)
             .open(&tmp_path)
             .map_err(io_err("create_tmp"))?;
-        let _cleanup = RemoveOnDrop(&tmp_path);
+        let _cleanup = RemoveOnDrop(vec![tmp_path.clone()]);
         let mut hasher = Sha256::new();
         let mut buf = vec![0u8; CHUNK];
         loop {
@@ -291,12 +291,4 @@ impl ArtifactStore {
 )]
 fn digest_of(hasher: Sha256) -> ArtifactDigest {
     ArtifactDigest::parse(&hex(&hasher.finalize())).expect("a SHA-256 hash is a valid digest")
-}
-
-struct RemoveOnDrop<'a>(&'a Path);
-
-impl Drop for RemoveOnDrop<'_> {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(self.0);
-    }
 }

@@ -7,9 +7,10 @@ use std::path::{Path, PathBuf};
 
 use super::command::GitCommand;
 use super::{
-    Diagnostics, GitError, GitId, MIN_CHECK_ATTR_SOURCE_VERSION, RemoveOnDrop, RepoPath,
-    Repository, Result, Worktree, unique_suffix,
+    Diagnostics, GitError, GitId, MIN_CHECK_ATTR_SOURCE_VERSION, RepoPath, Repository, Result,
+    Worktree, unique_suffix,
 };
+use crate::support::fs::RemoveOnDrop;
 
 impl Repository {
     /// Writes a tree of everything in `worktree` (tracked, untracked and modified files, with
