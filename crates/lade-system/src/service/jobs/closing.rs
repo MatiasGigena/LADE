@@ -72,6 +72,7 @@ pub fn cleanup(
             }
             Err(GitError::WorktreeNotFound) => {
                 let _ = fs::remove_dir_all(path);
+                let _ = repo.worktree_forget(path);
             }
             Err(e) => return Err(git_rejection(e)),
         }

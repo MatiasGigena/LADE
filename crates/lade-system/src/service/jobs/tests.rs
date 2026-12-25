@@ -251,6 +251,15 @@ fn cleanup_keeps_unsaved_work_unless_forced_then_removes_worktree_and_branch() {
     cleanup(&repo, Some(&clean), Some("lade/clean"), &scratch, false)
         .expect("a worktree matching its branch needs no confirmation");
     assert!(!clean.exists());
+    let deleted = worktree(&path, "lade/deleted");
+    let users = worktree(&path, "users");
+    for dir in [&deleted, &users] {
+        fs::remove_dir_all(dir).expect("delete by hand");
+    }
+    cleanup(&repo, Some(&deleted), Some("lade/deleted"), &scratch, false).expect("already gone");
+    let listed = run_git(&path, &["worktree", "list", "--porcelain"]);
+    assert!(!listed.contains("deleted"), "{listed}");
+    assert!(listed.contains("users"), "only its own record: {listed}");
     let stray = root.path().join("not-a-worktree");
     fs::create_dir(&stray).expect("stray");
     cleanup(&repo, Some(&stray), None, &scratch, false).expect("a stray directory is removed");

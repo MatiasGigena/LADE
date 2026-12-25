@@ -329,6 +329,7 @@ impl Service {
                     let _ = ws.repo.worktree_remove(&worktree, true);
                 }
                 let _ = fs::remove_dir_all(&path);
+                let _ = ws.repo.worktree_forget(&path);
                 let _ = ws
                     .repo
                     .delete_ref_cas(&format!("refs/heads/{}", branch.name), &branch.commit);

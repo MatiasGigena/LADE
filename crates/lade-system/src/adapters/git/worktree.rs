@@ -108,8 +108,7 @@ impl Repository {
         })
     }
 
-    /// Removes a linked work tree (only pruning its record when its directory is gone);
-    /// `force` also discards uncommitted changes.
+    /// Removes a linked work tree; `force` also discards uncommitted changes.
     ///
     /// # Errors
     ///
@@ -120,12 +119,6 @@ impl Repository {
             return Err(GitError::InvalidArgument {
                 what: "main worktree",
             });
-        }
-        if !worktree.path().exists() {
-            self.git("worktree-prune")
-                .args(["worktree", "prune"])
-                .run()?;
-            return Ok(());
         }
         restore_gitfile(worktree)?;
         let mut cmd = self.git("worktree-remove").args(["worktree", "remove"]);
@@ -144,6 +137,21 @@ impl Repository {
                 stderr: out.stderr,
             })
         }
+    }
+
+    /// Removes the record of the linked work tree at `path`, whose directory is gone. Unlike
+    /// `git worktree prune` it leaves the records of the developer's own missing work trees.
+    ///
+    /// # Errors
+    ///
+    /// Returns a command error when no work tree is recorded at `path` or its record cannot be
+    /// removed.
+    pub fn worktree_forget(&self, path: &Path) -> Result<()> {
+        self.git("worktree-forget")
+            .args(["worktree", "remove"])
+            .arg(path)
+            .run()
+            .map(drop)
     }
 
     /// Points a linked work tree's `HEAD` at `branch` and resets its index to `commit` after

@@ -229,6 +229,13 @@ fn crash_while_verifying(env: &Env, objective: &Id, freeze_op: &Id, branch: &str
     }
     crashed(&mut daemon, client, "verify.copy");
     assert_eq!(refs(&env.repo, "refs/heads/lade/verify/").len(), 1);
+    let gone = env.root.path().join("state/verify/gone");
+    let gone_path = gone.to_str().unwrap();
+    git(
+        &env.repo,
+        &["worktree", "add", "-q", "-b", "lade/verify/gone", gone_path],
+    );
+    fs::remove_dir_all(&gone).unwrap();
 }
 
 /// The interrupted check is cleaned away; crashes after the integration intent and again once
@@ -242,6 +249,8 @@ fn crash_while_integrating(env: &Env, objective: &Id, main_before: &str) {
         VerificationState::Interrupted
     );
     assert!(refs(&env.repo, "refs/heads/lade/verify/").is_empty());
+    let worktrees = git(&env.repo, &["worktree", "list", "--porcelain"]);
+    assert!(!worktrees.contains("/verify/"), "{worktrees}");
     assert_eq!(
         fs::read_dir(env.root.path().join("state/verify"))
             .unwrap()
