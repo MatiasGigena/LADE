@@ -67,7 +67,6 @@ fn auth_label(auth: wire::ProviderAuth) -> &'static str {
 
 pub fn catalog(c: &wire::ModelCatalog) -> Catalog {
     Catalog {
-        sdk_version: c.sdk_version.clone(),
         providers: c
             .providers
             .iter()
@@ -109,9 +108,7 @@ pub fn session(s: &wire::SessionState) -> (ObjectiveId, SessionState) {
             generation: s.generation.value(),
             model: model(&s.model),
             thinking: thinking(s.thinking),
-            association_revision: s.association_revision.as_ref().map(wt::Counter::value),
             pi_session_id: s.pi_session_id.clone(),
-            leaf_id: s.leaf_id.clone(),
         },
     )
 }

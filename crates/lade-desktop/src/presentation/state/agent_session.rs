@@ -157,7 +157,6 @@ impl ModelInfo {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Catalog {
-    pub sdk_version: String,
     pub providers: Vec<ProviderInfo>,
     pub error: Option<String>,
 }
@@ -180,9 +179,7 @@ pub struct SessionState {
     pub generation: u64,
     pub model: ModelRef,
     pub thinking: ThinkingLevel,
-    pub association_revision: Option<u64>,
     pub pi_session_id: Option<String>,
-    pub leaf_id: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -728,9 +725,7 @@ mod tests {
             generation,
             model: ModelRef::new("lade-fixture", "scripted"),
             thinking: ThinkingLevel::Off,
-            association_revision: Some(1),
             pi_session_id: None,
-            leaf_id: None,
         };
         state.apply(AgentSessionUpdate::Session {
             objective_id: objective.clone(),
@@ -898,7 +893,6 @@ mod tests {
     fn with_catalog(providers: Vec<ProviderInfo>, error: Option<&str>) -> AgentSessionState {
         AgentSessionState {
             catalog: Some(Catalog {
-                sdk_version: "1".into(),
                 providers,
                 error: error.map(str::to_owned),
             }),

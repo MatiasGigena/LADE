@@ -511,7 +511,6 @@ mod tests {
             models: 1,
         };
         let mut catalog = Catalog {
-            sdk_version: "1".into(),
             providers: vec![
                 provider(ProviderStatus::MissingCredentials),
                 provider(ProviderStatus::Restricted),

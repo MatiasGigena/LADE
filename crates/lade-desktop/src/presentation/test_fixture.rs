@@ -619,7 +619,6 @@ fn agent_session_fixture() -> Vec<StoreUpdate> {
         };
     vec![
         StoreUpdate::AgentSession(AgentSessionUpdate::Catalog(Catalog {
-            sdk_version: "1.11.0".into(),
             providers: vec![
                 provider(
                     "test-provider",
@@ -661,9 +660,7 @@ fn agent_session_fixture() -> Vec<StoreUpdate> {
                 generation: 2,
                 model: model(),
                 thinking: ThinkingLevel::Off,
-                association_revision: Some(2),
                 pi_session_id: Some("01a12924-dd29-706e-adf1-5c643ac92a8a".into()),
-                leaf_id: None,
             },
         }),
         StoreUpdate::AgentSession(AgentSessionUpdate::Inventory(Inventory {
