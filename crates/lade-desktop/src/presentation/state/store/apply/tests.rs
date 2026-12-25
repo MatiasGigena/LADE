@@ -2,10 +2,11 @@ use lade_protocol::client::ErrorCode;
 
 use super::*;
 use crate::presentation::state::agent_session::AgentSessionUpdate;
+use crate::presentation::state::drafts::DraftEditor;
 use crate::presentation::state::model::{
-    ActivityItemId, ArtifactDigest, Attention, CandidateId, ChangeStatus, ChangedFile, DiffHunk,
-    FileEncoding, GitId, Lifecycle, NoticeLevel, PageError, Reference, Side, TargetRef,
-    WorkspaceId,
+    ActivityItemId, ArtifactDigest, Attention, CandidateId, CaptureId, ChangeStatus, ChangedFile,
+    DiffHunk, FileEncoding, GitId, Lifecycle, NoticeLevel, PageError, Reference, ReferenceVersion,
+    SessionId, Side, TargetRef, WorkspaceId,
 };
 use crate::presentation::state::store::ViewerKey;
 use crate::presentation::state::store::tests::{item, summary};
@@ -87,43 +88,33 @@ fn page_failed(o: &ObjectiveId, offset: u64, message: &str) -> StoreUpdate {
     }
 }
 
+fn local_draft(o: &ObjectiveId, id: &DraftId) -> DraftEditor {
+    let reference = Reference {
+        artifact_digest: ArtifactDigest::new("digest"),
+        path: RepoPath::utf8("a.txt"),
+        version: ReferenceVersion::Working {
+            capture_id: CaptureId::new("cap"),
+        },
+        side: Side::New,
+        byte_start: 0,
+        byte_end: 1,
+        selected_text: "a".into(),
+        line_hint: Some(1),
+    };
+    DraftEditor::new_local(id.clone(), o.clone(), SessionId::new("s"), reference)
+}
+
 #[test]
 fn file_pages_advance_by_the_reply_length() {
-    use crate::presentation::state::model::{
-        ArtifactDigest, FileEncoding, FilePage, RepoPath, Side,
-    };
     let mut state = PresentationState::default();
     let o = ObjectiveId::new("o");
-    let path = RepoPath::utf8("a.txt");
-    state.viewer.key = Some(ViewerKey {
-        objective_id: o.clone(),
-        basis: Basis::Working,
-        path: path.clone(),
-        mode: ViewerMode::FullFile,
-        side: Side::New,
-    });
-    let page = |offset: u64, length: u64, text: &str, eof: bool| {
-        StoreUpdate::FilePage(FilePage {
-            objective_id: o.clone(),
-            basis: Basis::Working,
-            path: path.clone(),
-            side: Side::New,
-            artifact_digest: ArtifactDigest::new("d"),
-            total_bytes: 10,
-            offset,
-            length,
-            encoding: FileEncoding::Utf8,
-            text: Some(text.into()),
-            eof,
-            version_label: "working".into(),
-        })
-    };
-    state.apply(page(0, 6, "héllo", false));
+    state.viewer.key = Some(viewer_key(&o, "a.txt", ViewerMode::FullFile));
+    state.apply(file_page(&o, "d", 0, "héllo", false));
     let ViewerContent::File(content) = &state.viewer.content else {
         panic!("file content");
     };
     assert_eq!(content.loaded_bytes, 6);
-    state.apply(page(6, 4, "rest", true));
+    state.apply(file_page(&o, "d", 6, "rest", true));
     let ViewerContent::File(content) = &state.viewer.content else {
         panic!("file content");
     };
@@ -315,26 +306,11 @@ fn command_notes_are_kept_apart_from_refusals() {
 
 #[test]
 fn draft_refusals_land_on_the_draft_and_its_objective() {
-    use crate::presentation::state::drafts::{DraftEditor, SaveStatus};
-    use crate::presentation::state::model::{
-        ArtifactDigest, CaptureId, ReferenceVersion, SessionId,
-    };
+    use crate::presentation::state::drafts::SaveStatus;
     let mut state = PresentationState::new(ConnectionState::Connected);
     let o = ObjectiveId::new("o");
-    let reference = Reference {
-        artifact_digest: ArtifactDigest::new("digest"),
-        path: RepoPath::utf8("a.txt"),
-        version: ReferenceVersion::Working {
-            capture_id: CaptureId::new("cap"),
-        },
-        side: Side::New,
-        byte_start: 0,
-        byte_end: 1,
-        selected_text: "a".into(),
-        line_hint: Some(1),
-    };
     let id = DraftId::new("d");
-    let editor = DraftEditor::new_local(id.clone(), o.clone(), SessionId::new("s"), reference);
+    let editor = local_draft(&o, &id);
     state.drafts.insert(o.clone(), vec![editor]);
     state.apply(StoreUpdate::DraftSaveRefused {
         draft_id: id.clone(),
@@ -423,26 +399,10 @@ fn a_refused_open_leaves_no_failed_terminal_behind() {
 
 #[test]
 fn never_saved_draft_unlisted_after_reconnect_is_saved_again() {
-    use crate::presentation::state::drafts::DraftEditor;
-    use crate::presentation::state::model::{
-        ArtifactDigest, CaptureId, DraftId, Reference, ReferenceVersion, RepoPath, SessionId, Side,
-    };
     let mut state = PresentationState::new(ConnectionState::Connected);
     let o = ObjectiveId::new("o");
-    let reference = Reference {
-        artifact_digest: ArtifactDigest::new("digest"),
-        path: RepoPath::utf8("a.txt"),
-        version: ReferenceVersion::Working {
-            capture_id: CaptureId::new("cap"),
-        },
-        side: Side::New,
-        byte_start: 0,
-        byte_end: 1,
-        selected_text: "a".into(),
-        line_hint: Some(1),
-    };
     let id = DraftId::new("d");
-    let mut editor = DraftEditor::new_local(id.clone(), o.clone(), SessionId::new("s"), reference);
+    let mut editor = local_draft(&o, &id);
     editor.edit("typed", 0);
     assert!(editor.poll(300, true).is_some());
     state.drafts.insert(o.clone(), vec![editor]);
