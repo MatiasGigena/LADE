@@ -278,7 +278,9 @@ a reused `request_id` with different content is `duplicate_conflict`):
   (new session / new generation) is committed first; then the
   pool provisions the worktree (`worktree_add` of the Objective branch at the start commit under
   `$STATE/worktrees/<id>`; never the shared checkout) and calls the launcher with `worker.start`. Launch failure →
-  execution `failed` with the reason, notice and a system activity item. Resume re-queues input blocked only by the
+  execution `failed` with the reason, notice and a system activity item. A launcher that could not be built when
+  the service started (bubblewrap, `prlimit` or Node missing) is built again at each request until it can be, so
+  installing them needs no restart. Resume re-queues input blocked only by the
   stopped execution (`blocked: execution_unavailable`) of the same association — never uncertain input.
 - Checks and terminals use the service's own sandbox probe, run once while the service starts. A passing probe is
   kept; a failing one is logged with its cause (once per distinct cause) and retried off the service thread every

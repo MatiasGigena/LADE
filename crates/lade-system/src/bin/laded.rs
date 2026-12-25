@@ -2,7 +2,8 @@ use std::ffi::OsString;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::mpsc::SyncSender;
+use std::sync::{Arc, OnceLock};
 
 use rustix::termios::{
     LocalModes, OptionalActions, SpecialCodeIndex, Termios, isatty, tcgetattr, tcsetattr,
@@ -20,8 +21,8 @@ use lade_system::supervision::secret_service::{
     MAX_SECRET_BYTES, SecretService, valid_provider_id,
 };
 use lade_system::supervision::{
-    GATEWAY_SOCKET_DIR, LaunchError, LaunchRequest, LauncherConfig, SupervisorEvent, WorkerControl,
-    WorkerLauncher, default_launcher,
+    GATEWAY_SOCKET_DIR, LaunchError, LaunchRequest, LauncherConfig, ProviderAccess, ProviderFacts,
+    SupervisorEvent, WorkerControl, WorkerLauncher, default_launcher,
 };
 use lade_system::support::wire_ts;
 
@@ -238,7 +239,7 @@ fn credentials_command(args: &[OsString]) -> ExitCode {
     }
 }
 
-/// The launcher when none can be built: every request is refused with the reason.
+/// The launcher while none can be built: every request is refused with the reason.
 struct Unavailable(String);
 
 impl Unavailable {
@@ -254,7 +255,7 @@ impl WorkerLauncher for Unavailable {
     fn launch(
         &self,
         _request: LaunchRequest,
-        _events: std::sync::mpsc::SyncSender<SupervisorEvent>,
+        _events: SyncSender<SupervisorEvent>,
     ) -> Result<Box<dyn WorkerControl>, LaunchError> {
         Err(LaunchError::SandboxUnavailable(self.0.clone()))
     }
@@ -268,10 +269,53 @@ impl WorkerLauncher for Unavailable {
     }
 }
 
-fn make_launcher(config: &ServiceConfig) -> Arc<dyn WorkerLauncher> {
+type BuildLauncher = dyn Fn() -> Result<Box<dyn WorkerLauncher>, LaunchError> + Send + Sync;
+
+/// A launcher that could not be built yet. Each request tries again until it can, so installing
+/// bubblewrap or Node needs no restart.
+struct RetriedLauncher {
+    build: Box<BuildLauncher>,
+    built: OnceLock<Arc<dyn WorkerLauncher>>,
+}
+
+impl RetriedLauncher {
+    fn current(&self) -> Arc<dyn WorkerLauncher> {
+        if let Some(launcher) = self.built.get() {
+            return launcher.clone();
+        }
+        match (self.build)() {
+            Ok(launcher) => self.built.get_or_init(|| Arc::from(launcher)).clone(),
+            Err(e) => Arc::new(Unavailable::new(e)),
+        }
+    }
+}
+
+impl WorkerLauncher for RetriedLauncher {
+    fn launch(
+        &self,
+        request: LaunchRequest,
+        events: SyncSender<SupervisorEvent>,
+    ) -> Result<Box<dyn WorkerControl>, LaunchError> {
+        self.current().launch(request, events)
+    }
+
+    fn preflight(&self, provider: &str) -> Result<(), LaunchError> {
+        self.current().preflight(provider)
+    }
+
+    fn catalog(&self, scratch: &Path, models: Option<&Path>) -> Result<Vec<u8>, LaunchError> {
+        self.current().catalog(scratch, models)
+    }
+
+    fn provider_access(&self, facts: &ProviderFacts) -> ProviderAccess {
+        self.current().provider_access(facts)
+    }
+}
+
+fn build_launcher(config: &ServiceConfig) -> Result<Box<dyn WorkerLauncher>, LaunchError> {
     let run_dir = config.state_dir.join("run");
     let socket_dir = config.runtime_dir.join(GATEWAY_SOCKET_DIR);
-    let built = std::fs::DirBuilder::new()
+    std::fs::DirBuilder::new()
         .recursive(true)
         .create(&run_dir)
         .map_err(LaunchError::Io)
@@ -289,16 +333,23 @@ fn make_launcher(config: &ServiceConfig) -> Arc<dyn WorkerLauncher> {
                 test_fixture_provider: config.test_fixture_provider,
                 ..launcher
             })
-        });
-    match built {
+        })
+}
+
+fn make_launcher(config: &ServiceConfig) -> Arc<dyn WorkerLauncher> {
+    match build_launcher(config) {
         Ok(launcher) => Arc::from(launcher),
         Err(e) => {
-            let launcher = Unavailable::new(e);
             eprintln!(
-                "laded: worker launcher unavailable ({}); execution is blocked",
-                launcher.0
+                "laded: worker launcher unavailable ({}); execution is blocked \
+                 (retried at each agent start)",
+                Unavailable::new(e).0
             );
-            Arc::new(launcher)
+            let config = config.clone();
+            Arc::new(RetriedLauncher {
+                build: Box::new(move || build_launcher(&config)),
+                built: OnceLock::new(),
+            })
         }
     }
 }
@@ -625,6 +676,8 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use super::*;
 
     fn args(words: &[&str]) -> Vec<OsString> {
@@ -760,6 +813,39 @@ mod tests {
                 "worker sandbox unavailable: node is missing"
             );
         }
+    }
+
+    #[test]
+    fn a_launcher_that_cannot_be_built_is_retried_until_it_can_and_then_kept() {
+        struct Ready;
+        impl WorkerLauncher for Ready {
+            fn launch(
+                &self,
+                _request: LaunchRequest,
+                _events: SyncSender<SupervisorEvent>,
+            ) -> Result<Box<dyn WorkerControl>, LaunchError> {
+                Err(LaunchError::ProviderUnavailable("not launched here".into()))
+            }
+        }
+        let builds = Arc::new(AtomicUsize::new(0));
+        let launcher = RetriedLauncher {
+            build: Box::new({
+                let builds = builds.clone();
+                move || match builds.fetch_add(1, Ordering::SeqCst) {
+                    0 => Err(LaunchError::SandboxUnavailable("bwrap is missing".into())),
+                    _ => Ok(Box::new(Ready)),
+                }
+            }),
+            built: OnceLock::new(),
+        };
+        let error = launcher.preflight("openai").expect_err("not installed");
+        assert_eq!(
+            error.detail(),
+            "worker sandbox unavailable: bwrap is missing"
+        );
+        launcher.preflight("openai").expect("installed");
+        launcher.preflight("openai").expect("still installed");
+        assert_eq!(builds.load(Ordering::SeqCst), 2);
     }
 
     #[test]
