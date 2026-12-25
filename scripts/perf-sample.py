@@ -10,7 +10,8 @@ descendants; a worker is every sandbox process whose command line carries STATE_
 and node) and its descendants; the service group is laded and every other descendant (Git, search,
 gateway helpers). `memory` writes one CSV row per second (PSS in KiB from smaps_rollup, phase
 label from PHASE_FILE) until the PIDS_DIR file `stop` exists; `cpu` prints the mean CPU of each
-group over SECONDS as a percent of one logical core.
+group over SECONDS as a percent of one logical core. The CPU of a process that exits meanwhile is
+unknown, so it is left out and the exit is reported.
 """
 import os
 import sys
@@ -85,15 +86,16 @@ def pss(pids):
 
 
 def cpu_ticks(pids):
-    total = 0
+    """CPU ticks by (pid, start time), so that a reused pid is not taken for the old process."""
+    ticks = {}
     for pid in pids:
         try:
             with open(f'/proc/{pid}/stat', encoding='utf-8', errors='replace') as f:
                 fields = f.read().rsplit(')', 1)[1].split()
-            total += int(fields[11]) + int(fields[12])
+            ticks[pid, fields[19]] = int(fields[11]) + int(fields[12])
         except (OSError, IndexError, ValueError):
             pass
-    return total
+    return ticks
 
 
 def memory(state, pids_dir, phase_file, out):
@@ -115,14 +117,15 @@ def memory(state, pids_dir, phase_file, out):
 def cpu(state, pids_dir, seconds, label):
     before = {name: cpu_ticks(pids) for name, pids in groups(state, pids_dir).items()}
     time.sleep(seconds)
-    after_groups = groups(state, pids_dir)
+    after = {name: cpu_ticks(pids) for name, pids in groups(state, pids_dir).items()}
+    start = {process: ticks for group in before.values() for process, ticks in group.items()}
+    alive = {process for group in after.values() for process in group}
     parts = []
-    for name, pids in after_groups.items():
-        if not pids:
-            parts.append(f'{name} —')
-            continue
-        used = (cpu_ticks(pids) - before[name]) / TICKS
-        parts.append(f'{name} {100 * used / seconds:.2f} %')
+    for name, group in after.items():
+        used = sum(ticks - start.get(process, 0) for process, ticks in group.items()) / TICKS
+        part = f'{name} {100 * used / seconds:.2f} %' if group else f'{name} —'
+        exited = len(before[name].keys() - alive)
+        parts.append(f'{part} ({exited} exited, not counted)' if exited else part)
     print(f'{label} ({seconds} s): ' + ', '.join(parts))
 
 
