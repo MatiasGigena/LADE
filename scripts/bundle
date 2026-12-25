@@ -31,7 +31,7 @@ while [ $# -gt 0 ]; do
         --out) [ $# -ge 2 ] || die "--out needs a directory"; out=$2; shift ;;
         --with-node) [ $# -ge 2 ] || die "--with-node needs a Node distribution directory"; with_node=$2; shift ;;
         --sign) [ $# -ge 2 ] || die "--sign needs a key file"; sign_key=$2; shift ;;
-        -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+        -h|--help) sed '1d; /^#/!Q' "$0"; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
     shift

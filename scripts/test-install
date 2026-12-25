@@ -110,6 +110,12 @@ chmod 755 "$fake/systemctl"
 try_install() { "$b1/install" --prefix "$prefix" $probe "$@" >"$work/out" 2>&1; }
 run_install() { try_install "$@" || { cat "$work/out" >&2; return 1; }; }
 
+for script in bundle install uninstall; do
+    sed '/^set -eu$/,$d; 1d' "scripts/$script" >"$work/help"
+    "./scripts/$script" --help | cmp -s - "$work/help" || die "$script --help does not print its header"
+done
+ok "--help prints the whole header"
+
 busy="$work/busy"
 mkdir "$busy"
 printf 'mine\n' >"$busy/notes"
