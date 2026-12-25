@@ -19,8 +19,8 @@ use std::time::{Duration, Instant};
 
 use adapters_support::{TempDir, sandbox_tools, skip_without_sandbox};
 use lade_system::adapters::sandbox::{
-    Limits, RunOutcome, SandboxSpec, SandboxTools, VerificationLaunch, WorkerLaunch, run_bounded,
-    sandbox_available, verification_spec, worker_spec,
+    Limits, RunOutcome, SandboxError, SandboxSpec, SandboxTools, VerificationLaunch, WorkerLaunch,
+    run_bounded, sandbox_available, verification_spec, worker_spec,
 };
 
 fn sh_spec(script: &str, rw: &Path) -> SandboxSpec {
@@ -756,7 +756,7 @@ fn worker_sandbox_runs_node_with_gateway_socket_only() {
     let entry = worker.join("worker.js");
     fs::write(&entry, WORKER_PROBE).unwrap();
     let spec = worker_spec(&WorkerLaunch {
-        node,
+        node: node.clone(),
         worker_dir: worker.clone(),
         entry,
         node_args: Vec::new(),
@@ -772,24 +772,25 @@ fn worker_sandbox_runs_node_with_gateway_socket_only() {
         test_fixture_provider: false,
     })
     .unwrap();
+    let refused = worker_spec(&WorkerLaunch {
+        node,
+        worker_dir: worker.clone(),
+        entry: worker.join("worker.js"),
+        node_args: Vec::new(),
+        args: Vec::new(),
+        worktree: worktree.clone(),
+        repo_common_dir: repo_git.clone(),
+        session_dir: session.clone(),
+        gateway_socket: socket.clone(),
+        pi_env: vec![("NOT_PI".into(), "x".into())],
+        credentials: Vec::new(),
+        extra_ro: Vec::new(),
+        limits: Limits::WORKER,
+        test_fixture_provider: false,
+    });
     assert!(
-        worker_spec(&WorkerLaunch {
-            node: PathBuf::from("/opt/node22/bin/node"),
-            worker_dir: worker.clone(),
-            entry: worker.join("worker.js"),
-            node_args: Vec::new(),
-            args: Vec::new(),
-            worktree: worktree.clone(),
-            repo_common_dir: repo_git.clone(),
-            session_dir: session.clone(),
-            gateway_socket: socket.clone(),
-            pi_env: vec![("NOT_PI".into(), "x".into())],
-            credentials: Vec::new(),
-            extra_ro: Vec::new(),
-            limits: Limits::WORKER,
-            test_fixture_provider: false,
-        })
-        .is_err()
+        matches!(refused, Err(SandboxError::InvalidSpec { what: "pi env" })),
+        "{refused:?}"
     );
     let outcome = run_bounded(
         spec.command(&tools).unwrap(),
