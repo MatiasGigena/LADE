@@ -849,6 +849,7 @@ fn deliveries_parse_every_state_and_reject_inconsistent_rows() {
         BlockedReason::ExecutionUnavailable,
         BlockedReason::StaleAssociation,
         BlockedReason::StaleReference,
+        BlockedReason::UncheckedReference,
         BlockedReason::InvalidLifecycle,
     ] {
         assert_eq!(

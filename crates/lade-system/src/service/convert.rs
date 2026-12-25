@@ -471,6 +471,9 @@ fn blocked_reason(reason: lade_core::domain::feedback::BlockedReason) -> &'stati
         BlockedReason::StaleReference => {
             "The code this refers to changed, so it was not delivered."
         }
+        BlockedReason::UncheckedReference => {
+            "LADE couldn't check the code this refers to, so it was not delivered. Cancel and resume the agent to try again."
+        }
         BlockedReason::InvalidLifecycle => {
             "The Objective is no longer in progress, so this was not delivered."
         }

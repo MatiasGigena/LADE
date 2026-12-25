@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use lade_core::domain::feedback::References;
 use lade_core::domain::ids::{CaptureId, DraftId, InputId, ObjectiveId};
 use lade_protocol::client::{Event, FeedbackSubmitCommand, Rejection, Request};
 
@@ -175,8 +176,18 @@ impl Service {
                 Err(rejection) => self.finish(ctx, Err(rejection)),
             },
             CapturePurpose::DispatchCheck(input_id) => {
-                let stale = registered.map_or(true, |(out, _)| out.stale.iter().any(|(_, s)| *s));
-                self.dispatch_checked(oid, input_id, stale);
+                let references = match registered {
+                    Ok((out, _)) if out.stale.iter().any(|(_, stale)| *stale) => References::Stale,
+                    Ok(_) => References::Current,
+                    Err(rejection) => {
+                        eprintln!(
+                            "laded: could not check the references of input {input_id} objective={oid}: {}",
+                            rejection.detail
+                        );
+                        References::Unchecked
+                    }
+                };
+                self.dispatch_checked(oid, input_id, references);
             }
         }
     }

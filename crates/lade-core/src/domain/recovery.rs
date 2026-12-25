@@ -44,7 +44,9 @@ pub fn recover_after_restart(
 mod tests {
     use super::*;
     use crate::domain::execution::ExecutionState;
-    use crate::domain::feedback::{Acceptance, DeliveryState, InputMode, accept_message};
+    use crate::domain::feedback::{
+        Acceptance, DeliveryState, InputMode, References, accept_message,
+    };
     use crate::testing::{active_objective, input_id, operation_id, ts};
 
     #[test]
@@ -60,7 +62,9 @@ mod tests {
         };
         let mut dispatched =
             accept_message(&objective, acceptance, "go".into(), ts(5)).expect("accept");
-        dispatched.dispatch(&objective, false).expect("dispatch");
+        dispatched
+            .dispatch(&objective, References::Current)
+            .expect("dispatch");
         let queued = accept_message(
             &objective,
             Acceptance {

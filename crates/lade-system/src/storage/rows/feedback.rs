@@ -256,6 +256,7 @@ pub(super) fn parse_delivery(
                 Some("execution_unavailable") => BlockedReason::ExecutionUnavailable,
                 Some("stale_association") => BlockedReason::StaleAssociation,
                 Some("stale_reference") => BlockedReason::StaleReference,
+                Some("unchecked_reference") => BlockedReason::UncheckedReference,
                 Some("invalid_lifecycle") => BlockedReason::InvalidLifecycle,
                 _ => return Err(corrupt("blocked reason")),
             },

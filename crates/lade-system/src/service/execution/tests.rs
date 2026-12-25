@@ -1,7 +1,11 @@
 use std::time::Instant;
 
-use lade_protocol::client::{ObjectiveSelector, Request, RequestName};
-use lade_protocol::types::ThinkingLevel;
+use lade_core::domain::feedback::BlockedReason;
+use lade_protocol::client::{
+    Basis, DraftRevision, DraftSaveCommand, FeedbackSubmitCommand, FileReadQuery,
+    ObjectiveSelector, Reference, ReferenceVersion, Request, RequestName, Side,
+};
+use lade_protocol::types::{Counter, DeliveryMode, ReadLimit, ThinkingLevel, WirePath};
 use lade_protocol::worker::{MAX_ITEM_TEXT_BYTES, TurnState, WorkerErrorCode};
 
 use super::writable::human_bytes;
@@ -221,6 +225,105 @@ fn an_unexpected_exit_fails_the_execution_with_the_status_or_signal() {
             }
         );
     }
+}
+
+#[test]
+fn feedback_whose_code_cannot_be_checked_is_blocked_and_sent_after_a_resume() {
+    let mut harness = Harness::new("execution-unchecked");
+    let (id, oid) = harness.create_objective("Unchecked");
+    start(&mut harness, &id, "anthropic").expect("start");
+    let path = WirePath::from_bytes(b"README".to_vec()).expect("path");
+    let Ok(ReplyData::FileRead(file)) = harness.call(Request::FileRead(FileReadQuery {
+        objective_id: id.clone(),
+        basis: Basis::Working,
+        path: path.clone(),
+        side: Side::New,
+        offset: Counter::new(0),
+        limit: ReadLimit::parse("4").expect("limit"),
+    })) else {
+        panic!("file read");
+    };
+    let draft_id = wire_id(new_uuid());
+    let capture = harness.service.objectives[&oid]
+        .capture
+        .as_ref()
+        .expect("capture")
+        .id;
+    harness
+        .call(Request::DraftSave(DraftSaveCommand {
+            draft_id: draft_id.clone(),
+            objective_id: id.clone(),
+            expected_revision: Counter::new(0),
+            reference: Reference {
+                artifact_digest: file.artifact_digest,
+                path,
+                version: ReferenceVersion::Working {
+                    capture_id: wire_id(capture.uuid()),
+                },
+                side: Side::New,
+                byte_start: Counter::new(0),
+                byte_end: Counter::new(1),
+                selected_text: file.text.expect("text")[..1].into(),
+                line_hint: None,
+            },
+            body: "Say more".into(),
+        }))
+        .expect("draft");
+    let session = harness.service.objectives[&oid]
+        .row
+        .objective
+        .execution()
+        .session()
+        .cloned()
+        .expect("session");
+    harness
+        .call(Request::FeedbackSubmit(FeedbackSubmitCommand {
+            objective_id: id.clone(),
+            destination_session_id: wire_id(session.session_id.uuid()),
+            association_revision: Counter::new(session.association_revision.value()),
+            drafts: vec![DraftRevision {
+                draft_id,
+                revision: Counter::new(1),
+            }],
+            mode: DeliveryMode::Prompt,
+            note: None,
+        }))
+        .expect("accepted while the agent starts");
+
+    let scratch = harness.service.paths.tmp.clone();
+    std::fs::remove_dir(&scratch).expect("no scratch space");
+    ready(&mut harness, oid);
+    let delivery = |harness: &Harness| harness.service.objectives[&oid].inputs[0].1.delivery;
+    assert_eq!(
+        delivery(&harness),
+        DeliveryState::Blocked {
+            reason: BlockedReason::UncheckedReference
+        }
+    );
+
+    std::fs::create_dir(&scratch).expect("scratch space again");
+    harness
+        .call(Request::ExecutionCancel(ObjectiveSelector {
+            objective_id: id.clone(),
+        }))
+        .expect("cancel");
+    harness.worker_event(
+        oid,
+        WorkerEvent::Exited {
+            code: Some(0),
+            signal: None,
+        },
+    );
+    harness
+        .call(Request::ExecutionResume(ObjectiveSelector {
+            objective_id: id,
+        }))
+        .expect("resume");
+    ready(&mut harness, oid);
+    assert!(matches!(
+        delivery(&harness),
+        DeliveryState::Dispatched { .. }
+    ));
 }
 
 #[test]

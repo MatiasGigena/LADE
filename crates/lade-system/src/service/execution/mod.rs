@@ -11,7 +11,7 @@ mod writable;
 use std::time::Duration;
 
 use lade_core::domain::execution::{ExecutionGeneration, ExecutionState, ModelRef};
-use lade_core::domain::feedback::{BlockedReason, DeliveryState};
+use lade_core::domain::feedback::DeliveryState;
 use lade_core::domain::ids::{ObjectiveId, SessionId};
 use lade_protocol::client::{
     ErrorCode, Event, ExecutionStartCommand, NoticeCode, NoticeLevel, Rejection, ReplyData,
@@ -142,10 +142,7 @@ impl Service {
                     && a.association_revision == input.association_revision
             });
             if same
-                && input.delivery
-                    == (DeliveryState::Blocked {
-                        reason: BlockedReason::ExecutionUnavailable,
-                    })
+                && matches!(input.delivery, DeliveryState::Blocked { reason } if reason.cleared_by_resume())
                 && input.requeue().is_ok()
             {
                 requeued.push(input.clone());

@@ -7,7 +7,7 @@ mod draft;
 mod fixtures;
 mod input;
 
-pub use delivery::{BlockedReason, DeliveryState, DispatchDecision};
+pub use delivery::{BlockedReason, DeliveryState, DispatchDecision, References};
 pub use draft::{Draft, DraftRecord, DraftState, SaveDraft, save_draft};
 pub use input::{
     Acceptance, AcceptedInput, BatchEntry, FeedbackItem, InputMode, MAX_BATCH_ITEMS,

@@ -281,7 +281,8 @@ a reused `request_id` with different content is `duplicate_conflict`):
   execution `failed` with the reason, notice and a system activity item. A launcher that could not be built when
   the service started (bubblewrap, `prlimit` or Node missing) is built again at each request until it can be, so
   installing them needs no restart. Resume re-queues input blocked only by the
-  stopped execution (`blocked: execution_unavailable`) of the same association — never uncertain input.
+  stopped execution (`blocked: execution_unavailable`) or by a freshness check that failed before dispatch
+  (`blocked: unchecked_reference`, cause in the service log) of the same association — never uncertain input.
 - Checks and terminals use the service's own sandbox probe, run once while the service starts. A passing probe is
   kept; a failing one is logged with its cause (once per distinct cause) and retried off the service thread every
   storage check (5 s). Until it passes, `review.verify` and `terminal.open` are refused with `execution_unavailable`
