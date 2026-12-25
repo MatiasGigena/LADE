@@ -249,6 +249,13 @@ fn a_limited_input_refuses_edits_past_its_limit_and_says_so() {
             "an accepted edit clears the error"
         );
         assert_eq!(commits.borrow().last().map(String::as_str), Some("ab"));
+        type_text(&view.buffer(), "cdef");
+        assert!(input.error.first_child().is_some());
+        input.set_text("other");
+        assert!(
+            input.error.first_child().is_none(),
+            "replaced text has no refused edit"
+        );
     });
 }
 

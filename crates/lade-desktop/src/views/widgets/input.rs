@@ -111,6 +111,7 @@ impl LimitedInput {
     }
 
     pub fn set_text(&self, text: &str) {
+        clear(&self.error);
         self.programmatic.set(true);
         self.view.buffer().set_text(text);
         self.programmatic.set(false);
