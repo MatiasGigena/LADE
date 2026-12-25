@@ -93,14 +93,10 @@ gate therefore needs bash, which is Essential on Debian, Ubuntu and Mint, for mu
 without close-on-exec: each program sees only 0, 1, 2). A host helper (Git, `secret-tool`) that `laded` starts in the
 spawn instant may still inherit a copy of the read ends; they hold only the public filter program and the gate byte.
 
-Two minimal changes to the WP-C sandbox adapter were needed:
-
-- `SandboxSpec::secret_env`: credential variables reach bwrap through the (cleared, then explicitly populated)
-  process environment of `prlimit`/`bwrap` instead of `--setenv` arguments, because `/proc/<pid>/cmdline` is
-  readable by every local user while `/proc/<pid>/environ` is not. With secrets present `--clearenv` is omitted
-  (the outer environment holds only the secrets); `Debug` redacts the values. `worker_spec` uses it for
-  `credentials`.
-- `WorkerLaunch::node_args`: Node options before the entry script (see limits below).
+Credential variables (`SandboxSpec::secret_env`, which `worker_spec` uses for `credentials`) reach bwrap through the
+cleared, then explicitly populated process environment of `prlimit`/`bwrap`, not through `--setenv` arguments:
+`/proc/<pid>/cmdline` is readable by every local user, `/proc/<pid>/environ` is not. With secrets present
+`--clearenv` is omitted, because the outer environment holds only the secrets. `Debug` redacts the values.
 
 ## Limits (§7)
 
@@ -246,9 +242,8 @@ gate, so:
 signals; half the runs never open the gate, half do. Result on the development host: none of the never-opened
 sandboxes ran its program; all 20 opened ones kept running unsupervised (the worst case); after the sweep **0 of 40
 survive**. `adapters_sandbox.rs::the_program_waits_for_the_gate_and_a_lost_gate_runs_nothing` checks the gate
-itself. The earlier WP-C observation (about 9 of 40 forced races surviving unrecorded) is closed by these two
-mechanisms; such a survivor still runs until the next `laded` start (outside systemd) or until the unit stops
-(`KillMode=control-group`).
+itself. A sandbox that outlives its supervisor this way runs until the next `laded` start (outside systemd) or until
+the unit stops (`KillMode=control-group`).
 
 ## Egress gateway
 
