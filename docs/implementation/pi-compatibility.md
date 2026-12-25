@@ -31,7 +31,8 @@ dir (`<session_dir>/agent`) is not used for discovery.
 
 `profile.import` is the only contact with a pi profile: a **copy-only** import from a directory chosen by the
 developer (`~/.pi/agent` layout). The source is opened read-only; existing LADE profile entries are never
-overwritten; symbolic links are skipped; bounds 2048 files / 32 MiB; `models.json` is copied only if it passes the
+overwritten; symbolic links are skipped; bounds 2048 files / 32 MiB, an entry that cannot be copied whole is
+skipped without leaving a part of it or using up the bounds; `models.json` is copied only if it passes the
 custom-provider rules below. Imported extensions still need approval. [S `profile_import_copies_only_and_never_touches_the_source`, integrated]
 
 ## Inventory

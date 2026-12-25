@@ -161,3 +161,25 @@ fn per_model_headers_follow_the_provider_header_rules() {
         );
     }
 }
+
+#[test]
+fn a_failed_import_entry_leaves_nothing_behind_and_uses_no_budget() {
+    let dir = temp("import");
+    let (source, profile) = (dir.join("pi"), dir.join("profile"));
+    fs::create_dir_all(source.join("skills/big")).unwrap();
+    fs::create_dir_all(source.join("skills/small")).unwrap();
+    fs::write(source.join("skills/big/SKILL.md"), "big").unwrap();
+    let blob = fs::File::create(source.join("skills/big/blob")).unwrap();
+    blob.set_len(MAX_COPY_BYTES).unwrap();
+    fs::write(source.join("skills/small/SKILL.md"), "small").unwrap();
+
+    let report = import(&source, &profile).unwrap();
+    assert_eq!(report.copied, ["skills/small"]);
+    assert_eq!(report.skipped, ["skills/big: file too large"]);
+    assert!(!profile.join("skills/big").exists());
+
+    blob.set_len(1).unwrap();
+    let report = import(&source, &profile).unwrap();
+    assert_eq!(report.copied, ["skills/big"]);
+    fs::remove_dir_all(&dir).unwrap();
+}

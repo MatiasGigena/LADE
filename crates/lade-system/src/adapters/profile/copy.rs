@@ -13,6 +13,7 @@ use super::{
     Kind, MAX_COPY_BYTES, MAX_COPY_FILES, MAX_DEPTH, extension_hash, name_of, scan, sorted_entries,
 };
 
+#[derive(Clone, Copy)]
 pub(super) struct Budget {
     files: usize,
     bytes: u64,
@@ -75,6 +76,10 @@ pub(super) fn copy_entry(from: &Path, to: &Path, budget: &mut Budget) -> io::Res
     }
 }
 
+fn remove_entry(path: &Path) {
+    let _ = fs::remove_dir_all(path).or_else(|_| fs::remove_file(path));
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Materialized {
     pub name: String,
@@ -134,7 +139,7 @@ pub fn materialize(
                 sha256: hash.to_string(),
             });
         } else {
-            let _ = fs::remove_dir_all(&target).or_else(|_| fs::remove_file(&target));
+            remove_entry(&target);
         }
     }
     Ok(extensions)
@@ -175,10 +180,17 @@ pub fn import(source: &Path, profile: &Path) -> io::Result<ImportReport> {
             Ok(meta) if meta.file_type().is_symlink() => {
                 report.skipped.push(format!("{label}: symbolic link"));
             }
-            Ok(_) => match copy_entry(&from, &to, &mut budget) {
-                Ok(()) => report.copied.push(label),
-                Err(e) => report.skipped.push(format!("{label}: {}", e.kind())),
-            },
+            Ok(_) => {
+                let before = budget;
+                match copy_entry(&from, &to, &mut budget) {
+                    Ok(()) => report.copied.push(label),
+                    Err(e) => {
+                        remove_entry(&to);
+                        budget = before;
+                        report.skipped.push(format!("{label}: {}", e.kind()));
+                    }
+                }
+            }
             Err(_) => {}
         }
     };
