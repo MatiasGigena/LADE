@@ -429,7 +429,7 @@ worker.update({
                             'protocol_violation', 'limit_reached', 'internal'),
     'WorkerExtension': obj({'name': string(min_length=1, max_length=256), 'path': SANDBOX_PATH,
                             'sha256': string('sha256')}),
-    'WorkerResources': obj({'profile_dir': SANDBOX_PATH, 'extensions': array(ref('WorkerExtension'), 64)}),
+    'WorkerResources': obj({'profile_dir': SANDBOX_PATH, 'extensions': array(ref('WorkerExtension'), 200)}),
     'SessionCommand': one_of(
         obj({'op': const('tree')}),
         obj({'op': const('navigate'), 'entry_id': ref('EntryId')}),

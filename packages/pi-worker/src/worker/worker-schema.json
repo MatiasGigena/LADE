@@ -144,7 +144,7 @@
       "required": ["profile_dir", "extensions"],
       "properties": {
         "profile_dir": {"type": "string", "minLength": 1, "maxLength": 4096},
-        "extensions": {"type": "array", "items": {"$ref": "#/$defs/WorkerExtension"}, "maxItems": 64}
+        "extensions": {"type": "array", "items": {"$ref": "#/$defs/WorkerExtension"}, "maxItems": 200}
       }
     },
     "SessionCommand": {

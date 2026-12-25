@@ -223,7 +223,6 @@ pub(crate) fn snapshot(
         profile_dir: dest.to_string_lossy().into_owned(),
         extensions: extensions
             .into_iter()
-            .take(64)
             .map(|Materialized { name, path, sha256 }| WorkerExtension {
                 name,
                 path: path.to_string_lossy().into_owned(),
@@ -238,6 +237,9 @@ mod tests {
     use std::fs;
 
     use lade_protocol::client::{Request, ResourceDecideCommand, ResourceKind};
+
+    use lade_protocol::worker::{SessionCommand, WorkerBody, WorkerEnvelope};
+    use lade_protocol::{Framing, encode};
 
     use super::*;
     use crate::service::test_harness::Harness;
@@ -371,6 +373,28 @@ mod tests {
         )
         .expect("snapshot");
         assert_eq!(resources.extensions.len(), 1);
+    }
+
+    #[test]
+    fn a_snapshot_carries_every_extension_the_inventory_can_list() {
+        let harness = Harness::new("resources-snapshot-full");
+        let profile = harness.service.profile_dir();
+        fs::create_dir(profile.join("extensions")).expect("extensions");
+        for n in 0..MAX_LISTED {
+            fs::write(profile.join(format!("extensions/{n}.ts")), "export {}").expect("extension");
+        }
+        let approved: Vec<_> = profile::scan(&profile)
+            .into_iter()
+            .map(|e| (e.name, e.sha256.expect("hash")))
+            .collect();
+        let resources =
+            snapshot(&profile, &harness.root().join("snapshot"), &approved).expect("snapshot");
+        assert_eq!(resources.extensions.len(), MAX_LISTED);
+        let reload = WorkerEnvelope::new(WorkerBody::Command {
+            command_id: crate::service::wire_id(crate::support::new_uuid()),
+            command: SessionCommand::Reload { resources },
+        });
+        encode(&reload, Framing::Worker).expect("the worker protocol admits them all");
     }
 
     #[test]
