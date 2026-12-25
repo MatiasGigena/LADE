@@ -9,7 +9,8 @@ use gtk4 as gtk;
 
 use super::session;
 use super::widgets::{
-    self, MessageKind, inline_message, label, set_accessible_label, set_focus_key, space, vbox,
+    self, MessageKind, inline_message, label, section, set_accessible_label, set_focus_key, space,
+    vbox,
 };
 use crate::presentation::controller::Controller;
 use crate::presentation::state::model::{
@@ -55,12 +56,6 @@ fn page(name: &str) -> (gtk::ScrolledWindow, gtk::Box) {
     scroll.set_vexpand(true);
     set_accessible_label(&scroll, name);
     (scroll, content)
-}
-
-fn section(title: &str) -> gtk::Box {
-    let section = vbox(space::GROUP);
-    section.append(&widgets::section_title(title));
-    section
 }
 
 fn group_separator() -> gtk::Separator {

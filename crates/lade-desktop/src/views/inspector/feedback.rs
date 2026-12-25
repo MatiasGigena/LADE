@@ -12,6 +12,7 @@ use crate::presentation::state::store::MainView;
 use crate::presentation::text::bound::TEXT_LIMIT;
 use crate::presentation::text::format;
 use crate::views::dialogs;
+use crate::views::session;
 use crate::views::widgets::{
     self, MessageKind, action_row, field, hbox, inline_message, label, set_accessible_description,
     set_accessible_label, set_focus_key, space, vbox,
@@ -341,13 +342,7 @@ impl Inspector {
         );
         set_accessible_label(&mode, "Delivery mode");
         set_focus_key(&mode, "submit:mode");
-        if let Some(index) = FEEDBACK_MODES
-            .iter()
-            .position(|m| *m == batch.mode)
-            .and_then(|i| u32::try_from(i).ok())
-        {
-            mode.set_selected(index);
-        }
+        session::select(&mode, FEEDBACK_MODES.iter().position(|m| *m == batch.mode));
         let controller = self.controller.clone();
         mode.connect_selected_notify(move |d| {
             if let Some(m) = FEEDBACK_MODES.get(d.selected() as usize) {

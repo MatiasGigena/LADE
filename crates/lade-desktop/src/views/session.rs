@@ -28,12 +28,6 @@ use crate::presentation::text::bound::DIALOG_ANSWER_LIMIT;
 /// About nine entries; a longer tree scrolls, with its actions in view below it.
 const TREE_HEIGHT: i32 = 264;
 
-fn section(title: &str) -> gtk::Box {
-    let section = vbox(space::GROUP);
-    section.append(&widgets::section_title(title));
-    section
-}
-
 fn picker_field(title: &str, control: &impl IsA<gtk::Widget>) -> gtk::Box {
     let field = vbox(space::TIGHT);
     field.append(&label(title, &["meta"]));
@@ -58,7 +52,7 @@ fn import_profile_dialog(opener: &gtk::Button, controller: &Rc<Controller>) {
 const IMPORT_PROFILE: &str = "Import a pi profile…";
 const IMPORT_PROFILE_TOOLTIP: &str = "Copies AGENTS.md, skills, prompts, extensions and a valid models.json; the source is never changed";
 
-fn select(dropdown: &gtk::DropDown, index: Option<usize>) {
+pub(super) fn select(dropdown: &gtk::DropDown, index: Option<usize>) {
     if let Some(index) = index.and_then(|i| u32::try_from(i).ok()) {
         dropdown.set_selected(index);
     }
@@ -247,7 +241,7 @@ pub fn session_section(
     picked: &Rc<RefCell<Option<String>>>,
     report: &Rc<dyn Fn(Result<(), String>)>,
 ) -> gtk::Box {
-    let s = section("Agent Session (pi)");
+    let s = widgets::section("Agent Session (pi)");
     let objective = detail.summary.objective_id.clone();
     let (session, tree, export) = {
         let state = controller.store.state();

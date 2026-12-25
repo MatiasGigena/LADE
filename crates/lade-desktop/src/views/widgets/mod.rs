@@ -384,6 +384,13 @@ pub fn section_title(text: &str) -> gtk::Label {
     heading(text, "section-title")
 }
 
+/// A titled group of content, for the caller to fill.
+pub fn section(title: &str) -> gtk::Box {
+    let section = vbox(space::GROUP);
+    section.append(&section_title(title));
+    section
+}
+
 pub fn heading(text: &str, class: &str) -> gtk::Label {
     let title = gtk::Label::builder()
         .label(text)
