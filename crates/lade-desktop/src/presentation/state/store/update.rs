@@ -21,7 +21,7 @@ pub enum StoreUpdate {
     ObjectiveDetail(Box<ObjectiveDetail>),
     ObjectiveLoadFailed {
         objective_id: ObjectiveId,
-        message: String,
+        refusal: Refusal,
     },
     ActivityPage {
         objective_id: ObjectiveId,

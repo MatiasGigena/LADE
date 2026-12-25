@@ -123,6 +123,17 @@ pub fn inline_message(kind: MessageKind, text: &str, details: Option<&str>) -> g
     root
 }
 
+/// The error of a failed load and a button that tries it again.
+pub fn failed_load(message: &str, retry: impl Fn() + 'static) -> gtk::Box {
+    let root = vbox(space::GROUP);
+    root.append(&inline_message(MessageKind::Error, message, None));
+    let button = button("Retry", &[]);
+    button.set_halign(gtk::Align::Start);
+    button.connect_clicked(move |_| retry());
+    root.append(&button);
+    root
+}
+
 pub fn empty_state(
     title: &str,
     body: &str,

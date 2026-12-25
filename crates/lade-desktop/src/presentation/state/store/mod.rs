@@ -175,6 +175,14 @@ impl PresentationState {
         self.detail(self.ui.selected.as_ref()?)
     }
 
+    /// Why the selected Objective could not be loaded.
+    pub fn selected_failure(&self) -> Option<&str> {
+        match self.details.get(self.ui.selected.as_ref()?)? {
+            Load::Failed(message) => Some(message),
+            _ => None,
+        }
+    }
+
     pub fn selected_ui(&self) -> Option<&ObjectiveUi> {
         self.ui.per_objective.get(self.ui.selected.as_ref()?)
     }

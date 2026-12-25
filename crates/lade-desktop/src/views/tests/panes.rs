@@ -1,6 +1,8 @@
 //! The window's panes over the shared fixture: what each shows for the selected Objective, and
 //! how the frame, shortcuts, closing guard and dialogs behave.
 
+use lade_protocol::client::ErrorCode;
+
 use crate::presentation::controller::intents::{Intent, RecordingSink};
 use crate::presentation::keys::{AppAction, Keymap};
 use crate::presentation::layout::LayoutClass;
@@ -8,8 +10,8 @@ use crate::presentation::state::agent_session::{
     AgentSessionUpdate, SessionTree, TreeEntryKind, TreeNode,
 };
 use crate::presentation::state::model::{
-    ActivityItem, ActivityItemId, ActivityRole, ConnectionState, Load, ObjectiveId, SessionId,
-    Timestamp, WorkspaceId,
+    ActivityItem, ActivityItemId, ActivityRole, ConnectionState, Load, ObjectiveId, Refusal,
+    ReportCode, SessionId, Timestamp, WorkspaceId,
 };
 use crate::presentation::state::store::{InspectorTab, MainView, PresentationState};
 use crate::presentation::terminal::TerminalMode;
@@ -83,6 +85,42 @@ fn the_rail_lists_objectives_and_selecting_one_shows_it_in_the_workbench() {
                 .iter()
                 .any(|i| matches!(i, Intent::LoadObjective { .. }))
         );
+        app.window.close();
+    });
+}
+
+#[test]
+#[ignore = "requires a graphical display"]
+fn an_objective_that_could_not_be_loaded_shows_the_error_and_a_retry() {
+    gtk::test_synced(|| {
+        let (app, sink) = connected(1440, 900);
+        let id = ObjectiveId::new("unknown");
+        app.controller.select_objective(&id);
+        app.controller.set_view(MainView::Activity);
+        for root in [&app.inspector.root, &app.activity.root] {
+            app.store.apply(StoreUpdate::ObjectiveLoadFailed {
+                objective_id: id.clone(),
+                refusal: Refusal {
+                    code: ReportCode::Rejected(ErrorCode::InvalidRequest),
+                    message: "Couldn't load Objective.".into(),
+                    details: String::new(),
+                },
+            });
+            settle_until("the error is shown", || {
+                shows(root, "Couldn't load Objective.")
+            });
+            assert!(!shows(root, "Loading"));
+            sink.intents.borrow_mut().clear();
+            let retry = button_named(root, "Retry").expect("retry action");
+            retry.emit_clicked();
+            assert_eq!(
+                sink.intents.borrow().first(),
+                Some(&Intent::LoadObjective {
+                    objective_id: id.clone()
+                })
+            );
+            assert!(shows(root, "Loading"));
+        }
         app.window.close();
     });
 }

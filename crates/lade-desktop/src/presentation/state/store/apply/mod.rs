@@ -64,12 +64,8 @@ impl PresentationState {
             StoreUpdate::ObjectiveDetail(detail) => self.apply_objective_detail(*detail),
             StoreUpdate::ObjectiveLoadFailed {
                 objective_id,
-                message,
-            } => {
-                self.details
-                    .insert(objective_id.clone(), Load::Failed(message));
-                vec![Change::Detail(objective_id)]
-            }
+                refusal,
+            } => self.apply_objective_load_failed(objective_id, refusal),
             StoreUpdate::ActivityPage {
                 objective_id,
                 items,
@@ -275,6 +271,20 @@ impl PresentationState {
         self.upsert_summary(detail.summary.clone());
         self.details.insert(id.clone(), Load::Loaded(detail));
         vec![Change::Objectives, Change::Detail(id)]
+    }
+
+    /// A detail that is already held stays shown when loading it again fails.
+    fn apply_objective_load_failed(
+        &mut self,
+        objective_id: ObjectiveId,
+        refusal: Refusal,
+    ) -> Vec<Change> {
+        if self.detail(&objective_id).is_some() {
+            return self.warn(refusal);
+        }
+        self.details
+            .insert(objective_id.clone(), Load::Failed(refusal.message));
+        vec![Change::Detail(objective_id)]
     }
 
     /// Marks everything held of the Objectives other than `reloading` to be queried again when
@@ -523,6 +533,11 @@ impl PresentationState {
         if let Some(objective_id) = self.draft_mut(draft_id).map(|d| d.objective_id.clone()) {
             return self.keep_refusal(objective_id, ActionSurface::Drafts, refusal);
         }
+        self.warn(refusal)
+    }
+
+    /// Reports a refusal that no surface of an Objective can show.
+    fn warn(&mut self, refusal: Refusal) -> Vec<Change> {
         self.push_notice(ServiceNotice {
             level: NoticeLevel::Warning,
             code: refusal.code,

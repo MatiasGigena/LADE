@@ -22,10 +22,22 @@ use super::{Inspector, group_separator, section};
 impl Inspector {
     pub(super) fn render_overview(self: &Rc<Self>) {
         widgets::clear(&self.overview);
-        let selected = self.controller.store.state().ui.selected.is_some();
+        let (selected, failure) = {
+            let state = self.controller.store.state();
+            (
+                state.ui.selected.is_some(),
+                state.selected_failure().map(str::to_owned),
+            )
+        };
         self.tabs.root.set_visible(selected);
         let Some(detail) = self.detail() else {
-            if selected {
+            if let Some(failure) = failure {
+                let controller = self.controller.clone();
+                self.overview
+                    .append(&widgets::failed_load(&failure, move || {
+                        controller.retry_objective();
+                    }));
+            } else if selected {
                 self.overview
                     .append(&label("Loading Objective…", &["meta"]));
             }

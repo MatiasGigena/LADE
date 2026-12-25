@@ -233,6 +233,7 @@ impl Activity {
         let state = self.controller.store.state();
         let detail = state.selected_detail().cloned();
         let selected = state.ui.selected.is_some();
+        let failure = state.selected_failure().map(str::to_owned);
         drop(state);
         widgets::clear(&self.controls);
         widgets::clear(&self.state_message);
@@ -241,10 +242,20 @@ impl Activity {
         widgets::clear(&self.send_refusal);
         widgets::clear(&self.send_area);
         let line = self.controller.agent_line();
+        if let Some(failure) = &failure {
+            let controller = self.controller.clone();
+            self.state_message
+                .append(&widgets::failed_load(failure, move || {
+                    controller.retry_objective();
+                }));
+            fit(&self.state_message);
+        }
         let (sentence, details) = match (&detail, line) {
             (Some(_), Some(line)) => (line.sentence, line.details),
             (Some(_), None) => ("Loading the agent's state…".to_owned(), None),
-            (None, _) if selected => ("Loading the agent's state…".to_owned(), None),
+            (None, _) if selected && failure.is_none() => {
+                ("Loading the agent's state…".to_owned(), None)
+            }
             (None, _) => (String::new(), None),
         };
         self.status.set_visible(!sentence.is_empty());

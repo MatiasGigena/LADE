@@ -88,7 +88,7 @@ pub fn rejection_effects(context: &Context, rejection: &Rejection) -> Effects {
     match context {
         Context::Objective(o) => updates.push(StoreUpdate::ObjectiveLoadFailed {
             objective_id: o.clone(),
-            message: refused.message,
+            refusal: refused,
         }),
         Context::Changes(o, basis) => updates.push(StoreUpdate::ChangesFailed {
             objective_id: o.clone(),

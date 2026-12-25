@@ -8,6 +8,7 @@ use crate::presentation::state::model::{
 };
 use crate::presentation::state::store::ViewerKey;
 use crate::presentation::state::store::tests::{item, summary};
+use crate::presentation::test_fixture::{MAIN_OBJECTIVE, fixture_updates};
 
 fn change_list(o: &ObjectiveId, basis: Basis, files: &[&str]) -> ChangeList {
     ChangeList {
@@ -747,4 +748,32 @@ fn an_objective_older_than_the_one_held_is_dropped() {
         "the same revision is applied: derived fields can change without a new revision"
     );
     assert_eq!(state.objective(&o), Some(&same));
+}
+
+#[test]
+fn a_failed_objective_load_is_kept_unless_a_loaded_detail_is_still_held() {
+    let mut state = PresentationState::default();
+    let failed = |id: &str| StoreUpdate::ObjectiveLoadFailed {
+        objective_id: ObjectiveId::new(id),
+        refusal: refusal("Couldn't load Objective."),
+    };
+    let o = ObjectiveId::new("o");
+    assert_eq!(state.apply(failed("o")), [Change::Detail(o.clone())]);
+    assert_eq!(
+        state.details.get(&o),
+        Some(&Load::Failed("Couldn't load Objective.".into()))
+    );
+    for update in fixture_updates() {
+        state.apply(update);
+    }
+    let held = state
+        .detail(&ObjectiveId::new(MAIN_OBJECTIVE))
+        .cloned()
+        .unwrap();
+    assert_eq!(state.apply(failed(MAIN_OBJECTIVE)), [Change::Notices]);
+    assert_eq!(state.detail(&held.summary.objective_id), Some(&held));
+    assert_eq!(
+        state.notices.last().map(|n| n.message.as_str()),
+        Some("Couldn't load Objective.")
+    );
 }

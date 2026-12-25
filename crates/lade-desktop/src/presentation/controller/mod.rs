@@ -191,6 +191,15 @@ impl Controller {
         }
     }
 
+    pub fn retry_objective(&self) {
+        let Some(id) = self.selected() else { return };
+        self.store.update(|s| {
+            s.details.insert(id.clone(), Load::Loading);
+            ((), vec![Change::Detail(id.clone())])
+        });
+        self.load_objective(&id);
+    }
+
     /// Requests the Objective's detail, and its drafts, inputs and activity where the ones held
     /// are missing or out of date.
     fn load_objective(&self, id: &ObjectiveId) {
