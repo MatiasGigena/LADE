@@ -398,9 +398,10 @@ changing them is the maintainer's decision). Enforcement per sandbox is describe
 - **Writable-storage monitor (§7, 2 GiB).** Every 5 s (`STORAGE_CHECK_INTERVAL`) one pool job measures, for each live
   execution, the allocated blocks of its worktree plus its session directory (symbolic links not followed, hard links
   counted per name). Above `ServiceConfig::storage_limit_bytes` (default `WRITABLE_STORAGE_BYTES` = 2 GiB) the
-  service records the execution as `failed` with the reason `limit_reached: writable storage <used> exceeds the
-  <limit> limit (worktree and session directory)`, terminates the worker, sends `service.notice {level: error, code:
-  limit_reached}` and appends a system activity item; the summary carries the `limit_reached` badge. Nothing is
+  service stops the worker as for a cancel, sends `service.notice {level: error, code: limit_reached}` and appends a
+  system activity item; the observed exit records the execution as `failed` with the reason `limit_reached: writable
+  storage <used> exceeds the <limit> limit (worktree and session directory)`, and the summary carries the
+  `limit_reached` badge. Resume and a waiting freeze go on only after that exit. Nothing is
   restarted and the limit is never raised: the developer frees space (for example in a terminal, which stays open and
   whose writes count too) and resumes explicitly; a resume that is still over the limit is stopped again at the next
   check. This is a **monitor, not a quota**: writes between two checks succeed, and the disk itself is not reserved.

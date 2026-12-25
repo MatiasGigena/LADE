@@ -229,7 +229,9 @@ impl Service {
                 approved: self.approved_extensions(),
             }),
         };
-        self.rt(oid).launching = Some(generation);
+        let rt = self.rt(oid);
+        rt.launching = Some(generation);
+        rt.limit_reason = None;
         self.spawn(move || Completed::Launch {
             oid,
             generation,

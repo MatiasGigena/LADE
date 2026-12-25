@@ -523,7 +523,7 @@ fn worker_errors_are_announced_and_kept_in_the_activity() {
 #[test]
 fn exceeding_writable_storage_stops_the_current_generation_only() {
     let mut harness = Harness::new("execution-storage");
-    let (_, oid) = running(&mut harness, "Storage");
+    let (id, oid) = running(&mut harness, "Storage");
     let (_, log) = harness.last_worker();
     let generation = harness.service.objectives[&oid]
         .row
@@ -560,11 +560,31 @@ fn exceeding_writable_storage_stops_the_current_generation_only() {
         bytes: limit + 1,
     }]);
     harness.settle();
+    assert!(matches!(
+        log.lock().expect("log").sent.last(),
+        Some(WorkerBody::Abort)
+    ));
+    assert!(log.lock().expect("log").terminated);
+    assert_eq!(
+        state(&harness, oid),
+        ExecutionState::Stopping,
+        "the worker may still write until it exits"
+    );
+    let resume = harness.call(Request::ExecutionResume(ObjectiveSelector {
+        objective_id: id,
+    }));
+    assert!(resume.is_err());
+    harness.worker_event(
+        oid,
+        WorkerEvent::Exited {
+            code: None,
+            signal: Some(9),
+        },
+    );
     let ExecutionState::Failed { reason } = state(&harness, oid) else {
         panic!("expected the agent to be stopped");
     };
     assert!(reason.starts_with(LIMIT_REACHED), "{reason}");
-    assert!(log.lock().expect("log").terminated);
 }
 
 #[test]

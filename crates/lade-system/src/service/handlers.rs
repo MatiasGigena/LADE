@@ -268,7 +268,6 @@ impl Service {
                 size,
                 result,
             } => self.terminal_open_done(oid, ctx, (terminal_id, writable, size), result),
-            Completed::Done => {}
         }
     }
 

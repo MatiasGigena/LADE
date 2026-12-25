@@ -194,6 +194,7 @@ impl Service {
         let rt = self.rt(oid);
         rt.control = None;
         rt.reaping = false;
+        let limit_reason = rt.limit_reason.take();
         self.end_agent_session(oid);
         let Some(mut st) = self.objectives.get(&oid).cloned() else {
             return;
@@ -203,7 +204,11 @@ impl Service {
         let mut lost = Vec::new();
         match state {
             ExecutionState::Stopping => {
-                let stopped = st.row.objective.observe_stopped(generation, ts_now());
+                let objective = &mut st.row.objective;
+                let stopped = match limit_reason {
+                    Some(reason) => objective.observe_failure(generation, &reason, ts_now()),
+                    None => objective.observe_stopped(generation, ts_now()),
+                };
                 Self::applied("the worker exit", oid, stopped);
             }
             state if state.is_live() => {

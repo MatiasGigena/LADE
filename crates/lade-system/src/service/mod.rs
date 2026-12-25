@@ -162,7 +162,6 @@ pub(crate) enum Completed {
     Sandbox {
         result: Result<SandboxTools, SandboxError>,
     },
-    Done,
 }
 
 pub(crate) struct ReqCtx {
@@ -436,8 +435,9 @@ impl Service {
     }
 
     pub(crate) fn reap(&self, work: impl FnOnce() + Send + 'static) {
-        if let Some(reaper) = &self.pools.reaper {
-            reaper.submit(work);
+        match &self.pools.reaper {
+            Some(reaper) => reaper.submit(work),
+            None => work(),
         }
     }
 
