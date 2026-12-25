@@ -6,7 +6,7 @@ use gtk::glib;
 use gtk::prelude::*;
 use gtk4 as gtk;
 
-use crate::presentation::layout::{self, LayoutClass, Region};
+use crate::presentation::layout::{self, Composition, LayoutClass, Region};
 use crate::presentation::state::model::{ConnectionState, NoticeLevel, NoticeScope};
 use crate::presentation::state::store::MainView;
 
@@ -169,17 +169,16 @@ impl App {
         state.ui.layout == LayoutClass::Compact || state.ui.selected.is_some()
     }
 
+    fn composition(&self) -> (LayoutClass, Region, Composition) {
+        let ui = &self.store.state().ui;
+        let (class, region) = (ui.layout, ui.compact_region);
+        let composition = layout::composition(class, region, ui.compact_details);
+        (class, region, composition)
+    }
+
     pub(in crate::views) fn sync_inspector(&self) {
-        let (class, region, details) = {
-            let state = self.store.state();
-            (
-                state.ui.layout,
-                state.ui.compact_region,
-                state.ui.compact_details,
-            )
-        };
-        let shown =
-            layout::composition(class, region, details).inspector && self.inspector_has_content();
+        let (class, _, composition) = self.composition();
+        let shown = composition.inspector && self.inspector_has_content();
         if shown == self.inspector.root.is_visible() {
             return;
         }
@@ -210,16 +209,8 @@ impl App {
     }
 
     pub(in crate::views) fn render_layout(&self) {
-        let (class, region, details) = {
-            let state = self.store.state();
-            (
-                state.ui.layout,
-                state.ui.compact_region,
-                state.ui.compact_details,
-            )
-        };
+        let (class, region, c) = self.composition();
         let compact = class == LayoutClass::Compact;
-        let c = layout::composition(class, region, details);
         let focus_region = self.focused_region();
         self.rail.root.set_visible(c.rail);
         self.centre_column.set_visible(c.centre);
