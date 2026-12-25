@@ -93,7 +93,11 @@ pub fn paste_text(text: &str, bracketed: bool) -> Result<String, String> {
             MAX_PASTE_BYTES / 1024
         ));
     }
-    let clean: String = text.chars().filter(|&c| c != '\0').collect();
+    // An escape in the text could end the bracketed paste, and the shell would run what follows.
+    let clean: String = text
+        .chars()
+        .filter(|&c| !c.is_control() || matches!(c, '\t' | '\r' | '\n'))
+        .collect();
     Ok(if bracketed {
         format!("\x1b[200~{clean}\x1b[201~")
     } else {
@@ -201,6 +205,16 @@ mod tests {
                 .all(|c| c.chars().count() <= INPUT_CHUNK_CHARS)
         );
         assert!(input_chunks("").is_empty());
+    }
+
+    #[test]
+    fn pasted_text_cannot_end_the_paste_or_send_control_keys() {
+        let hostile = "one\x1b[201~\r\n\ttwo\x03\u{9b}201~\x7f";
+        assert_eq!(paste_text(hostile, false).unwrap(), "one[201~\r\n\ttwo201~");
+        assert_eq!(
+            paste_text(hostile, true).unwrap(),
+            "\x1b[200~one[201~\r\n\ttwo201~\x1b[201~"
+        );
     }
 
     #[test]

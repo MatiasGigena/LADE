@@ -276,7 +276,8 @@ commits and branch changes are LADE's (freeze and integrate). The prompt starts 
 - An Objective needs a worktree first: start its agent once (the Terminal says so, with **Open Activity**). Whether
   a terminal can open, and why not, comes from the service.
 - Keys go to the shell (Tab, Ctrl+C, Ctrl+D, arrows…). Leave the terminal with **Ctrl+Shift+E** (focus returns to
-  where it was) or F6; come back with Ctrl+3. Ctrl+Shift+C / Ctrl+Shift+V copy and paste (pastes up to 256 KiB).
+  where it was) or F6; come back with Ctrl+3. Ctrl+Shift+C / Ctrl+Shift+V copy and paste (pastes up to 256 KiB,
+  without control characters).
   All of these can be remapped in the shortcuts dialog (function keys).
 - The terminal is plain text (no colours); full-screen programs work in a basic way. Very fast output is slowed down
   and, if it still cannot keep up, shortened with a visible `[… N bytes of output skipped …]` marker.
