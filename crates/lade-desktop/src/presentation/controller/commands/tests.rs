@@ -1,34 +1,16 @@
 use super::*;
 use crate::presentation::controller::intents::StartPoint;
-use crate::presentation::controller::tests::{main_selected, setup, without_session};
+use crate::presentation::controller::tests::{
+    edit_detail, main_selected, offer, setup, without_session,
+};
 use crate::presentation::state::model::{
-    ApprovalId, ApprovalState, ApprovalSummary, AvailableAction, CandidateId, GitId, Load,
-    Timestamp,
+    ApprovalId, ApprovalState, ApprovalSummary, CandidateId, GitId, Timestamp,
 };
 use crate::presentation::test_fixture;
-
-fn edit_detail(controller: &Controller, edit: impl FnOnce(&mut ObjectiveDetail)) {
-    let id = ObjectiveId::new(test_fixture::MAIN_OBJECTIVE);
-    controller.store.update(|s| {
-        if let Some(Load::Loaded(detail)) = s.details.get_mut(&id) {
-            edit(detail);
-        }
-        ((), Vec::new())
-    });
-}
 
 /// The selected Objective as a dialog opened now would show it.
 fn shown(controller: &Controller) -> ObjectiveDetail {
     controller.store.state().selected_detail().cloned().unwrap()
-}
-
-fn offer(detail: &mut ObjectiveDetail, action: ActionName) {
-    detail.available_actions.retain(|a| a.action != action);
-    detail.available_actions.push(AvailableAction {
-        action,
-        enabled: true,
-        reason: None,
-    });
 }
 
 #[test]

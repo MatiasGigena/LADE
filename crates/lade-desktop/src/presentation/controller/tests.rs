@@ -213,6 +213,27 @@ fn a_selection_the_transport_does_not_reload_is_reloaded_once_events_were_missed
     assert_eq!(*sink.intents.borrow(), expected);
 }
 
+/// Edits the main Objective's loaded detail in the store.
+pub(super) fn edit_detail(controller: &Controller, edit: impl FnOnce(&mut ObjectiveDetail)) {
+    let id = ObjectiveId::new(test_fixture::MAIN_OBJECTIVE);
+    controller.store.update(|s| {
+        if let Some(Load::Loaded(detail)) = s.details.get_mut(&id) {
+            edit(detail);
+        }
+        ((), Vec::new())
+    });
+}
+
+/// Offers `action` as enabled, replacing how the detail offered it before.
+pub(super) fn offer(detail: &mut ObjectiveDetail, action: ActionName) {
+    detail.available_actions.retain(|a| a.action != action);
+    detail.available_actions.push(AvailableAction {
+        action,
+        enabled: true,
+        reason: None,
+    });
+}
+
 /// The detail without an Agent Session, optionally offering `execution.start`.
 pub(super) fn without_session(
     detail: &ObjectiveDetail,

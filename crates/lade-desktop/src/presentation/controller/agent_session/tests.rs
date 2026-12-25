@@ -1,10 +1,9 @@
 use super::*;
-use crate::presentation::controller::tests::main_selected;
+use crate::presentation::controller::tests::{edit_detail, main_selected};
 use crate::presentation::state::agent_session::{
     AgentSessionState, AgentSessionUpdate, Catalog, ModelInfo, ProviderInfo, ProviderStatus,
     UiDialog, UiPrompt,
 };
-use crate::presentation::state::model::Load;
 use crate::presentation::test_fixture;
 
 #[test]
@@ -234,13 +233,7 @@ fn configuring_waits_only_for_a_running_turn() {
         }),
     ]);
     let execution = |state| {
-        controller.store.update(|s| {
-            let id = ObjectiveId::new(test_fixture::MAIN_OBJECTIVE);
-            if let Some(Load::Loaded(detail)) = s.details.get_mut(&id) {
-                detail.summary.execution.state = state;
-            }
-            ((), Vec::new())
-        });
+        edit_detail(&controller, |d| d.summary.execution.state = state);
     };
     sink.intents.borrow_mut().clear();
     execution(ExecutionState::Running);
@@ -291,7 +284,7 @@ fn configuring_waits_only_for_a_running_turn() {
 
 #[test]
 fn a_model_change_is_offered_only_when_the_choice_differs_from_the_running_one() {
-    let (controller, _, id) = main_selected();
+    let (controller, _, _) = main_selected();
     let model = |name: &str| ModelInfo {
         provider: "test-provider".into(),
         id: name.into(),
@@ -300,12 +293,7 @@ fn a_model_change_is_offered_only_when_the_choice_differs_from_the_running_one()
         thinking: vec![ThinkingLevel::Off],
     };
     let running = |state| {
-        controller.store.update(|s| {
-            if let Some(Load::Loaded(detail)) = s.details.get_mut(&id) {
-                detail.summary.execution.state = state;
-            }
-            ((), Vec::new())
-        });
+        edit_detail(&controller, |d| d.summary.execution.state = state);
     };
     let choose = |name: &str| {
         controller.choose_model(ModelChoice {

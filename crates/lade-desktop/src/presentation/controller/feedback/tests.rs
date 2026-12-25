@@ -1,5 +1,7 @@
 use super::*;
-use crate::presentation::controller::tests::{main_selected, setup, without_session};
+use crate::presentation::controller::tests::{
+    edit_detail, main_selected, offer, setup, without_session,
+};
 use crate::presentation::state::model::{
     ConnectionState, Draft, DraftState, Load, ObjectiveId, SessionId,
 };
@@ -16,16 +18,9 @@ fn submittable(controller: &Controller) -> ObjectiveId {
         for editor in editors.iter_mut() {
             editor.stale = false;
         }
-        if let Some(Load::Loaded(detail)) = s.details.get_mut(&id) {
-            for available in &mut detail.available_actions {
-                if available.action == ActionName::FeedbackSubmit {
-                    available.enabled = true;
-                    available.reason = None;
-                }
-            }
-        }
         ((), Vec::new())
     });
+    edit_detail(controller, |d| offer(d, ActionName::FeedbackSubmit));
     id
 }
 
@@ -34,17 +29,14 @@ fn feedback_without_a_session_states_that_once() {
     let (controller, _) = setup();
     let id = ObjectiveId::new(test_fixture::MAIN_OBJECTIVE);
     controller.select_objective(&id);
-    controller.store.update(|s| {
-        if let Some(Load::Loaded(detail)) = s.details.get_mut(&id) {
-            *detail = without_session(detail, None);
-            for available in &mut detail.available_actions {
-                if available.action == ActionName::FeedbackSubmit {
-                    available.enabled = false;
-                    available.reason = Some("input requires an active objective".into());
-                }
+    edit_detail(&controller, |detail| {
+        *detail = without_session(detail, None);
+        for available in &mut detail.available_actions {
+            if available.action == ActionName::FeedbackSubmit {
+                available.enabled = false;
+                available.reason = Some("input requires an active objective".into());
             }
         }
-        ((), Vec::new())
     });
     let batch = controller.feedback_batch().unwrap();
     assert!(
@@ -100,16 +92,9 @@ fn a_feedback_batch_takes_at_most_the_wire_bound_and_defers_the_rest() {
             })
             .collect();
         s.drafts.insert(id.clone(), editors);
-        if let Some(Load::Loaded(detail)) = s.details.get_mut(&id) {
-            for available in &mut detail.available_actions {
-                if available.action == ActionName::FeedbackSubmit {
-                    available.enabled = true;
-                    available.reason = None;
-                }
-            }
-        }
         ((), Vec::new())
     });
+    edit_detail(&controller, |d| offer(d, ActionName::FeedbackSubmit));
     let batch = controller.feedback_batch().unwrap();
     assert_eq!(
         (batch.items.len(), batch.deferred),
@@ -344,13 +329,10 @@ fn a_draft_for_an_earlier_session_blocks_the_batch_until_it_is_readdressed() {
     let id = submittable(&controller);
     let draft_id = DraftId::new(test_fixture::SAVED_DRAFT);
     let new_session = SessionId::new("forked");
-    controller.store.update(|s| {
-        if let Some(Load::Loaded(detail)) = s.details.get_mut(&id) {
-            let session = detail.session.as_mut().expect("fixture session");
-            session.session_id = new_session.clone();
-            session.association_revision += 1;
-        }
-        ((), Vec::new())
+    edit_detail(&controller, |detail| {
+        let session = detail.session.as_mut().expect("fixture session");
+        session.session_id = new_session.clone();
+        session.association_revision += 1;
     });
     let batch = controller.feedback_batch().unwrap();
     assert_eq!(
