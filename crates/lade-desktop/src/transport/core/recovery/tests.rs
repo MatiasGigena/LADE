@@ -261,21 +261,21 @@ fn warnings(step: &Step) -> Vec<(ReportCode, &str)> {
 }
 
 #[test]
-fn a_blocked_operation_is_reported_on_its_objective_and_reloads_it() {
+fn an_uncertain_operation_is_reported_on_its_objective_and_reloads_it() {
     let (mut core, _) = connected();
     let recover = recovering(&mut core);
-    let step = core.on_reply(ok(&recover, status(OperationState::Blocked, None)));
+    let step = core.on_reply(ok(&recover, status(OperationState::Uncertain, None)));
     assert_eq!(
         warnings(&step),
         [(
-            ReportCode::Blocked,
-            "“Send message” is blocked by the service."
+            ReportCode::Uncertain,
+            "The outcome of “Send message” is uncertain. Refresh before repeating it."
         )]
     );
     assert!(step.updates.iter().any(|u| matches!(
         u,
         StoreUpdate::CommandStatus { objective_id, status: Some(s) }
-            if objective_id == &oid() && s.code == ReportCode::Blocked
+            if objective_id == &oid() && s.code == ReportCode::Uncertain
     )));
     assert!(names(&step).contains(&"objective.get"));
 }
@@ -346,7 +346,7 @@ fn a_pending_operation_becomes_uncertain_after_the_last_recheck() {
         assert!(warnings(&step).is_empty());
         check = core.tick().frames.pop().expect("rechecked on tick");
     }
-    let step = core.on_reply(ok(&check, status(OperationState::Accepted, None)));
+    let step = core.on_reply(ok(&check, status(OperationState::Pending, None)));
     assert_eq!(
         warnings(&step),
         [(

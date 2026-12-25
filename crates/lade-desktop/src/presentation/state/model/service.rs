@@ -23,8 +23,6 @@ pub enum ReportCode {
     Recovered,
     /// The service cannot say how a command whose reply was lost ended.
     Uncertain,
-    /// The service reports a command whose reply was lost as blocked.
-    Blocked,
     /// A command whose reply was lost never reached the service.
     NotReceived,
     /// The terminal pane could not reach its terminal.

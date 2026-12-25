@@ -126,7 +126,7 @@ client.update({
                       'replay_expired', 'duplicate_conflict', 'not_found', 'invalid_request', 'conflict',
                       'execution_unavailable'),
     'SafeAction': enum('refresh', 'inspect_previous', 'query_operation', 'retry_read', 'explicit_continue', 'none'),
-    'OperationState': enum('accepted', 'pending', 'completed', 'blocked', 'uncertain', 'unknown'),
+    'OperationState': enum('pending', 'completed', 'uncertain', 'unknown'),
     'Rejection': obj({'status': const('rejected'), 'code': ref('ErrorCode'), 'action': ref('SafeAction'),
                       'detail': ref('ShortText')}, {'stale_drafts': array(ID, 256, 1)}),
     'Empty': obj(),

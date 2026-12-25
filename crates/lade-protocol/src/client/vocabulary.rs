@@ -48,10 +48,8 @@ wire_enum!(SafeAction {
     None,
 });
 wire_enum!(OperationState {
-    Accepted,
     Pending,
     Completed,
-    Blocked,
     Uncertain,
     Unknown,
 });

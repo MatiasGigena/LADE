@@ -71,7 +71,7 @@ export type ErrorCode = "unauthorized" | "stale_service" | "stale_association" |
 
 export type SafeAction = "refresh" | "inspect_previous" | "query_operation" | "retry_read" | "explicit_continue" | "none";
 
-export type OperationState = "accepted" | "pending" | "completed" | "blocked" | "uncertain" | "unknown";
+export type OperationState = "pending" | "completed" | "uncertain" | "unknown";
 
 export type Rejection = { "status": "rejected"; "code": ErrorCode; "action": SafeAction; "detail": ShortText; "stale_drafts"?: Id[] };
 

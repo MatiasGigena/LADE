@@ -100,9 +100,7 @@ impl Core {
     ) -> (NoticeLevel, ReportCode, String) {
         let label = operation.context.label();
         match state {
-            OperationState::Accepted | OperationState::Pending
-                if operation.checks < MAX_RECHECKS =>
-            {
+            OperationState::Pending if operation.checks < MAX_RECHECKS => {
                 operation.checks += 1;
                 self.rechecks.push(operation);
                 (
@@ -111,15 +109,10 @@ impl Core {
                     format!("Checking outcome of “{label}”… the service is still working on it."),
                 )
             }
-            OperationState::Accepted | OperationState::Pending | OperationState::Uncertain => (
+            OperationState::Pending | OperationState::Uncertain => (
                 NoticeLevel::Warning,
                 ReportCode::Uncertain,
                 format!("The outcome of “{label}” is uncertain. Refresh before repeating it."),
-            ),
-            OperationState::Blocked => (
-                NoticeLevel::Warning,
-                ReportCode::Blocked,
-                format!("“{label}” is blocked by the service."),
             ),
             OperationState::Completed => (
                 NoticeLevel::Info,
