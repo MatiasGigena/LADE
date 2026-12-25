@@ -16,7 +16,8 @@ use std::time::Duration;
 pub use cgroup::{CgroupError, CgroupLeaf, SandboxCgroups};
 pub use command::{Gate, SandboxCommand};
 pub use launches::{
-    TerminalLaunch, VerificationLaunch, WorkerLaunch, terminal_spec, verification_spec, worker_spec,
+    TerminalLaunch, VerificationLaunch, WorkerLaunch, bind_node, terminal_spec, verification_spec,
+    worker_spec,
 };
 pub use limits::{
     CgroupLimits, Limits, OBJECTIVE_CGROUP_LIMITS, SANDBOX_TMP_BYTES, STORAGE_CHECK_INTERVAL,

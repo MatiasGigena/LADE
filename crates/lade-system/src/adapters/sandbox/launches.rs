@@ -47,6 +47,26 @@ impl fmt::Debug for WorkerLaunch {
     }
 }
 
+/// Makes the Node installation of the canonical `node` binary visible read-only: the program
+/// directories next to its `bin`, or only the binary when it is not in one. The rest of the
+/// prefix stays hidden, because for `~/bin/node` that is the home directory.
+///
+/// # Errors
+///
+/// Returns [`SandboxError::InvalidSpec`] when `node` is relative or does not exist.
+pub fn bind_node(spec: &mut SandboxSpec, node: &Path) -> Result<(), SandboxError> {
+    let Some(bin) = node.parent().filter(|dir| dir.ends_with("bin")) else {
+        return spec.ro_bind(node).map(drop);
+    };
+    spec.ro_bind(bin)?;
+    for dir in ["lib", "include"].map(|name| bin.with_file_name(name)) {
+        if dir.is_dir() {
+            spec.ro_bind(&dir)?;
+        }
+    }
+    Ok(())
+}
+
 /// The sandbox for a pi worker: Node and the worker read-only, the worktree, session
 /// directory and gateway socket writable, credentials as secret environment.
 ///
@@ -59,17 +79,16 @@ pub fn worker_spec(launch: &WorkerLaunch) -> Result<SandboxSpec, SandboxError> {
         .node
         .canonicalize()
         .map_err(|_| SandboxError::InvalidSpec { what: "node" })?;
-    let prefix = node
+    let node_dir = node
         .parent()
-        .and_then(Path::parent)
         .ok_or(SandboxError::InvalidSpec { what: "node" })?;
     let mut argv = vec![node.clone().into_os_string()];
     argv.extend(launch.node_args.iter().cloned());
     argv.push(launch.entry.clone().into());
     argv.extend(launch.args.iter().cloned());
     let mut spec = SandboxSpec::new(argv, &launch.worktree, launch.limits)?;
-    spec.ro_bind(prefix)?
-        .ro_bind(&launch.worker_dir)?
+    bind_node(&mut spec, &node)?;
+    spec.ro_bind(&launch.worker_dir)?
         .ro_bind(&launch.repo_common_dir)?;
     for path in &launch.extra_ro {
         spec.ro_bind(path)?;
@@ -77,7 +96,7 @@ pub fn worker_spec(launch: &WorkerLaunch) -> Result<SandboxSpec, SandboxError> {
     spec.rw_bind(&launch.worktree)?
         .rw_bind(&launch.session_dir)?
         .rw_bind(&launch.gateway_socket)?;
-    let mut path = prefix.join("bin").into_os_string();
+    let mut path = node_dir.as_os_str().to_os_string();
     path.push(":");
     path.push(SANDBOX_PATH);
     spec.env("HOME", &launch.session_dir)?

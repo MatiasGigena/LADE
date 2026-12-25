@@ -65,7 +65,7 @@ From `adapters::sandbox::worker_spec` (WP-C), per launch:
 | Path | Access |
 | --- | --- |
 | `/usr`, `/bin`, `/sbin`, `/lib*` (binds or symlinks), `/etc/{ssl,ca-certificates,resolv.conf,hosts,passwd,group,alternatives,nsswitch.conf,ld.so.cache}` | read-only |
-| Node installation prefix (`<prefix>` of the canonical `node`) | read-only |
+| `bin`, `lib` and `include` of the Node installation prefix (`<prefix>/bin/node`, canonical), or only the binary when it is not in a `bin` directory | read-only; the rest of the prefix, which can be the home directory, is not visible |
 | worker package (`packages/pi-worker`, including `node_modules`) | read-only |
 | repository Git common dir (`.git`) | read-only — the worker cannot commit; Rust captures |
 | Objective worktree | read-write, working directory |

@@ -839,3 +839,54 @@ fn worker_sandbox_runs_node_with_gateway_socket_only() {
         b"ref: refs/heads/main\n"
     );
 }
+
+/// Lists which of its arguments exist and which `node` its `PATH` finds.
+const NODE_PROBE: &str =
+    r#"for path in "$@"; do [ -e "$path" ] && echo "sees $path"; done; type -P node"#;
+
+#[test]
+fn a_node_in_the_home_directory_does_not_expose_the_home_directory() {
+    let Some(tools) = tools() else { return };
+    let tmp = TempDir::new("sbx-node-home");
+    let home = tmp.path().join("home");
+    let (npm, secret) = (home.join("lib/node_modules/npm"), home.join(".ssh/id"));
+    let work = tmp.path().join("work");
+    for dir in [&home.join("bin"), &npm, &home.join(".ssh"), &work] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    fs::write(&secret, "secret").unwrap();
+    let entry = work.join("probe.sh");
+    fs::write(&entry, NODE_PROBE).unwrap();
+    let socket = work.join("gateway.sock");
+    let _listener = UnixListener::bind(&socket).unwrap();
+    for (node, sees_npm) in [(home.join("bin/node"), true), (home.join("node"), false)] {
+        fs::copy("/usr/bin/bash", &node).unwrap();
+        let spec = worker_spec(&WorkerLaunch {
+            node: node.clone(),
+            worker_dir: work.clone(),
+            entry: entry.clone(),
+            node_args: Vec::new(),
+            args: vec![npm.clone().into(), secret.clone().into()],
+            worktree: work.clone(),
+            repo_common_dir: work.clone(),
+            session_dir: work.clone(),
+            gateway_socket: socket.clone(),
+            pi_env: Vec::new(),
+            credentials: Vec::new(),
+            extra_ro: Vec::new(),
+            limits: Limits::WORKER,
+            test_fixture_provider: false,
+        })
+        .unwrap();
+        let outcome = run(&tools, &spec);
+        let npm_line = if sees_npm {
+            format!("sees {}\n", npm.display())
+        } else {
+            String::new()
+        };
+        assert_eq!(
+            String::from_utf8_lossy(&outcome.output_tail),
+            format!("{npm_line}{}\n", node.display())
+        );
+    }
+}

@@ -22,7 +22,7 @@ use crate::adapters::profile::{self, CustomProvider};
 use crate::adapters::providers::FIXTURE_PROVIDER;
 use crate::adapters::sandbox::{
     FIXTURE_SWITCH, Limits, SandboxCgroups, SandboxSpec, SandboxTools, WORKER_LIMITS, WorkerLaunch,
-    find_program, run_bounded, sandbox_available, worker_spec,
+    bind_node, find_program, run_bounded, sandbox_available, worker_spec,
 };
 use crate::support::fs::ensure_private_dir;
 
@@ -368,13 +368,8 @@ impl WorkerLauncher for SandboxLauncher {
         sandbox_available(&self.tools)?;
         let config = &self.config;
         let node = config.node.canonicalize().map_err(LaunchError::Io)?;
-        let prefix = node
-            .parent()
-            .and_then(Path::parent)
-            .ok_or_else(|| invalid("node prefix"))?
-            .to_path_buf();
         let output = scratch.join("catalog.json");
-        let mut argv = vec![node.into_os_string()];
+        let mut argv = vec![node.clone().into_os_string()];
         argv.extend(config.node_args.iter().cloned());
         argv.push(config.worker_dir.join("src/catalog.ts").into_os_string());
         argv.push(output.clone().into_os_string());
@@ -382,8 +377,8 @@ impl WorkerLauncher for SandboxLauncher {
             argv.push(models.as_os_str().to_os_string());
         }
         let mut spec = SandboxSpec::new(argv, scratch, config.limits)?;
-        spec.ro_bind(&prefix)?
-            .ro_bind(&config.worker_dir)?
+        bind_node(&mut spec, &node)?;
+        spec.ro_bind(&config.worker_dir)?
             .rw_bind(scratch)?
             .env("HOME", scratch)?
             .env("LANG", "C.UTF-8")?
