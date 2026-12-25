@@ -202,8 +202,7 @@ const STORAGE_CHECK_TICKS: u128 = STORAGE_CHECK_INTERVAL.as_millis() / TICK.as_m
 /// records are shared by every capability, while each remaining capability keeps its state in
 /// one field owned by its module.
 pub(crate) struct Service {
-    // Infrastructure, set up by mod.rs and startup.rs; link.rs holds jobs while a request is
-    // dispatched, and the service.stop handler sets `stopping`.
+    // Infrastructure, set up by mod.rs and startup.rs; the service.stop handler sets `stopping`.
     store: Store,
     paths: Paths,
     artifacts: Arc<ArtifactStore>,
@@ -212,7 +211,6 @@ pub(crate) struct Service {
     supervisor_tx: SyncSender<SupervisorEvent>,
     queue_tx: SyncSender<Msg>,
     pools: jobs::Pools,
-    held: Option<Vec<(bool, jobs::Task)>>,
     sandbox: SandboxProbe,
     cgroups: Option<Arc<SandboxCgroups>>,
     limits: ResourceLimits,
@@ -303,7 +301,6 @@ impl Service {
             limits: config.limits.clone(),
             recovery_notes: Vec::new(),
             integrations: review::Integrations::default(),
-            held: None,
             storage: limits::StorageState::new(config.storage_limit_bytes),
             cgroups: config.cgroups.clone(),
             test_fixture_provider: config.test_fixture_provider,
@@ -427,10 +424,6 @@ impl Service {
         let task: jobs::Task = Box::new(move || {
             let _ = tx.send(Msg::Job(work()));
         });
-        if let Some(held) = self.held.as_mut() {
-            held.push((verify, task));
-            return;
-        }
         self.pools.submit(verify, task);
     }
 

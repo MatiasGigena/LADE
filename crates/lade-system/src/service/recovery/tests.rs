@@ -30,7 +30,7 @@ fn journal_states(harness: &Harness) -> Vec<String> {
         .expect("rows")
 }
 
-/// Approves a frozen Candidate and journals its integration, leaving the squash job held.
+/// Approves a frozen Candidate and journals its integration, leaving the squash job queued.
 fn integration_in_flight(harness: &mut Harness) -> (ObjectiveId, ReqCtx) {
     let (id, oid, candidate) = harness.frozen("Interrupted", "interrupted.txt");
     let Ok(ReplyData::ReviewApprove(approval)) = harness.approve(&id, &candidate) else {
@@ -160,9 +160,7 @@ fn operations_pending_at_restart_become_uncertain_with_an_interrupted_outcome() 
 fn an_integration_whose_squash_landed_before_the_restart_is_completed() {
     let mut harness = Harness::new("recovery-journal-done");
     let (oid, _) = integration_in_flight(&mut harness);
-    for (_, task) in harness.service.held.replace(Vec::new()).unwrap_or_default() {
-        task();
-    }
+    assert!(harness.run_jobs());
     let squashed = harness.main_head();
     harness.restart();
     assert_eq!(
@@ -182,9 +180,7 @@ fn an_integration_whose_squash_landed_before_the_restart_is_completed() {
 fn a_landed_squash_is_completed_when_the_target_gained_a_commit_since() {
     let mut harness = Harness::new("recovery-journal-behind");
     let (oid, _) = integration_in_flight(&mut harness);
-    for (_, task) in harness.service.held.replace(Vec::new()).unwrap_or_default() {
-        task();
-    }
+    assert!(harness.run_jobs());
     let squashed = harness.main_head();
     fs::write(harness.repo.join("later.txt"), "later\n").expect("write");
     let later = commit_all(&harness.repo, "later");
@@ -211,9 +207,7 @@ fn a_landed_squash_is_completed_when_the_target_gained_a_commit_since() {
 fn a_squash_left_on_the_target_by_a_failed_revert_is_completed_at_the_next_start() {
     let mut harness = Harness::new("recovery-journal-unreverted");
     let (oid, ctx) = integration_in_flight(&mut harness);
-    for (_, task) in harness.service.held.replace(Vec::new()).unwrap_or_default() {
-        task();
-    }
+    assert!(harness.run_jobs());
     let row = storage::open_journal(harness.service.store.conn())
         .expect("journal")
         .remove(0);
@@ -242,9 +236,7 @@ fn a_squash_left_on_the_target_by_a_failed_revert_is_completed_at_the_next_start
 /// Lands the squash of an integration in flight, then restarts while its repository is away.
 fn landed_while_the_repository_is_away(harness: &mut Harness) -> ObjectiveId {
     let (oid, _) = integration_in_flight(harness);
-    for (_, task) in harness.service.held.replace(Vec::new()).unwrap_or_default() {
-        task();
-    }
+    assert!(harness.run_jobs());
     let away = harness.root().join("away");
     fs::rename(&harness.repo, &away).expect("move the repository");
     harness.restart();

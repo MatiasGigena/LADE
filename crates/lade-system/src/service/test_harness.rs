@@ -1,5 +1,5 @@
 //! A [`Service`] over a temporary state directory and one fixture repository, for unit tests
-//! that drive handlers in process: no socket and no sandbox. Background jobs are held and run
+//! that drive handlers in process: no socket and no sandbox. Background jobs are queued and run
 //! on the test thread, workers are recorded fakes, and replies and events are read back from
 //! the controlling link's queue.
 
@@ -12,14 +12,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use lade_core::domain::ids::ObjectiveId;
 use lade_protocol::client::{
     CandidateSummary, ClientBody, Event, ExecutionStartCommand, Intent, ObjectiveCreateCommand,
-    Rejection, ReplyData, ReplyResult, Request, RequestName, ReviewApproveCommand, Start,
-    WorkspaceOpenCommand,
+    Rejection, ReplyData, ReplyResult, Request, RequestFrame, RequestName, ReviewApproveCommand,
+    Start, WorkspaceOpenCommand,
 };
 use lade_protocol::decode_client_frame;
 use lade_protocol::types::{GitId as WireGitId, Id, Model, WirePath};
 use lade_protocol::worker::WorkerBody;
 
-use super::jobs::Pools;
+use super::jobs::{Pools, Task};
 use super::link::Controller;
 use super::{Flow, Msg, OpInfo, Paths, ReqCtx, ResourceLimits, Service, ServiceConfig};
 use crate::adapters::artifacts::ArtifactStore;
@@ -32,7 +32,7 @@ use crate::supervision::{
 };
 use crate::support::fs::ensure_private_dir;
 use crate::support::new_uuid;
-use crate::transport::Outbound;
+use crate::transport::{Inbound, Outbound};
 
 const CONN: u64 = 1;
 
@@ -114,6 +114,7 @@ pub(crate) struct Harness {
     pub launcher: Arc<FakeLauncher>,
     out: Outbound,
     queue: Receiver<Msg>,
+    tasks: Receiver<Task>,
     /// Held so the supervisor channel stays open for the harness's lifetime.
     supervisor: Receiver<SupervisorEvent>,
     /// Events read off the link while looking for replies, oldest first.
@@ -147,7 +148,7 @@ impl Harness {
             ensure_private_dir(dir).expect("private dir");
         }
         let launcher = Arc::new(FakeLauncher::default());
-        let (mut service, queue, supervisor) = boot(paths, limits, &launcher);
+        let (mut service, queue, tasks, supervisor) = boot(paths, limits, &launcher);
         let out = attach(&mut service);
         Self {
             service,
@@ -155,6 +156,7 @@ impl Harness {
             launcher,
             out,
             queue,
+            tasks,
             supervisor,
             events: VecDeque::new(),
             replies: Vec::new(),
@@ -167,10 +169,11 @@ impl Harness {
     pub fn restart(&mut self) {
         let paths = self.service.paths.clone();
         let limits = self.service.limits.clone();
-        let (mut service, queue, supervisor) = boot(paths, limits, &self.launcher);
+        let (mut service, queue, tasks, supervisor) = boot(paths, limits, &self.launcher);
         self.out = attach(&mut service);
         self.service = service;
         self.queue = queue;
+        self.tasks = tasks;
         self.supervisor = supervisor;
         self.events.clear();
         self.replies.clear();
@@ -199,14 +202,15 @@ impl Harness {
         }
     }
 
-    /// Runs held background jobs, and the jobs their completions start, until none are left.
+    /// Runs queued background jobs without delivering their results; `false` if there were none.
+    pub fn run_jobs(&mut self) -> bool {
+        self.tasks.try_iter().map(|task| task()).count() > 0
+    }
+
+    /// Runs queued background jobs, and the jobs their completions start, until none are left.
     pub fn settle(&mut self) {
         loop {
-            let tasks = self.service.held.replace(Vec::new()).unwrap_or_default();
-            let mut ran = !tasks.is_empty();
-            for (_, task) in tasks {
-                task();
-            }
+            let mut ran = self.run_jobs();
             while let Ok(message) = self.queue.try_recv() {
                 if let Msg::Job(completed) = message {
                     self.service.on_job(completed);
@@ -236,6 +240,18 @@ impl Harness {
         let ctx = Self::ctx(request.name());
         let request_id = ctx.request_id.clone();
         self.service.dispatch(ctx, request);
+        self.settle();
+        self.reply(&request_id)
+            .unwrap_or_else(|| panic!("no reply to {request_id:?}"))
+    }
+
+    /// Sends `request` over the link as `operation_id`, settles the jobs it starts, and returns
+    /// its reply.
+    pub fn send(&mut self, operation_id: &Id, request: Request) -> Result<ReplyData, Rejection> {
+        let request_id = super::wire_id(new_uuid());
+        let frame = RequestFrame::new(request_id.clone(), Some(operation_id.clone()), request)
+            .expect("frame");
+        self.service.on_link(Inbound::Request { conn: CONN, frame });
         self.settle();
         self.reply(&request_id)
             .unwrap_or_else(|| panic!("no reply to {request_id:?}"))
@@ -398,7 +414,12 @@ fn boot(
     paths: Paths,
     limits: ResourceLimits,
     launcher: &Arc<FakeLauncher>,
-) -> (Service, Receiver<Msg>, Receiver<SupervisorEvent>) {
+) -> (
+    Service,
+    Receiver<Msg>,
+    Receiver<Task>,
+    Receiver<SupervisorEvent>,
+) {
     let config = ServiceConfig {
         state_dir: paths.state.clone(),
         runtime_dir: paths.run.clone(),
@@ -412,7 +433,8 @@ fn boot(
     let store = Store::open(&paths.state.join("lade.db")).expect("store");
     let artifacts =
         ArtifactStore::open(&paths.state.join("artifacts"), &paths.tmp).expect("artifacts");
-    let mut service = Service::new(
+    let (pools, tasks) = Pools::unattended();
+    let service = Service::new(
         &config,
         store,
         paths,
@@ -420,11 +442,10 @@ fn boot(
         Arc::clone(launcher) as Arc<dyn WorkerLauncher>,
         supervisor_tx,
         queue_tx,
-        Pools::default(),
+        pools,
     )
     .expect("load durable state");
-    service.held = Some(Vec::new());
-    (service, queue, supervisor)
+    (service, queue, tasks, supervisor)
 }
 
 /// Attaches a controlling client to `service` and returns the queue its frames land in.

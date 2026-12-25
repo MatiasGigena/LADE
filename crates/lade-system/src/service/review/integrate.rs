@@ -14,7 +14,7 @@ use crate::fault;
 use crate::service::convert::{domain_rejection, git_rejection, not_found, parse_uuid};
 use crate::service::state::{Busy, ObjState};
 use crate::service::{Completed, Flow, ReqCtx, Service};
-use crate::storage::{self, JournalRow, JournalState, OperationState};
+use crate::storage::{self, JournalRow, JournalState};
 use crate::support::{new_uuid, now_ms, ts_now};
 
 /// Integrations in flight, keyed by workspace and target branch: requests queued behind the
@@ -54,7 +54,7 @@ impl Service {
             Err(rejection) => return self.reject(ctx, rejection),
         };
         let journal = integration_journal(oid, &st, &plan);
-        if let Err(rejection) = self.record_integration_intent(&ctx, &journal) {
+        if let Err(rejection) = self.record_integration_intent(&journal) {
             return self.reject(ctx, rejection);
         }
         fault::point("integrate.intent");
@@ -121,27 +121,10 @@ impl Service {
         }
     }
 
-    /// Journals the integration intent, together with the request's pending operation, before
-    /// the squash runs.
-    fn record_integration_intent(
-        &mut self,
-        ctx: &ReqCtx,
-        journal: &JournalRow,
-    ) -> Result<(), Rejection> {
-        let op = ctx.op.clone();
-        let name = ctx.name;
+    /// Journals the integration intent before the squash runs.
+    fn record_integration_intent(&mut self, journal: &JournalRow) -> Result<(), Rejection> {
         self.commit(None, None, |tx| {
-            storage::insert_journal(tx, journal, now_ms())?;
-            if let Some(op) = &op {
-                storage::record_operation(
-                    tx,
-                    op.key(name),
-                    OperationState::Pending,
-                    None,
-                    now_ms(),
-                )?;
-            }
-            Ok(())
+            storage::insert_journal(tx, journal, now_ms())
         })
     }
 

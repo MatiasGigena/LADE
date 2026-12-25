@@ -204,10 +204,10 @@ continue). Short Git reads (target resolution for details, `workspace.open`, bra
 
 The lanes keep concurrent Objectives from starving each other (IMP-013): verifications (up to 900 s each) never
 occupy the threads that capture, freeze, launch or integrate, and revocation — terminating a worker, killing a
-terminal after lease loss, a freeze or a lifecycle change — never waits behind other work. Jobs a request starts
-are held until the request's operation is journaled `pending` and only then submitted, so a crash can never leave
-effects of an operation the journal does not know (the integration intent and its pending operation are one
-transaction).
+terminal after lease loss, a freeze or a lifecycle change — never waits behind other work. A mutating request's
+operation is journaled `pending` before the request is handled, so a crash can never leave effects of an operation the
+journal does not know; if that write fails, the request is rejected `durability_failure` and nothing runs (only
+`service.stop` still stops the service).
 
 ## Requests
 
@@ -543,7 +543,7 @@ continues. Every point below is **tested**:
 | `freeze.branch_moved` | Objective branch at an unrecorded candidate commit | operation `uncertain`, Objective `active` without candidate; freezing again succeeds (CAS from the moved branch) |
 | `freeze.recorded` | candidate + outcome committed, no reply | operation `completed` with the candidate; Objective `frozen` |
 | `verify.copy` | verification copy and `lade/verify/*` branch, check not run | verification `interrupted`; copy and branch swept |
-| `integrate.intent` | intent + pending operation journaled, target untouched | `reconciled_aborted`; operation `uncertain`; approval expired; target unchanged |
+| `integrate.intent` | operation `pending`, intent journaled, target untouched | `reconciled_aborted`; operation `uncertain`; approval expired; target unchanged |
 | `integrate.ref_moved` | target ref moved, checked-out files behind | `reconciled_done`; checkout finished at start (clean `git status`, files present) |
 | `integrate.applied` | Git done, outcome not recorded | `reconciled_done`, Objective `integrated`; the lost reply stays `uncertain` |
 | `cleanup.removed` | worktree and branch gone, record not cleaned | cleanup runs again and completes (idempotent); records and retention refs stay |

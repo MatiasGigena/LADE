@@ -15,7 +15,7 @@ use crate::support::{hex, new_uuid, now_ms};
 use crate::transport::{Inbound, Outbound};
 
 use super::convert::{durability_failure, preview, wire_id};
-use super::{Flow, OpInfo, ReqCtx, Service, recordable};
+use super::{OpInfo, ReqCtx, Service, recordable, store_failed};
 
 pub(super) struct Controller {
     pub(super) conn: u64,
@@ -246,34 +246,33 @@ impl Service {
                 }
                 Ok(None) => {}
             }
-        }
-        let ctx = ReqCtx {
-            conn,
-            request_id: frame.request_id,
-            name,
-            op: op.clone(),
-            recorded: false,
-        };
-        self.held = Some(Vec::new());
-        let flow = self.dispatch(ctx, frame.request);
-        let held = self.held.take().unwrap_or_default();
-        if let Flow::Deferred = flow
-            && let Some(op) = op
-        {
+            // Pending before anything runs, so a crash never leaves effects of an operation the
+            // journal does not know.
             let recorded = storage::record_operation(
                 self.store.conn(),
                 op.key(name),
                 OperationState::Pending,
                 None,
                 now_ms(),
-            );
-            if recorded.is_err() {
-                eprintln!("laded: could not journal pending operation");
+            )
+            .map_err(store_failed("journal", "operation could not be recorded"));
+            // A service whose store cannot be written must still be able to stop.
+            if let Err(rejection) = recorded
+                && name != RequestName::ServiceStop
+            {
+                let reply = Reply::rejected(frame.request_id, Some(name), rejection);
+                self.send_reply(conn, reply);
+                return;
             }
         }
-        for (verify, task) in held {
-            self.pools.submit(verify, task);
-        }
+        let ctx = ReqCtx {
+            conn,
+            request_id: frame.request_id,
+            name,
+            op,
+            recorded: false,
+        };
+        let _ = self.dispatch(ctx, frame.request);
     }
 
     fn duplicate_reply(
@@ -352,5 +351,60 @@ impl Service {
             Err(rejection) => Reply::rejected(ctx.request_id, Some(ctx.name), rejection),
         };
         self.send_reply(ctx.conn, reply);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use lade_core::domain::objectives::Lifecycle;
+    use lade_protocol::client::{CandidateCommand, Request, ServiceStopCommand, StopReason};
+
+    use super::*;
+    use crate::adapters_support::commit_all;
+    use crate::service::test_harness::Harness;
+
+    /// Makes the store fail every write of an operation in `state`.
+    fn refuse_operations(harness: &Harness, state: OperationState) {
+        harness
+            .service
+            .store
+            .conn()
+            .execute_batch(&format!(
+                "CREATE TEMP TRIGGER refuse BEFORE INSERT ON operations
+                 WHEN NEW.state = '{}' BEGIN SELECT RAISE(ABORT, 'refused'); END",
+                state.as_str()
+            ))
+            .expect("trigger");
+    }
+
+    #[test]
+    fn a_request_whose_operation_cannot_be_journaled_changes_nothing() {
+        let mut harness = Harness::new("link-journal");
+        let (id, oid, candidate) = harness.frozen("Journal", "journal.txt");
+        std::fs::write(harness.repo.join("upstream.txt"), "upstream\n").expect("write");
+        commit_all(&harness.repo, "upstream");
+        refuse_operations(&harness, OperationState::Pending);
+
+        let refused = harness
+            .send(
+                &wire_id(new_uuid()),
+                Request::ReviewRefresh(CandidateCommand {
+                    objective_id: id,
+                    candidate_id: candidate.candidate_id.clone(),
+                }),
+            )
+            .expect_err("not journaled");
+        assert_eq!(refused.code, ErrorCode::DurabilityFailure);
+        assert!(harness.service.check_idle(oid).is_ok());
+        let st = &harness.service.objectives[&oid];
+        assert_eq!(st.row.objective.lifecycle(), Lifecycle::Frozen);
+        let current = st.review.current_candidate().expect("candidate");
+        assert_eq!(wire_id(current.id.uuid()), candidate.candidate_id);
+
+        let stop = Request::ServiceStop(ServiceStopCommand {
+            reason: StopReason::Exit,
+        });
+        let _ = harness.send(&wire_id(new_uuid()), stop);
+        assert!(harness.service.stopping, "Exit works all the same");
     }
 }

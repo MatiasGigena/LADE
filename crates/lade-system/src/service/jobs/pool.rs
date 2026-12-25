@@ -38,6 +38,25 @@ impl Pools {
         })
     }
 
+    /// General and verification pools without threads: their jobs wait in the returned queue
+    /// until a test runs them.
+    #[cfg(test)]
+    pub fn unattended() -> (Self, Receiver<Task>) {
+        let (tx, tasks) = mpsc::channel();
+        let pool = |tx| {
+            Some(Pool {
+                tx: Some(tx),
+                threads: Vec::new(),
+            })
+        };
+        let pools = Self {
+            general: pool(tx.clone()),
+            verify: pool(tx),
+            ..Self::default()
+        };
+        (pools, tasks)
+    }
+
     pub fn submit(&self, verify: bool, task: Task) {
         let pool = if verify { &self.verify } else { &self.general };
         if let Some(pool) = pool {
