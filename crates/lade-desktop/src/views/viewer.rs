@@ -92,10 +92,8 @@ fn number_renderer(
     renderer
 }
 
-const STYLE: &str = include_str!("../assets/style.css");
-
 fn token(name: &str) -> &'static str {
-    STYLE
+    super::CSS
         .lines()
         .find_map(|line| {
             line.strip_prefix("@define-color ")?
