@@ -82,10 +82,6 @@ pub enum ArtifactError {
     NotFound,
     InvalidDigest,
     Corrupt,
-    TooLarge {
-        size: u64,
-        limit: u64,
-    },
 }
 
 impl ArtifactError {
@@ -96,7 +92,6 @@ impl ArtifactError {
             Self::NotFound => "artifact_not_found",
             Self::InvalidDigest => "invalid_digest",
             Self::Corrupt => "artifact_corrupt",
-            Self::TooLarge { .. } => "artifact_too_large",
         }
     }
 }
@@ -327,36 +322,6 @@ impl ArtifactStore {
             eof: offset + data.len() as u64 >= total,
             data,
         })
-    }
-
-    /// The whole artifact, checked against its digest when `verify` is set.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ArtifactError::TooLarge`] when it is bigger than `max_bytes`,
-    /// [`ArtifactError::Corrupt`] when verification fails, [`ArtifactError::NotFound`] when it is not
-    /// stored, or [`ArtifactError::Io`] when it cannot be read.
-    pub fn read_all(
-        &self,
-        digest: &ArtifactDigest,
-        max_bytes: u64,
-        verify: bool,
-    ) -> Result<Vec<u8>, ArtifactError> {
-        let (file, total) = self.open_artifact(digest)?;
-        if total > max_bytes {
-            return Err(ArtifactError::TooLarge {
-                size: total,
-                limit: max_bytes,
-            });
-        }
-        let mut data = Vec::new();
-        file.take(max_bytes)
-            .read_to_end(&mut data)
-            .map_err(io_err("read"))?;
-        if verify && ArtifactDigest::of(&data) != *digest {
-            return Err(ArtifactError::Corrupt);
-        }
-        Ok(data)
     }
 
     /// Whether the stored artifact still hashes to `digest`.

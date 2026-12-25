@@ -71,11 +71,6 @@ fn publishes_content_addressed_private_immutable_files() {
         }
     }
     assert_eq!(assembled, big);
-    assert_eq!(store.read_all(&big_digest, 1 << 20, true).unwrap(), big);
-    assert!(matches!(
-        store.read_all(&big_digest, 10, false),
-        Err(ArtifactError::TooLarge { .. })
-    ));
     assert!(store.verify(&big_digest).unwrap());
 
     let missing = ArtifactDigest::of(b"missing");
@@ -95,14 +90,6 @@ fn verification_detects_corruption() {
     let digest = store.put(b"original bytes").unwrap();
     fs::write(store.path_of(&digest), b"tampered bytes").unwrap();
     assert!(!store.verify(&digest).unwrap());
-    assert!(matches!(
-        store.read_all(&digest, 1024, true),
-        Err(ArtifactError::Corrupt)
-    ));
-    assert_eq!(
-        store.read_all(&digest, 1024, false).unwrap(),
-        b"tampered bytes"
-    );
     assert!(
         matches!(store.put(b"original bytes"), Err(ArtifactError::Corrupt)),
         "put must not confirm publication of a corrupt pre-existing artifact"
@@ -174,10 +161,7 @@ fn injected_faults_leave_prior_artifacts_and_no_partial_publication() {
             0,
             "{fault:?}: temporary file left behind"
         );
-        assert_eq!(
-            healthy.read_all(&prior, 1024, true).unwrap(),
-            b"prior artifact"
-        );
+        assert!(healthy.verify(&prior).unwrap());
         assert_eq!(
             healthy.put(payload).unwrap(),
             new,
@@ -222,11 +206,6 @@ fn publication_retries_do_not_bypass_directory_sync_failures() {
         }
         let healthy = ArtifactStore::open(&root, &tmp_dir).unwrap();
         assert_eq!(healthy.put(payload).unwrap(), ArtifactDigest::of(payload));
-        assert_eq!(
-            healthy
-                .read_all(&ArtifactDigest::of(payload), 1024, true)
-                .unwrap(),
-            payload
-        );
+        assert!(healthy.verify(&ArtifactDigest::of(payload)).unwrap());
     }
 }

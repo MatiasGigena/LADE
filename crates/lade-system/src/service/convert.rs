@@ -92,17 +92,12 @@ pub fn durability_failure(detail: &str) -> Rejection {
 }
 
 /// The rejection for an artifact store failure, logged with its cause; `detail` says what could
-/// not be done. Content over the store's limit or a full disk is `limit_reached` and missing
-/// content is `not_found`, so neither asks the user to retry an operation that cannot succeed.
+/// not be done. A full disk is `limit_reached` and missing content is `not_found`, so neither
+/// asks the user to retry an operation that cannot succeed.
 pub fn artifact_rejection(detail: &'static str) -> impl Fn(ArtifactError) -> Rejection {
     move |error| {
         eprintln!("laded: artifact store failed: {error}");
         match error {
-            ArtifactError::TooLarge { size, limit } => Rejection::new(
-                ErrorCode::LimitReached,
-                SafeAction::None,
-                &format!("{detail}: {size} bytes exceed the {limit}-byte limit"),
-            ),
             ArtifactError::NotFound => Rejection::new(
                 ErrorCode::NotFound,
                 SafeAction::Refresh,
@@ -630,10 +625,6 @@ mod tests {
         assert_eq!(io(io::ErrorKind::StorageFull), ErrorCode::LimitReached);
         assert_eq!(io(io::ErrorKind::Interrupted), ErrorCode::DurabilityFailure);
         let artifact = |error| artifact_rejection("store")(error).code;
-        assert_eq!(
-            artifact(ArtifactError::TooLarge { size: 2, limit: 1 }),
-            ErrorCode::LimitReached
-        );
         assert_eq!(artifact(ArtifactError::NotFound), ErrorCode::NotFound);
         assert_eq!(
             artifact(ArtifactError::Corrupt),
