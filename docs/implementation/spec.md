@@ -29,37 +29,13 @@ The implementation driver produces evidence; the maintainer approves consequenti
 
 These decisions make the first increment concrete. They are **implementation proposals for review**, not assertions about existing code. IMP-001 ratifies the wire envelope and toolchain; each storage/security/Git increment ratifies its bounded protocol before effects.
 
-The foundational DTO/schema, framing, identities and decoded/chunk bounds are defined in the [wire contract](protocol-v1.md), with [build commands](build.md) and [service admission](service.md#admission-transport). Independent wire/security sign-off remains pending. The examples below remain illustrative; `contracts/v1/schema.json` specifies the actual envelope. Current implementation coverage and remaining gates are recorded in [acceptance status](acceptance-status.md).
+The foundational DTO/schema, framing, identities and decoded/chunk bounds are defined in the [wire contract](protocol-v1.md), with [build commands](build.md) and [service admission](service.md#admission-transport). Independent wire/security sign-off remains pending. `contracts/v1/schema.json` specifies the actual envelope. Current implementation coverage and remaining gates are recorded in [acceptance status](acceptance-status.md).
 
 ### 3.1 Identity and command envelope
 
 Propose protocol major version 1. Use opaque typed IDs with explicit validation; UUIDv4 is the proposed generated-ID representation. Carry integer revisions/sequence values as bounded decimal strings across Rust/TypeScript to avoid numeric precision loss. Do not encode authorization in an ID. Git identities carry the repository object-format algorithm and complete object ID; do not assume every repository uses SHA-1.
 
 Client frames: four-byte unsigned big-endian UTF-8 JSON body length, followed by exactly that body. Worker frames: one UTF-8 JSON object per byte LF. Escape embedded newlines; do not split JSONL on Unicode U+2028/U+2029. Both instantiate the already accepted 1 MiB encoded-body cap. Reserve control capacity and apply the canonical frame, queue and replay limits **before** unbounded allocation. Define bounded JSON depth/collections/strings and finite chunk reassembly in IMP-001; an encoded-size check alone is insufficient.
-
-An illustrative request, with symbolic IDs rather than real repository data:
-
-```json
-{
-  "protocol": 1,
-  "kind": "command",
-  "request_id": "request-identity",
-  "operation_id": "stable-user-action-identity",
-  "expected_service_epoch": "current-service-identity",
-  "scope": {
-    "workspace_id": "workspace-identity",
-    "objective_id": "objective-identity",
-    "session_id": "session-identity",
-    "association_revision": "3"
-  },
-  "name": "feedback.submit",
-  "payload": {
-    "batch_id": "batch-identity",
-    "expected_draft_revision": "7",
-    "delivery_mode": "follow_up"
-  }
-}
-```
 
 The service derives caller authority from the admitted channel, never a payload `actor`, `role` or `approved` field. Service/association/execution generations reject stale requests but are not secrets. A separate authenticated connection/control capability protocol must prevent workers from impersonating the single controlling client.
 
