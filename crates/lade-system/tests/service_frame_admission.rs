@@ -17,7 +17,7 @@ use lade_protocol::client::{
     Outcome, ReplyData, Request, RequestFrame, ReviewVerifyCommand, Settings,
     SettingsUpdateCommand, Start,
 };
-use lade_protocol::types::ActivityRole;
+use lade_protocol::types::{ActivityRole, Counter, Id};
 use lade_protocol::{Framing, MAX_FRAME, encode};
 use lade_system::storage::{self, WorkspaceRow};
 use service_support::*;
@@ -622,7 +622,7 @@ fn activity_pages_account_for_escaped_tool_names_and_retain_the_whole_history() 
 }
 
 #[test]
-fn a_large_activity_item_makes_progress_or_reports_an_explicit_hard_limit() {
+fn a_large_activity_item_is_cut_to_the_reply_limit_and_never_hides_older_items() {
     let env = Env::new("svc-activity-single");
     let service = env.start(FakeLauncher::shared());
     let mut client = env.connect();
@@ -633,6 +633,19 @@ fn a_large_activity_item_makes_progress_or_reports_an_explicit_hard_limit() {
     drop(client);
     service.shutdown();
     let item_id = new_id();
+    let row = |item_id: &Id, seq, text: &str| storage::ActivityRow {
+        item_id: item_id.clone(),
+        seq,
+        at: 1_700_000_000_000,
+        role: ActivityRole::Assistant,
+        title: "Assistant".into(),
+        text: text.into(),
+        tool_name: None,
+        is_error: false,
+        truncated: false,
+    };
+    let oid = ObjectiveId::new(Uuid::parse(objective.as_str()).unwrap());
+    storage::upsert_activity(env.store().conn(), oid, &row(&new_id(), 1, "older")).unwrap();
     for (length, fits) in [(150_000, true), (192 * 1024, false)] {
         let text = "\u{1}".repeat(length);
         if fits {
@@ -664,48 +677,37 @@ fn a_large_activity_item_makes_progress_or_reports_an_explicit_hard_limit() {
             }
         }
         let store = env.store();
-        storage::upsert_activity(
-            store.conn(),
-            ObjectiveId::new(Uuid::parse(objective.as_str()).unwrap()),
-            &storage::ActivityRow {
-                item_id: item_id.clone(),
-                seq: 1,
-                at: 1_700_000_000_000,
-                role: ActivityRole::Assistant,
-                title: "Assistant".into(),
-                text: text.clone(),
-                tool_name: None,
-                is_error: false,
-                truncated: false,
-            },
-        )
-        .unwrap();
+        storage::upsert_activity(store.conn(), oid, &row(&item_id, 2, &text)).unwrap();
         drop(store);
         let service = env.start(FakeLauncher::shared());
         let mut client = env.connect();
-        let result = client.call(Request::ActivityPage(
-            lade_protocol::client::ActivityPageQuery {
-                objective_id: objective.clone(),
-                before: None,
-                limit: lade_protocol::types::PageLimit::parse("200").unwrap(),
-            },
-        ));
+        let mut page = |before: Option<u64>| {
+            let reply = client.call(Request::ActivityPage(
+                lade_protocol::client::ActivityPageQuery {
+                    objective_id: objective.clone(),
+                    before: before.map(Counter::new),
+                    limit: lade_protocol::types::PageLimit::parse("200").unwrap(),
+                },
+            ));
+            match reply.unwrap() {
+                ReplyData::ActivityPage(page) => page,
+                other => panic!("expected activity page: {other:?}"),
+            }
+        };
+        let latest = page(None);
+        let mut items = latest.items;
+        if latest.has_more {
+            items.splice(0..0, page(Some(items[0].seq.value())).items);
+        }
         drop(client);
         service.shutdown();
-        if fits {
-            let ReplyData::ActivityPage(page) = result.unwrap() else {
-                panic!("expected activity page")
-            };
-            assert_eq!(
-                page.items.len(),
-                1,
-                "an oversized soft-budget record must make progress"
-            );
-            assert!(!page.has_more);
-            assert_eq!(page.items[0].text, text);
-        } else {
-            assert_eq!(result.unwrap_err().code, ErrorCode::LimitReached);
-        }
+        let [older, large] = items.as_slice() else {
+            panic!("expected both items, got {}", items.len())
+        };
+        assert_eq!(older.text, "older");
+        assert_eq!(large.truncated, !fits);
+        assert_eq!(large.text == text, fits);
+        assert!(!large.text.is_empty() && text.starts_with(&large.text));
         let store = env.store();
         let saved: String = store
             .conn()

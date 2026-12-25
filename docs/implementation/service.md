@@ -217,8 +217,8 @@ Queries: `snapshot` (≤ 64 workspaces with ≤ 64 branches each, ≤ 400 most r
 clipped to 512 chars, settings, current sequence); `objective.get` (detail with a freshly resolved target commit,
 the latest ≤ 64 candidates/verifications and `available_actions`); `activity.page` (items before `seq`, newest last,
 normally ≤ 768 KiB of serialized activity records per page, including escaped tool names and live streamed
-text; a single larger record is returned if its complete reply fits the hard wire limits, otherwise it is
-refused explicitly instead of returning an empty continuation); `changes.list` (working: a fresh capture; candidate:
+text; a single larger record is returned alone, and a text that could not fit any reply frame is cut and marked
+`truncated`); `changes.list` (working: a fresh capture; candidate:
 candidate tree vs its base target commit; since: tree vs tree; changed files whose `filter` attribute names a driver
 carry `filtered`, and `notices` name nested repositories left out of the capture and filtered/LFS content; at most
 1,024 files that fit the frame are listed, `truncated` says when some are not, and `total_files`, `total_added` and
