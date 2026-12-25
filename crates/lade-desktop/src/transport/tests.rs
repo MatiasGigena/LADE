@@ -289,6 +289,89 @@ fn fake_server_handshake_gap_resync_reconnect_and_lease_refusal() {
     let _ = tx.send(Input::Shutdown);
 }
 
+/// Welcomes the next client.
+fn welcome(listener: &UnixListener) -> FakeLink {
+    let mut link = accept(listener);
+    link.send(ClientBody::Welcome {
+        service_epoch: epoch(),
+        lease_id: unique_id(),
+    });
+    link
+}
+
+/// Reads requests until the client asks the service to stop, and returns that request.
+fn stop_request(link: &mut FakeLink) -> wire::RequestFrame {
+    loop {
+        let frame = link.request();
+        if frame.request.name() == wire::RequestName::ServiceStop {
+            return frame;
+        }
+    }
+}
+
+#[test]
+fn a_connection_lost_after_an_exit_that_failed_is_retried() {
+    let dir = TempDir::new("exit");
+    let runtime = dir.0.join("run");
+    let listener = fake_runtime(&runtime);
+    let server = thread::spawn(move || {
+        let mut link = welcome(&listener);
+        let stop = stop_request(&mut link);
+        link.send(ClientBody::Reply(Reply::rejected(
+            stop.request_id,
+            Some(wire::RequestName::ServiceStop),
+            wire::Rejection::new(
+                wire::ErrorCode::DurabilityFailure,
+                wire::SafeAction::None,
+                "the stop could not be recorded",
+            ),
+        )));
+        drop(link);
+        let mut link = welcome(&listener);
+        stop_request(&mut link);
+        drop(link);
+        drop(welcome(&listener));
+    });
+
+    let (tx, updates) = start(&runtime, None);
+    let send = |intent| tx.send(Input::Intent(intent)).unwrap();
+    let connected = || {
+        wait_for(&updates, "connected", |u| {
+            u == &StoreUpdate::Connection(ConnectionState::Connected)
+        });
+    };
+    let after_loss = || {
+        wait_for(&updates, "the lost connection's state", |u| {
+            matches!(
+                u,
+                StoreUpdate::Connection(
+                    ConnectionState::Reconnecting { .. } | ConnectionState::Disconnected { .. }
+                )
+            )
+        })
+    };
+    let reconnecting = StoreUpdate::Connection(ConnectionState::Reconnecting { attempt: 0 });
+    let exit = Intent::StopService {
+        reason: StopReason::Exit,
+    };
+    connected();
+    send(exit.clone());
+    assert_eq!(after_loss(), reconnecting, "the stop was rejected");
+    connected();
+    send(exit);
+    wait_for(&updates, "no reconnect after an unanswered stop", |u| {
+        matches!(
+            u,
+            StoreUpdate::Connection(ConnectionState::Disconnected { .. })
+        )
+    });
+    send(Intent::RetryConnection);
+    connected();
+    assert_eq!(after_loss(), reconnecting, "a Retry ended the stop");
+    server.join().unwrap();
+    let _ = tx.send(Input::Shutdown);
+}
+
 #[test]
 fn missing_service_without_spawn_reports_unavailable() {
     let dir = TempDir::new("none");

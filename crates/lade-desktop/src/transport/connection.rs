@@ -310,7 +310,6 @@ struct Driver<S: UpdateSink> {
     link: Option<ActiveLink>,
     generation: u64,
     phase: Phase,
-    stopping: bool,
 }
 
 pub fn spawn_driver<S: UpdateSink>(
@@ -331,7 +330,6 @@ pub fn spawn_driver<S: UpdateSink>(
                 link: None,
                 generation: 0,
                 phase: Phase::connecting(false, Duration::ZERO),
-                stopping: false,
             };
             driver.run(&rx);
         })
@@ -357,9 +355,6 @@ impl<S: UpdateSink> Driver<S> {
                     true
                 }
                 Ok(Input::Intent(intent)) => {
-                    if matches!(intent, Intent::StopService { .. }) && self.link.is_some() {
-                        self.stopping = true;
-                    }
                     let step = self.core.submit(intent);
                     self.deliver(step)
                 }
@@ -549,7 +544,7 @@ impl<S: UpdateSink> Driver<S> {
             let _ = link.stream.shutdown(Shutdown::Both);
         }
         self.core.on_link_lost();
-        if self.stopping {
+        if self.core.is_stopping() {
             self.phase = Phase::Waiting;
             return self.status(ConnectionState::Disconnected {
                 reason: "The service was stopped.".into(),

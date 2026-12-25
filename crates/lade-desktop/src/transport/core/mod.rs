@@ -101,6 +101,8 @@ pub struct Core {
     pending: HashMap<Id, Pending>,
     uncertain: Vec<Operation>,
     rechecks: Vec<Operation>,
+    /// Whether this connection asked the service to stop and was not refused.
+    stopping: bool,
     /// The Objective on screen, reloaded after a reconnect or a sequence gap.
     focused: Option<ObjectiveId>,
     activity_loaded: HashSet<ObjectiveId>,
@@ -124,6 +126,7 @@ impl Core {
             pending: HashMap::new(),
             uncertain: Vec::new(),
             rechecks: Vec::new(),
+            stopping: false,
             focused: None,
             activity_loaded: HashSet::new(),
             drafts_reconciled: HashSet::new(),
@@ -138,6 +141,11 @@ impl Core {
     #[cfg(test)]
     pub fn is_connected(&self) -> bool {
         self.connected
+    }
+
+    /// Whether losing the connection now means the service stopped as asked.
+    pub fn is_stopping(&self) -> bool {
+        self.stopping
     }
 
     #[cfg(test)]
@@ -180,6 +188,9 @@ impl Core {
             operation_id: Some(operation.id.clone()),
             request: operation.request.clone(),
         };
+        if matches!(operation.context, Context::Stop) {
+            self.stopping = true;
+        }
         self.pending
             .insert(frame.request_id.clone(), Pending::Command(operation));
         frame
@@ -322,6 +333,7 @@ impl Core {
         let reconnect = self.ever_connected;
         self.connected = true;
         self.ever_connected = true;
+        self.stopping = false;
         self.epoch = Some(service_epoch);
         self.drafts_reconciled.clear();
         self.snapshot_in_flight = false;
@@ -451,8 +463,10 @@ impl Core {
                 (requests::reply_effects(context, &data), None)
             }
             ReplyResult::Rejected { rejection, .. } => {
-                if matches!(context, Context::Snapshot) {
-                    self.snapshot_in_flight = false;
+                match context {
+                    Context::Snapshot => self.snapshot_in_flight = false,
+                    Context::Stop => self.stopping = false,
+                    _ => {}
                 }
                 (
                     requests::rejection_effects(context, &rejection),
