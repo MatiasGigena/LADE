@@ -79,7 +79,7 @@ impl Controller {
     /// Chooses a default provider, model and thinking level when the current choice is not in
     /// the catalogue, writes it to the store and requests that provider's models if missing.
     fn apply_picker_defaults(&self) {
-        let (choice, missing) = {
+        let choice = {
             let state = self.store.state();
             let agent_session = &state.agent_session;
             let Some(catalog) = &agent_session.catalog else {
@@ -113,27 +113,15 @@ impl Controller {
             if provider.is_none() {
                 return;
             }
-            let choice = ModelChoice {
+            ModelChoice {
                 model: preferred
                     .filter(|m| Some(&m.provider) == provider.as_ref())
                     .map(|m| m.id),
                 thinking: session.and_then(|s| s.thinking).unwrap_or_default(),
                 provider,
-            };
-            let missing = choice
-                .provider
-                .as_ref()
-                .filter(|p| !agent_session.models.contains_key(*p))
-                .cloned();
-            (choice, missing)
+            }
         };
-        self.store
-            .apply_all(vec![StoreUpdate::AgentSession(AgentSessionUpdate::Choice(
-                choice,
-            ))]);
-        if let Some(provider) = missing {
-            self.load_models(Some(provider));
-        }
+        self.choose_model(choice);
     }
 
     pub fn readiness(&self) -> Readiness {
