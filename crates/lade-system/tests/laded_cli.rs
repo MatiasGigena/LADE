@@ -51,15 +51,21 @@ fn has_logged_serving(log: &Path, pid: u32) -> bool {
     })
 }
 
+/// [`serve_with`] the environment of the test process.
+fn serve(state: &Path, run_dir: &Path, home: &Path) -> Child {
+    serve_with(state, run_dir, home, &[])
+}
+
 /// Starts `laded` and waits for its "serving" log record, the last thing startup writes: the
 /// control socket appears before the line is printed, and stderr gets the line before the log.
-fn serve(state: &Path, run_dir: &Path, home: &Path) -> Child {
+fn serve_with(state: &Path, run_dir: &Path, home: &Path, env: &[(&str, &str)]) -> Child {
     let mut child = laded()
         .args(["serve", "--state-dir"])
         .arg(state)
         .arg("--runtime-dir")
         .arg(run_dir)
         .env("HOME", home)
+        .envs(env.iter().copied())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -173,6 +179,22 @@ fn serve_keeps_private_redacted_logs_and_export_is_private() {
         again.status.code(),
         Some(73),
         "existing output is never overwritten"
+    );
+}
+
+#[test]
+fn an_unusable_worker_configuration_is_logged_with_its_reason() {
+    let root = TempDir::new("laded-launcher");
+    let child = serve_with(
+        &root.path().join("state"),
+        &root.path().join("run"),
+        root.path(),
+        &[("LADE_NODE", "node")],
+    );
+    let stderr = stop(child);
+    assert!(
+        stderr.contains("LADE_NODE must be an absolute path to the node runtime"),
+        "{stderr}"
     );
 }
 

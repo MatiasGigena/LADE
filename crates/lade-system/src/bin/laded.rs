@@ -1,6 +1,6 @@
 use std::ffi::OsString;
 use std::io::{self, BufRead, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -198,7 +198,17 @@ fn credentials_command(args: &[OsString]) -> ExitCode {
     }
 }
 
+/// The launcher when none can be built: every request is refused with the reason.
 struct Unavailable(String);
+
+impl Unavailable {
+    fn new(error: LaunchError) -> Self {
+        Self(match error {
+            LaunchError::SandboxUnavailable(why) => why,
+            other => other.detail(),
+        })
+    }
+}
 
 impl WorkerLauncher for Unavailable {
     fn launch(
@@ -210,6 +220,10 @@ impl WorkerLauncher for Unavailable {
     }
 
     fn preflight(&self, _provider: &str) -> Result<(), LaunchError> {
+        Err(LaunchError::SandboxUnavailable(self.0.clone()))
+    }
+
+    fn catalog(&self, _scratch: &Path, _models: Option<&Path>) -> Result<Vec<u8>, LaunchError> {
         Err(LaunchError::SandboxUnavailable(self.0.clone()))
     }
 }
@@ -239,8 +253,12 @@ fn make_launcher(config: &ServiceConfig) -> Arc<dyn WorkerLauncher> {
     match built {
         Ok(launcher) => Arc::from(launcher),
         Err(e) => {
-            eprintln!("laded: worker launcher unavailable ({e}); execution is blocked");
-            Arc::new(Unavailable(e.to_string()))
+            let launcher = Unavailable::new(e);
+            eprintln!(
+                "laded: worker launcher unavailable ({}); execution is blocked",
+                launcher.0
+            );
+            Arc::new(launcher)
         }
     }
 }
@@ -686,6 +704,22 @@ mod tests {
         assert!(parse(&["set", "bad id!"]).is_err());
         assert!(parse(&["rotate", "anthropic"]).is_err());
         assert!(parse(&["set"]).is_err());
+    }
+
+    #[test]
+    fn an_unavailable_launcher_repeats_its_reason_for_every_request() {
+        let launcher = Unavailable::new(LaunchError::SandboxUnavailable("node is missing".into()));
+        for error in [
+            launcher.preflight("openai").expect_err("preflight"),
+            launcher
+                .catalog(Path::new("/tmp"), None)
+                .expect_err("catalog"),
+        ] {
+            assert_eq!(
+                error.detail(),
+                "worker sandbox unavailable: node is missing"
+            );
+        }
     }
 
     #[test]
