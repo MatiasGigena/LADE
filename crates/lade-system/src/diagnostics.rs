@@ -65,8 +65,9 @@ fn trim_punct(s: &str) -> (usize, &str) {
 fn looks_opaque(core: &str) -> bool {
     core.len() >= 32
         && core
+            .trim_end_matches('=')
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "+/=_-.".contains(c))
+            .all(|c| c.is_ascii_alphanumeric() || "+/_-.".contains(c))
         && core.chars().any(|c| c.is_ascii_uppercase())
         && core.chars().any(|c| c.is_ascii_lowercase())
         && core.chars().any(|c| c.is_ascii_digit())
@@ -80,45 +81,62 @@ fn redact_url_userinfo(token: &str) -> Option<String> {
     Some(format!("{}{REDACTED}{}", &token[..scheme_end], &rest[at..]))
 }
 
+/// Where the secret in `field` starts: the value of a secret name, or a value that looks like a
+/// secret itself. `field` is one `name=value` or `name:value` pair, or a value alone.
+fn secret_start(field: &str) -> Option<usize> {
+    let named = [':', '='].into_iter().find_map(|separator| {
+        let at = field.find(separator)?;
+        let name = &field[..at];
+        (is_secret_name(name) && (separator == '=' || !name.contains('/'))).then_some(at + 1)
+    });
+    if named.is_some() {
+        return named;
+    }
+    // Trailing `=` is base64 padding, not a separator.
+    let values = field
+        .trim_end_matches('=')
+        .match_indices([':', '='])
+        .map(|(at, _)| at + 1)
+        // What follows the scheme of a URL is its host and path.
+        .filter(|at| !field[*at..].starts_with("//"));
+    std::iter::once(0).chain(values).find_map(|at| {
+        let (start, value) = trim_punct(&field[at..]);
+        let prefixed = SECRET_PREFIXES
+            .iter()
+            .any(|p| value.starts_with(p) && value.len() >= p.len() + 12);
+        (prefixed || looks_opaque(value)).then_some(at + start)
+    })
+}
+
+/// Redacts one word from its first secret on: a secret may itself contain the characters that
+/// separate fields, so what follows it cannot be told apart from it.
 fn redact_token(token: &str, value_next: &mut bool) -> String {
-    let (start, core) = trim_punct(token);
-    if core.eq_ignore_ascii_case("bearer") || core.eq_ignore_ascii_case("basic") {
+    let is_scheme = |s: &str| s.eq_ignore_ascii_case("bearer") || s.eq_ignore_ascii_case("basic");
+    if is_scheme(trim_punct(token).1) {
         *value_next = true;
         return token.to_owned();
     }
     if std::mem::take(value_next) {
         return REDACTED.to_owned();
     }
-    if let Some(colon) = core.find(':')
-        && !core[..colon].contains('/')
-        && is_secret_name(core[..colon].trim_matches(|c| c == '"' || c == '\''))
-    {
-        let value = &core[colon + 1..];
-        if value.trim_matches(|c| c == '"' || c == '\'').is_empty() {
-            *value_next = true;
-            return token.to_owned();
+    *value_next = token
+        .rsplit_once([':', '='])
+        .is_some_and(|(_, value)| is_scheme(trim_punct(value).1));
+    let token = redact_url_userinfo(token).unwrap_or_else(|| token.to_owned());
+    let mut at = 0;
+    for field in token.split_inclusive([',', ';', '&', '?', '{', '}']) {
+        let (start, core) = trim_punct(field);
+        if let Some(secret) = secret_start(core) {
+            let secret = at + start + secret;
+            if token[..secret].ends_with(':') && trim_punct(&token[secret..]).1.is_empty() {
+                *value_next = true;
+                return token;
+            }
+            return format!("{}{REDACTED}", &token[..secret]);
         }
-        return format!("{}{}:{REDACTED}", &token[..start], &core[..colon]);
+        at += field.len();
     }
-    if let Some(eq) = core.find('=')
-        && eq > 0
-        && is_secret_name(&core[..eq])
-    {
-        return format!("{}{}={REDACTED}", &token[..start], &core[..eq]);
-    }
-    if let Some(url) = redact_url_userinfo(token) {
-        return url;
-    }
-    let value = core.split_once('=').map_or(core, |(_, v)| v);
-    if (SECRET_PREFIXES
-        .iter()
-        .any(|p| value.starts_with(p) && value.len() >= p.len() + 12))
-        || looks_opaque(value)
-    {
-        let prefix_len = core.len() - value.len();
-        return format!("{}{}{REDACTED}", &token[..start], &core[..prefix_len]);
-    }
-    token.to_owned()
+    token
 }
 
 fn replace_home(line: &str, home: &str) -> String {
@@ -537,6 +555,35 @@ mod tests {
                 "open ~/src/repo/.git failed; /home/anabel kept",
             ),
             ("bell\u{7}\r", "bell  "),
+            (
+                r#"{"model":"m","api_key":"xyz12345","n":1}"#,
+                r#"{"model":"m","api_key":<redacted>"#,
+            ),
+            (
+                r#"{"headers":{"Authorization":"Bearer abc.def.ghi"}}"#,
+                r#"{"headers":{"Authorization":<redacted> <redacted>"#,
+            ),
+            (
+                r#"{"n":1,"data":"Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MEFCQ0RFRkdI"}"#,
+                r#"{"n":1,"data":"<redacted>"#,
+            ),
+            (
+                "GET https://example.com/cb?state=1&token=hunter2 failed",
+                "GET https://example.com/cb?state=1&token=<redacted> failed",
+            ),
+            (
+                "GET https://ana:pa55@example.com/cb?token=hunter2",
+                "GET https://<redacted>@example.com/cb?token=<redacted>",
+            ),
+            (
+                "opaque Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MEFCQ0RFRg== end",
+                "opaque <redacted> end",
+            ),
+            (
+                "blob=Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MEFCQ0RFRg== end",
+                "blob=<redacted> end",
+            ),
+            ("password=ab,cd&ef end", "password=<redacted> end"),
         ];
         for (input, expected) in cases {
             assert_eq!(redact(input, home), expected, "input: {input}");
@@ -549,6 +596,13 @@ mod tests {
                     reason=sandbox_unavailable digest=\
                     9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 pid=42";
         assert_eq!(redact(line, Some("/home/ana")), line);
+        for line in [
+            "GET https://registry.example.com/Packages/Release-1.2.3/index.json failed",
+            "retry Objective=6f1c2b8e-1d2a-4c3b-9e8f-0a1b2c3d4e5f,attempt=2",
+            "panicked at crates/lade-system/src/service/Recovery.rs:12:5:",
+        ] {
+            assert_eq!(redact(line, None), line);
+        }
     }
 
     fn temp_dir(name: &str) -> PathBuf {

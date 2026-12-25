@@ -484,7 +484,9 @@ Redaction (release-boundary policy: credentials, prompts, source and tool-output
 not infallible): `NAME=value`, `"name": "value"` and `name: value` where the name contains `KEY`, `TOKEN`,
 `SECRET`, `PASSW`, `AUTH`, `CREDENTIAL`, `COOKIE` or `CAPABILITY`; the value after `Bearer`/`Basic`; URL user-info;
 well-known token prefixes (`sk-`, `ghp_`, `github_pat_`, `xox?-`, `AKIA`, `AIza`, `eyJ` …); and opaque strings of
-32+ characters mixing upper case, lower case and digits become `<redacted>`; the home directory becomes `~`; control
+32+ characters mixing upper case, lower case and digits (base64 padding included) become `<redacted>`. Each
+`,`, `;`, `&`, `?` or brace separated field of a word is looked at, and the word is redacted from its first secret
+on. The home directory becomes `~`; control
 characters become spaces. Ids, hex digests and error codes are kept. The service itself never writes prompts,
 source, tool or terminal output to stderr.
 
