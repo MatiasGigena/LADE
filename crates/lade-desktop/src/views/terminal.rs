@@ -366,11 +366,15 @@ impl TerminalPane {
         let id = glib::timeout_add_local_once(Duration::from_millis(150), move || {
             if let Some(pane) = weak.upgrade() {
                 pane.resize_timer.borrow_mut().take();
-                let (cols, rows) = pane.size.get();
-                pane.controller.resize_terminal(cols, rows);
+                pane.send_size();
             }
         });
         *self.resize_timer.borrow_mut() = Some(id);
+    }
+
+    fn send_size(&self) {
+        let (cols, rows) = self.size.get();
+        self.controller.resize_terminal(cols, rows);
     }
 
     pub fn refresh(self: &Rc<Self>, changes: &[Change]) {
@@ -384,6 +388,10 @@ impl TerminalPane {
             let weak = Rc::downgrade(self);
             glib::idle_add_local_once(move || {
                 if let Some(pane) = weak.upgrade() {
+                    // A terminal selected or opened just now may still have an earlier size.
+                    if pane.resize_timer.borrow().is_none() {
+                        pane.send_size();
+                    }
                     pane.render_pending.set(false);
                     pane.render();
                 }

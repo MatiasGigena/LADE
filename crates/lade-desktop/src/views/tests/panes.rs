@@ -12,6 +12,7 @@ use crate::presentation::state::model::{
     Timestamp, WorkspaceId,
 };
 use crate::presentation::state::store::{InspectorTab, MainView, PresentationState};
+use crate::presentation::terminal::TerminalMode;
 use crate::presentation::test_fixture;
 use crate::views::tests::capture::populate_changes;
 use crate::views::tests::{button_named, descendants, laid_out, settle_until, shows};
@@ -261,6 +262,35 @@ fn the_terminal_pane_offers_to_open_a_terminal_for_the_objective() {
                 .iter()
                 .any(|i| matches!(i, Intent::OpenTerminal { .. }))
         );
+        app.window.close();
+    });
+}
+
+#[test]
+#[ignore = "requires a graphical display"]
+fn a_terminal_takes_the_panes_size_when_its_objective_is_selected_again() {
+    gtk::test_synced(|| {
+        let (app, sink) = connected(1440, 900);
+        let ids = [test_fixture::MAIN_OBJECTIVE, test_fixture::SECOND_OBJECTIVE];
+        for id in ids {
+            app.store.apply(StoreUpdate::TerminalOpened {
+                objective_id: ObjectiveId::new(id),
+                terminal_id: format!("terminal-{id}"),
+                mode: TerminalMode::ReadWrite,
+                cols: 80,
+                rows: 24,
+            });
+        }
+        app.controller.set_view(MainView::Terminal);
+        for id in ids {
+            app.controller.select_objective(&ObjectiveId::new(id));
+            settle_until(&format!("the terminal of {id} is resized"), || {
+                sink.intents.borrow().iter().any(|i| {
+                    matches!(i, Intent::ResizeTerminal { objective_id, .. }
+                        if objective_id.as_str() == id)
+                })
+            });
+        }
         app.window.close();
     });
 }
