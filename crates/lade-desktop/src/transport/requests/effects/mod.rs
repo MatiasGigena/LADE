@@ -90,20 +90,8 @@ pub fn reply_effects(context: &Context, data: &ReplyData) -> Effects {
             })),
             _ => mismatched(context, data),
         },
-        ReplyData::DraftsList(l) => match context {
-            Context::Drafts(o) => updates.push(StoreUpdate::Drafts {
-                objective_id: o.clone(),
-                drafts: l.drafts.iter().map(convert::draft).collect(),
-            }),
-            _ => mismatched(context, data),
-        },
-        ReplyData::InputsList(l) => match context {
-            Context::Inputs(o) => updates.push(StoreUpdate::Inputs {
-                objective_id: o.clone(),
-                inputs: l.inputs.iter().map(convert::input).collect(),
-            }),
-            _ => mismatched(context, data),
-        },
+        // The core pages and publishes these lists itself; none belongs to a context seen here.
+        ReplyData::DraftsList(_) | ReplyData::InputsList(_) => mismatched(context, data),
         ReplyData::MessageSend(i) | ReplyData::FeedbackSubmit(i) => {
             let input = convert::input(i);
             consumed_drafts(context, &input.objective_id, &mut effects);
