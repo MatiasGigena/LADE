@@ -32,7 +32,10 @@ pub(super) fn summary(
         title: id.to_owned(),
         outcome: String::new(),
         lifecycle,
-        execution: Execution::new(ExecutionState::None, 0),
+        execution: Execution {
+            state: ExecutionState::None,
+            reason: None,
+        },
         attention,
         badges: Vec::new(),
         updated_at: Timestamp(updated),

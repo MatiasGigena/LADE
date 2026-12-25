@@ -1,11 +1,11 @@
 use super::state::model::{
     ActionName, ApprovalId, ArtifactDigest, Attention, AvailableAction, Badge, CandidateId,
-    CandidateStatus, CandidateSummary, ChangeCounts, ConnectionState, DeliveryMode, DeliveryState,
-    Draft, DraftId, DraftState, Execution, ExecutionState, GitId, InputId, InputSummary,
+    CandidateStatus, CandidateSummary, ConnectionState, DeliveryMode, DeliveryState, Draft,
+    DraftId, DraftState, Execution, ExecutionState, GitId, InputId, InputSummary,
     Intent as ObjectiveIntent, Lifecycle, ModelRef, ObjectiveDetail, ObjectiveId, ObjectiveSummary,
-    OperationId, Provenance, Reference, ReferenceVersion, RepoPath, SessionId, SessionInfo,
-    Settings, Side, TargetRef, Timestamp, VerificationId, VerificationState, VerificationSummary,
-    Workspace, WorkspaceId,
+    OperationId, Reference, ReferenceVersion, RepoPath, SessionId, SessionInfo, Settings, Side,
+    TargetRef, Timestamp, VerificationId, VerificationState, VerificationSummary, Workspace,
+    WorkspaceId,
 };
 use super::state::store::{PresentationState, StoreUpdate};
 
@@ -60,7 +60,6 @@ fn summary(
         lifecycle,
         execution: Execution {
             state: execution,
-            generation: u64::from(execution != ExecutionState::None),
             reason: (execution == ExecutionState::Cancelled)
                 .then(|| "interrupted by a service restart".to_owned()),
         },
@@ -182,16 +181,11 @@ fn verification(
         ended_at: (state != VerificationState::Running).then_some(Timestamp(started.0 + ms)),
         output_tail: output.into(),
         truncated,
-        provenance: Provenance::ServiceObserved,
     }
 }
 
-/// The main Objective's current Candidate 2, with `counts` files, additions and removals, and
-/// the historical Candidate 1.
-fn main_candidates(
-    now: Timestamp,
-    (files, added, removed): (u64, u64, u64),
-) -> Vec<CandidateSummary> {
+/// The main Objective's current Candidate 2 and historical Candidate 1.
+fn main_candidates() -> Vec<CandidateSummary> {
     vec![
         CandidateSummary {
             candidate_id: CandidateId::new(CANDIDATE_2),
@@ -199,10 +193,9 @@ fn main_candidates(
             commit: commit("e1f2a3b4c5d6e7f80912a3b4c5d6e7f809123456"),
             base_target_commit: target().commit,
             status: CandidateStatus::Current,
-            files,
-            added,
-            removed,
-            created_at: minutes(now, 14),
+            files: 6,
+            added: 58,
+            removed: 14,
         },
         CandidateSummary {
             candidate_id: CandidateId::new(CANDIDATE_1),
@@ -213,7 +206,6 @@ fn main_candidates(
             files: 3,
             added: 31,
             removed: 6,
-            created_at: minutes(now, 58),
         },
     ]
 }
@@ -253,7 +245,6 @@ fn main_verifications(now: Timestamp) -> Vec<VerificationSummary> {
 }
 
 fn main_detail(now: Timestamp, summaries: &[ObjectiveSummary]) -> ObjectiveDetail {
-    let (files, added, removed) = (6, 58, 14);
     ObjectiveDetail {
         summary: summaries[0].clone(),
         intent: ObjectiveIntent {
@@ -266,14 +257,9 @@ fn main_detail(now: Timestamp, summaries: &[ObjectiveSummary]) -> ObjectiveDetai
         start_commit: commit("9a8b7c6d5e4f30211234567890abcdef12345678"),
         branch: "lade/7d0c2a3e".into(),
         session: Some(session(3)),
-        candidates: main_candidates(now, (files, added, removed)),
+        candidates: main_candidates(),
         approval: None,
         verifications: main_verifications(now),
-        change_counts: ChangeCounts {
-            files,
-            added,
-            removed,
-        },
         unsent_drafts: 5,
         terminal_open: Some(super::state::model::TerminalOpenAction {
             enabled: true,
@@ -309,7 +295,7 @@ fn main_detail(now: Timestamp, summaries: &[ObjectiveSummary]) -> ObjectiveDetai
     }
 }
 
-fn simple_detail(summary: &ObjectiveSummary, now: Timestamp) -> ObjectiveDetail {
+fn simple_detail(summary: &ObjectiveSummary) -> ObjectiveDetail {
     let running = summary.execution.state == ExecutionState::Running;
     let cancelled = summary.execution.state == ExecutionState::Cancelled;
     let defined = summary.lifecycle == Lifecycle::Defined;
@@ -367,7 +353,6 @@ fn simple_detail(summary: &ObjectiveSummary, now: Timestamp) -> ObjectiveDetail 
                 files: 2,
                 added: 40,
                 removed: 11,
-                created_at: minutes(now, 100),
             }]
         } else {
             Vec::new()
@@ -375,18 +360,11 @@ fn simple_detail(summary: &ObjectiveSummary, now: Timestamp) -> ObjectiveDetail 
         approval: (summary.lifecycle == Lifecycle::Approved).then(|| {
             super::state::model::ApprovalSummary {
                 approval_id: ApprovalId::new("a0000003-0000-4000-8000-000000000003"),
-                candidate_id: CandidateId::new("b0000003-3333-4333-8333-333333333333"),
-                target_commit: target().commit,
                 override_reason: None,
                 state: super::state::model::ApprovalState::Valid,
             }
         }),
         verifications: Vec::new(),
-        change_counts: ChangeCounts {
-            files: if defined { 0 } else { 2 },
-            added: if defined { 0 } else { 40 },
-            removed: if defined { 0 } else { 11 },
-        },
         unsent_drafts: 0,
         available_actions: actions,
         terminal_open: Some(super::state::model::TerminalOpenAction {
@@ -559,8 +537,6 @@ fn settings() -> Settings {
 fn workspace() -> Workspace {
     Workspace {
         id: WorkspaceId::new(WORKSPACE),
-        path: RepoPath::utf8("/tmp/lade-sample"),
-        name: "lade-sample".into(),
         default_branch: Some("main".into()),
         branches: vec!["main".into(), "release/0.2".into(), "lade/7d0c2a3e".into()],
     }
@@ -580,7 +556,7 @@ pub fn fixture_updates() -> Vec<StoreUpdate> {
     ))));
     for summary in &objectives[1..] {
         updates.push(StoreUpdate::ObjectiveDetail(Box::new(simple_detail(
-            summary, now,
+            summary,
         ))));
     }
     updates.push(StoreUpdate::Drafts {

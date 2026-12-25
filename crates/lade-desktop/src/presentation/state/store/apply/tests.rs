@@ -44,8 +44,6 @@ fn change_list(o: &ObjectiveId, basis: Basis, files: &[&str]) -> ChangeList {
 fn workspace(id: &str) -> Workspace {
     Workspace {
         id: WorkspaceId::new(id),
-        path: RepoPath::utf8(id),
-        name: id.to_owned(),
         default_branch: None,
         branches: Vec::new(),
     }

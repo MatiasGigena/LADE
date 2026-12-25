@@ -121,7 +121,6 @@ mod tests {
             lifecycle: Lifecycle::Active,
             execution: Execution {
                 state: ExecutionState::Idle,
-                generation: 1,
                 reason: None,
             },
             attention,

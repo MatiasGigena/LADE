@@ -3,7 +3,7 @@
 use lade_protocol::client as wire;
 use lade_protocol::types::Counter;
 
-use super::{git_id, model, path, timestamp};
+use super::{git_id, model, timestamp};
 use crate::presentation::state::model as view;
 use crate::transport::agent_session;
 
@@ -30,7 +30,6 @@ pub(super) fn execution(e: &wire::Execution) -> view::Execution {
             wire::ExecutionState::Cancelled => view::ExecutionState::Cancelled,
             wire::ExecutionState::Failed => view::ExecutionState::Failed,
         },
-        generation: e.generation.value(),
         reason: e.reason.clone(),
     }
 }
@@ -92,8 +91,6 @@ pub fn settings(s: &wire::Settings) -> view::Settings {
 pub fn workspace(w: &wire::Workspace) -> view::Workspace {
     view::Workspace {
         id: view::WorkspaceId::new(w.workspace_id.as_str()),
-        path: path(&w.path),
-        name: w.name.clone(),
         default_branch: w.default_branch.clone(),
         branches: w.branches.clone(),
     }
@@ -135,7 +132,6 @@ pub fn candidate(c: &wire::CandidateSummary) -> view::CandidateSummary {
         files: c.files.value(),
         added: c.added.value(),
         removed: c.removed.value(),
-        created_at: timestamp(&c.created_at),
     }
 }
 
@@ -157,17 +153,12 @@ pub fn verification(v: &wire::VerificationSummary) -> view::VerificationSummary 
         ended_at: v.ended_at.as_ref().map(timestamp),
         output_tail: v.output_tail.clone(),
         truncated: v.truncated,
-        provenance: match v.provenance {
-            wire::Provenance::ServiceObserved => view::Provenance::ServiceObserved,
-        },
     }
 }
 
 pub fn approval(a: &wire::ApprovalSummary) -> view::ApprovalSummary {
     view::ApprovalSummary {
         approval_id: view::ApprovalId::new(a.approval_id.as_str()),
-        candidate_id: view::CandidateId::new(a.candidate_id.as_str()),
-        target_commit: git_id(&a.target_commit),
         override_reason: a.override_reason.clone(),
         state: match a.state {
             wire::ApprovalState::Valid => view::ApprovalState::Valid,
@@ -199,11 +190,6 @@ pub fn detail(d: &wire::ObjectiveDetail) -> view::ObjectiveDetail {
         candidates: d.candidates.iter().map(candidate).collect(),
         approval: d.approval.as_ref().map(approval),
         verifications: d.verifications.iter().map(verification).collect(),
-        change_counts: view::ChangeCounts {
-            files: d.change_counts.files.value(),
-            added: d.change_counts.added.value(),
-            removed: d.change_counts.removed.value(),
-        },
         unsent_drafts: d.unsent_drafts.value(),
         available_actions: d
             .available_actions

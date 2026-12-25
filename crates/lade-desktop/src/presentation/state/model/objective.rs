@@ -2,8 +2,8 @@
 //! the service offers on them.
 
 use super::ids::{
-    ApprovalId, CandidateId, GitId, ModelRef, ObjectiveId, RepoPath, SessionId, Timestamp,
-    VerificationId, WorkspaceId,
+    ApprovalId, CandidateId, GitId, ModelRef, ObjectiveId, SessionId, Timestamp, VerificationId,
+    WorkspaceId,
 };
 use super::service::ReportCode;
 use crate::presentation::state::agent_session::ThinkingLevel;
@@ -11,8 +11,6 @@ use crate::presentation::state::agent_session::ThinkingLevel;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Workspace {
     pub id: WorkspaceId,
-    pub path: RepoPath,
-    pub name: String,
     pub default_branch: Option<String>,
     pub branches: Vec<String>,
 }
@@ -65,19 +63,7 @@ pub enum ExecutionState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Execution {
     pub state: ExecutionState,
-    pub generation: u64,
     pub reason: Option<String>,
-}
-
-impl Execution {
-    #[cfg(test)]
-    pub fn new(state: ExecutionState, generation: u64) -> Self {
-        Self {
-            state,
-            generation,
-            reason: None,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -192,7 +178,6 @@ pub struct CandidateSummary {
     pub files: u64,
     pub added: u64,
     pub removed: u64,
-    pub created_at: Timestamp,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -202,11 +187,6 @@ pub enum VerificationState {
     Failed,
     Interrupted,
     Error,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Provenance {
-    ServiceObserved,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -221,7 +201,6 @@ pub struct VerificationSummary {
     pub ended_at: Option<Timestamp>,
     pub output_tail: String,
     pub truncated: bool,
-    pub provenance: Provenance,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -234,17 +213,8 @@ pub enum ApprovalState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApprovalSummary {
     pub approval_id: ApprovalId,
-    pub candidate_id: CandidateId,
-    pub target_commit: GitId,
     pub override_reason: Option<String>,
     pub state: ApprovalState,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub struct ChangeCounts {
-    pub files: u64,
-    pub added: u64,
-    pub removed: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -322,7 +292,6 @@ pub struct ObjectiveDetail {
     pub candidates: Vec<CandidateSummary>,
     pub approval: Option<ApprovalSummary>,
     pub verifications: Vec<VerificationSummary>,
-    pub change_counts: ChangeCounts,
     pub unsent_drafts: u64,
     pub available_actions: Vec<AvailableAction>,
     pub terminal_open: Option<TerminalOpenAction>,

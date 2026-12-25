@@ -4,7 +4,7 @@ use crate::presentation::controller::tests::{
     edit_detail, main_selected, offer, setup, without_session,
 };
 use crate::presentation::state::model::{
-    ApprovalId, ApprovalState, ApprovalSummary, CandidateId, GitId, Timestamp,
+    ApprovalId, ApprovalState, ApprovalSummary, CandidateId, Timestamp,
 };
 use crate::presentation::test_fixture;
 
@@ -273,8 +273,6 @@ fn integrating_needs_a_valid_approval() {
     );
     let approval = |state| ApprovalSummary {
         approval_id: ApprovalId::new("approval"),
-        candidate_id: CandidateId::new(test_fixture::CANDIDATE_2),
-        target_commit: GitId::sha1("4f2c9e1"),
         override_reason: None,
         state,
     };

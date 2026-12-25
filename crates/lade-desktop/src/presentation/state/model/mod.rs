@@ -17,9 +17,9 @@ pub use ids::{
 };
 pub use objective::{
     ActionAvailability, ActionName, ActionSurface, ApprovalState, ApprovalSummary, Attention,
-    AvailableAction, Badge, CandidateStatus, CandidateSummary, ChangeCounts, Execution,
-    ExecutionState, Intent, Lifecycle, ObjectiveDetail, ObjectiveSummary, Provenance, Refusal,
-    SessionInfo, TargetRef, TerminalOpenAction, VerificationState, VerificationSummary, Workspace,
+    AvailableAction, Badge, CandidateStatus, CandidateSummary, Execution, ExecutionState, Intent,
+    Lifecycle, ObjectiveDetail, ObjectiveSummary, Refusal, SessionInfo, TargetRef,
+    TerminalOpenAction, VerificationState, VerificationSummary, Workspace,
 };
 pub use review::{
     Basis, ChangeList, ChangeStatus, ChangedFile, ContentNotice, DiffHunk, DiffLine, DiffLineKind,
