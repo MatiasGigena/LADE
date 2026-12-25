@@ -2,7 +2,7 @@
 //! they carry.
 
 use crate::WireError;
-use serde::{Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 macro_rules! wire_enum {
@@ -94,26 +94,6 @@ fn from_value<T: DeserializeOwned>(value: Value) -> Result<T, WireError> {
     serde_json::from_value(value).map_err(|_| WireError::InvalidSchema)
 }
 
-/// Serializes a closed name catalogue as its wire string and refuses names outside it.
-macro_rules! wire_name {
-    ($name:ident) => {
-        impl Serialize for $name {
-            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-                serializer.serialize_str(self.as_str())
-            }
-        }
-        impl<'de> serde::Deserialize<'de> for $name {
-            fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-            where
-                D: serde::Deserializer<'de>,
-            {
-                let name = <String as serde::Deserialize>::deserialize(deserializer)?;
-                Self::parse(&name).ok_or_else(|| serde::de::Error::custom("invalid_schema"))
-            }
-        }
-    };
-}
-
 /// How a request is handled across retries and reconnects.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum RequestClass {
@@ -128,8 +108,8 @@ pub enum RequestClass {
 
 macro_rules! requests {
     ($($variant:ident = $wire:literal, $class:ident, $payload:ty => $data:ty;)*) => {
-        #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
-        pub enum RequestName { $($variant),* }
+        #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd, Serialize, Deserialize)]
+        pub enum RequestName { $(#[serde(rename = $wire)] $variant),* }
         impl RequestName {
             pub const ALL: &'static [RequestName] = &[$(RequestName::$variant),*];
             pub const fn as_str(self) -> &'static str {
@@ -251,19 +231,14 @@ requests! {
     ServiceStop = "service.stop", Command, ServiceStopCommand => Empty;
     ObjectiveDeleteHistory = "objective.delete_history", Command, ObjectiveDeleteHistoryCommand => Box<ObjectiveDetail>;
 }
-wire_name!(RequestName);
 
 macro_rules! events {
     ($($variant:ident = $wire:literal, $payload:ty;)*) => {
-        #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-        pub enum EventName { $($variant),* }
+        #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
+        pub enum EventName { $(#[serde(rename = $wire)] $variant),* }
         impl EventName {
-            pub const ALL: &'static [EventName] = &[$(EventName::$variant),*];
             pub const fn as_str(self) -> &'static str {
                 match self { $(EventName::$variant => $wire),* }
-            }
-            pub fn parse(name: &str) -> Option<Self> {
-                match name { $($wire => Some(EventName::$variant),)* _ => None }
             }
         }
         #[derive(Clone, Debug, PartialEq)]
@@ -309,4 +284,3 @@ events! {
     TerminalOutput = "terminal.output", TerminalOutput;
     TerminalClosed = "terminal.closed", TerminalClosed;
 }
-wire_name!(EventName);
