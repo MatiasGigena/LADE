@@ -2,6 +2,7 @@
 //! worktree and branch, and deleting its retained refs.
 
 use std::fs;
+use std::io::ErrorKind;
 use std::path::Path;
 
 use lade_core::domain::ids::GitId;
@@ -9,7 +10,7 @@ use lade_protocol::client::Rejection;
 
 use crate::adapters::git::{GitError, Repository};
 
-use crate::service::convert::{conflict, git_rejection};
+use crate::service::convert::{conflict, git_rejection, io_rejection};
 
 use super::read::target_commit;
 
@@ -78,7 +79,16 @@ pub fn cleanup(
                 }
             }
             Err(GitError::WorktreeNotFound) => {
-                let _ = fs::remove_dir_all(path);
+                if !force && fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_some()) {
+                    return Err(conflict(
+                        "Git no longer knows this worktree, so its files can't be checked; confirm data loss to remove them",
+                    ));
+                }
+                if let Err(e) = fs::remove_dir_all(path)
+                    && e.kind() != ErrorKind::NotFound
+                {
+                    return Err(io_rejection("The worktree could not be removed")(e));
+                }
                 let _ = repo.worktree_forget(path);
             }
             Err(e) => return Err(git_rejection(e)),

@@ -329,6 +329,24 @@ fn cleanup_keeps_unsaved_work_unless_forced_then_removes_worktree_and_branch() {
 }
 
 #[test]
+fn cleanup_keeps_the_files_of_a_worktree_git_no_longer_knows_unless_forced() {
+    let root = TempDir::new("jobs-cleanup-lost");
+    let (path, repo) = repo(&root);
+    let scratch = root.path().join("scratch");
+    fs::create_dir(&scratch).expect("scratch");
+    let wt = worktree(&path, "lade/lost");
+    fs::write(wt.join("unsaved.txt"), "work\n").expect("write");
+    fs::remove_dir_all(path.join(".git/worktrees")).expect("lose the record");
+    let kept = cleanup(&repo, Some(&wt), Some("lade/lost"), &scratch, false)
+        .expect_err("its files may be unsaved work");
+    assert_eq!(kept.code, ErrorCode::Conflict);
+    assert!(wt.join("unsaved.txt").exists());
+    cleanup(&repo, Some(&wt), Some("lade/lost"), &scratch, true).expect("forced");
+    assert!(!wt.exists());
+    cleanup(&repo, Some(&wt), Some("lade/lost"), &scratch, false).expect("already gone");
+}
+
+#[test]
 fn a_nested_repository_no_capture_records_blocks_completion_and_unconfirmed_cleanup() {
     let root = TempDir::new("jobs-nested");
     let (path, repo) = repo(&root);
