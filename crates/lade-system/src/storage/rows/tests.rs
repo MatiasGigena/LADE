@@ -410,7 +410,7 @@ fn capture(n: u8, objective: ObjectiveId, created_at: i64) -> CaptureRow {
 }
 
 #[test]
-fn latest_captures_pick_the_newest_per_objective_and_break_ties_by_insertion() {
+fn latest_captures_are_the_last_recorded_whatever_the_clock_said() {
     let conn = memory();
     let first = objective(&conn, 1);
     let second = objective(&conn, 2);
@@ -429,7 +429,7 @@ fn latest_captures_pick_the_newest_per_objective_and_break_ties_by_insertion() {
         .map(|c| c.id)
         .collect();
     latest.sort_by_key(ToString::to_string);
-    let mut expected = vec![CaptureId::new(id(12)), CaptureId::new(id(20))];
+    let mut expected = vec![CaptureId::new(id(13)), CaptureId::new(id(20))];
     expected.sort_by_key(ToString::to_string);
     assert_eq!(latest, expected);
     assert_eq!(
