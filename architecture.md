@@ -184,17 +184,4 @@ Keep pi SDK types and differences inside the adapter. Preserve the recorded find
 - No production feature bypasses the accepted hard limits or installed containment because a fixture used a fake provider. Read-only client tests may use a labelled simulator with no real effects.
 - [Performance budgets](docs/planning/performance-budgets.md) are the sole numeric runtime/transport baseline. Do not duplicate or silently relax them. PSS targets are not cgroup kill limits; cgroups are not disk quotas.
 
-## 8. Decisions remaining within implementation
-
-The architectural style is settled for this handoff. The following are bounded implementation decisions, not reasons to reopen the product map:
-
-| Decision | Proposed direction / latest gate |
-| --- | --- |
-| Client language, bindings, dependency versions | Rust/gtk4-rs proposed; pin supported dependency set in IMP-001 |
-| Native text/diff and terminal composition | GtkSourceView 5 / service-owned PTY rendered by the client's screen model, not VTE; validated in IMP-002 / IMP-012 |
-| Wire/schema identity encoding and request limits below aggregate caps | Initial examples in spec; ratify/generated-schema checks in IMP-001 before IPC code |
-| Artifact/database ordering, storage reserves and migrations | Above proposal; concrete fault matrix in IMP-003/004 before those effects |
-| Hard process, CPU, memory and writable-storage defaults/mechanism | Driver proposes and the maintainer approves in IMP-006 before untrusted launch |
-| Checked-out target integration and recovery | Bounded Git protocol review in IMP-009 before target mutation |
-
 Document a significant implementation tradeoff beside its owning contract, or in a focused ADR when it changes an architectural boundary. Do not manufacture a catalogue of patterns or ADRs. Changes to accepted product/security policies need explicit approval; completing an engineering detail does not.
