@@ -214,7 +214,7 @@ impl Inspector {
         }
     }
 
-    pub(super) fn render_draft_status(self: &Rc<Self>, draft_id: &DraftId) {
+    pub(super) fn render_draft_status(&self, draft_id: &DraftId) {
         let map = self.drafts.borrow();
         let Some(w) = map.get(draft_id) else { return };
         let state = self.controller.store.state();
@@ -258,36 +258,20 @@ impl Inspector {
             SaveStatus::Failed { .. } => {
                 let retry = widgets::button("Retry", &["quiet"]);
                 set_focus_key(&retry, &format!("retry:{}", id.as_str()));
-                let this = Rc::downgrade(self);
+                let controller = self.controller.clone();
                 let rid = id.clone();
                 retry.connect_clicked(move |_| {
-                    if let Some(this) = this.upgrade() {
-                        this.controller.retry_draft(&rid, widgets::monotonic_ms());
-                        let handler = this.on_draft_edit.borrow().clone();
-                        if let Some(handler) = handler {
-                            handler();
-                        }
-                    }
+                    controller.retry_draft(&rid, widgets::monotonic_ms());
                 });
                 w.actions.append(&retry);
             }
             SaveStatus::Conflict { .. } => {
                 for (text, keep) in [("Keep mine", true), ("Use saved", false)] {
                     let b = widgets::button(text, &["quiet"]);
-                    let this = Rc::downgrade(self);
+                    let controller = self.controller.clone();
                     let cid = id.clone();
                     b.connect_clicked(move |_| {
-                        if let Some(this) = this.upgrade() {
-                            this.controller.resolve_draft_conflict(
-                                &cid,
-                                keep,
-                                widgets::monotonic_ms(),
-                            );
-                            let handler = this.on_draft_edit.borrow().clone();
-                            if let Some(handler) = handler {
-                                handler();
-                            }
-                        }
+                        controller.resolve_draft_conflict(&cid, keep, widgets::monotonic_ms());
                     });
                     w.actions.append(&b);
                 }

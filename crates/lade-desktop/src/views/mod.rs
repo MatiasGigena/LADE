@@ -246,11 +246,10 @@ impl App {
         }));
         let weak = Rc::downgrade(self);
         self.inspector.set_on_draft_edit(Rc::new(move || {
-            if let Some(app) = weak.upgrade() {
-                if let Some(trace) = &app.trace {
-                    trace.event("draft-edit", "");
-                }
-                app.schedule_drafts();
+            if let Some(app) = weak.upgrade()
+                && let Some(trace) = &app.trace
+            {
+                trace.event("draft-edit", "");
             }
         }));
         let weak = Rc::downgrade(self);
