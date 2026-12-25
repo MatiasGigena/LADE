@@ -4,8 +4,8 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use gtk::gio;
 use gtk::prelude::*;
+use gtk::{gio, glib};
 use gtk4 as gtk;
 
 use super::widgets::{self, Dialog, LimitedInput, label, set_accessible_label, space, vbox};
@@ -447,34 +447,69 @@ pub fn edit_intent(
     first.grab_focus();
 }
 
-pub fn open_workspace(window: &gtk::Window, controller: &Rc<Controller>) {
+/// The local path picked in a file dialog for a `what`, or why there is none. `None` when the
+/// reader closed the dialog.
+pub fn picked_path(
+    result: Result<gio::File, glib::Error>,
+    what: &str,
+) -> Option<Result<PathBuf, String>> {
+    match result {
+        Ok(file) => {
+            Some(file.path().ok_or_else(|| {
+                format!("That {what} is not on this machine. Choose a local {what}.")
+            }))
+        }
+        Err(e)
+            if e.matches(gtk::DialogError::Dismissed) || e.matches(gtk::DialogError::Cancelled) =>
+        {
+            None
+        }
+        Err(e) => Some(Err(format!("The {what} picker failed: {}", e.message()))),
+    }
+}
+
+/// Lets the reader pick a folder for `use_folder`, and says in a notice when that fails.
+pub fn pick_folder(
+    window: &gtk::Window,
+    controller: &Rc<Controller>,
+    title: &str,
+    accept: &str,
+    failure_scope: NoticeScope,
+    use_folder: impl FnOnce(&Controller, PathBuf) + 'static,
+) {
     let chooser = gtk::FileDialog::builder()
-        .title("Choose the repository folder")
-        .accept_label("Choose folder")
+        .title(title)
+        .accept_label(accept)
         .modal(true)
         .build();
     let controller = controller.clone();
-    chooser.select_folder(Some(window), None::<&gio::Cancellable>, move |result| {
-        let message = match result {
-            Ok(folder) => match folder.path() {
-                Some(path) => return controller.open_workspace(path),
-                None => "That folder is not on this machine. Choose a local folder.".to_owned(),
-            },
-            Err(e)
-                if e.matches(gtk::DialogError::Dismissed)
-                    || e.matches(gtk::DialogError::Cancelled) =>
-            {
-                return;
+    chooser.select_folder(
+        Some(window),
+        None::<&gio::Cancellable>,
+        move |result| match picked_path(result, "folder") {
+            Some(Ok(path)) => use_folder(&controller, path),
+            Some(Err(message)) => {
+                controller.store.apply(StoreUpdate::Notice(ServiceNotice {
+                    level: NoticeLevel::Warning,
+                    code: ReportCode::NotSent,
+                    message,
+                    scope: failure_scope,
+                }));
             }
-            Err(e) => format!("The folder picker failed: {}", e.message()),
-        };
-        controller.store.apply(StoreUpdate::Notice(ServiceNotice {
-            level: NoticeLevel::Warning,
-            code: ReportCode::NotSent,
-            message,
-            scope: NoticeScope::WorkspaceOpen,
-        }));
-    });
+            None => {}
+        },
+    );
+}
+
+pub fn open_workspace(window: &gtk::Window, controller: &Rc<Controller>) {
+    pick_folder(
+        window,
+        controller,
+        "Choose the repository folder",
+        "Choose folder",
+        NoticeScope::WorkspaceOpen,
+        Controller::open_workspace,
+    );
 }
 
 pub fn costs_and_data(opener: &impl IsA<gtk::Widget>) {
@@ -639,5 +674,32 @@ pub fn shortcuts(
     shown.present();
     if let Some(first) = first {
         first.grab_focus();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picked_path_is_local_or_says_why_there_is_none() {
+        let pick = |result| picked_path(result, "file");
+        assert_eq!(
+            pick(Ok(gio::File::for_path("/tmp/session.jsonl"))),
+            Some(Ok(PathBuf::from("/tmp/session.jsonl")))
+        );
+        assert_eq!(
+            pick(Ok(gio::File::for_uri("remote://host/session.jsonl"))),
+            Some(Err(
+                "That file is not on this machine. Choose a local file.".to_owned()
+            ))
+        );
+        let failed = |kind| pick(Err(glib::Error::new(kind, "no portal")));
+        assert_eq!(
+            failed(gtk::DialogError::Failed),
+            Some(Err("The file picker failed: no portal".to_owned()))
+        );
+        assert_eq!(failed(gtk::DialogError::Dismissed), None);
+        assert_eq!(failed(gtk::DialogError::Cancelled), None);
     }
 }

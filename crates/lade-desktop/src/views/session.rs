@@ -9,6 +9,7 @@ use gtk::gio;
 use gtk::prelude::*;
 use gtk4 as gtk;
 
+use super::dialogs;
 use super::widgets::{
     self, Dialog, MessageKind, field, hbox, label, set_accessible_label, set_focus_key, space, vbox,
 };
@@ -18,7 +19,9 @@ use crate::presentation::state::agent_session::{
     ProviderStatus, Readiness, ResourceKind, ResourceState, SessionState, SessionTree,
     ThinkingLevel, TreeEntryKind, TreeNode, UiAnswer, UiDialog, UiPrompt,
 };
-use crate::presentation::state::model::{ActionAvailability, ObjectiveDetail, ObjectiveId};
+use crate::presentation::state::model::{
+    ActionAvailability, NoticeScope, ObjectiveDetail, ObjectiveId,
+};
 
 const TREE_ROWS: usize = 60;
 /// About nine entries; a longer tree scrolls, with its actions in view below it.
@@ -41,17 +44,14 @@ fn import_profile_dialog(opener: &gtk::Button, controller: &Rc<Controller>) {
     let Some(window) = opener.root().and_downcast::<gtk::Window>() else {
         return;
     };
-    let dialog = gtk::FileDialog::builder()
-        .title("Choose a pi agent directory (for example ~/.pi/agent)")
-        .accept_label("Import a copy")
-        .modal(true)
-        .build();
-    let controller = controller.clone();
-    dialog.select_folder(Some(&window), None::<&gio::Cancellable>, move |result| {
-        if let Ok(Some(path)) = result.map(|f| f.path()) {
-            controller.import_profile(path);
-        }
-    });
+    dialogs::pick_folder(
+        &window,
+        controller,
+        "Choose a pi agent directory (for example ~/.pi/agent)",
+        "Import a copy",
+        NoticeScope::General,
+        Controller::import_profile,
+    );
 }
 
 const IMPORT_PROFILE: &str = "Import a pi profile…";
@@ -359,8 +359,8 @@ fn session_tools(
                 .build();
             let (controller, report, objective) = (c.clone(), r.clone(), o.clone());
             dialog.open(Some(&window), None::<&gio::Cancellable>, move |result| {
-                if let Ok(Some(path)) = result.map(|f| f.path()) {
-                    report(controller.import_session(objective, path));
+                if let Some(picked) = dialogs::picked_path(result, "file") {
+                    report(picked.and_then(|path| controller.import_session(objective, path)));
                 }
             });
         },
