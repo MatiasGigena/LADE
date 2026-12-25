@@ -124,13 +124,13 @@ only, never prompt, source or secret bodies (see [Diagnostics](#diagnostics)).
 Before migrating an **existing** database (a fresh one has nothing to lose), `Store::open` writes a consistent copy
 with `VACUUM INTO` to `$STATE/backups/lade.db.schema-<from>.<unix ms>.bak` (created 0600 first; the directory is a
 private 0700 directory of the service user, fsynced), records `backup <from> <to> <file> <sha256> <bundle>` in
-`$STATE/backups/migrations.journal`, prunes all but the newest 3 backups (journaling `pruned`), and only then runs the
+`$STATE/backups/migrations.journal`, prunes all but the last 3 journaled backups (journaling `pruned`), and only then runs the
 migrations; `applied <from> <to>` is journaled after they commit. If the backup cannot be written (disk full,
 permissions) the service refuses to start (exit 78) **without migrating**. An interrupted migration rolls back its
 own transaction; the backup stays.
 
 `laded store restore --schema N` is the rollback half: under the service's state lock (refused with exit 75 while a
-service runs) it picks the newest journaled backup of schema `N` whose digest still matches, checks it
+service runs) it picks the last journaled backup of schema `N` whose digest still matches, checks it
 (`quick_check`, schema `N`), folds the WAL of the current database (`wal_checkpoint(TRUNCATE)`), stages the backup as a
 0600 copy, links the current database as `$STATE/backups/lade.db.newer-schema-<n>.<ms>` (kept, never pruned — it is the
 only copy of what happened after the upgrade), renames the staged copy over `lade.db`, fsyncs and journals `restored`.

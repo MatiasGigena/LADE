@@ -113,7 +113,8 @@ fn sha256_file(path: &Path) -> Result<String, BackupError> {
     Ok(hex(&hasher.finalize()))
 }
 
-/// The pre-migration backups the migration journal lists and has not pruned.
+/// The pre-migration backups the migration journal lists and has not pruned, oldest first by their
+/// order in the journal, which holds when the clock moves back.
 ///
 /// # Errors
 ///
@@ -203,8 +204,7 @@ pub(crate) fn record_applied(state: &Path, from: i64, to: i64) -> Result<(), Bac
 }
 
 fn prune(state: &Path, dir: &Path) -> Result<(), BackupError> {
-    let mut list = backups(state)?;
-    list.sort_by_key(|b| b.taken_ms);
+    let list = backups(state)?;
     let excess = list.len().saturating_sub(KEEP_BACKUPS);
     for old in &list[..excess] {
         match fs::remove_file(dir.join(&old.file)) {
@@ -283,13 +283,10 @@ pub fn restore(state: &Path, schema: i64) -> Result<Restored, BackupError> {
         });
     }
     let dir = private_backup_dir(state)?;
-    let mut candidates: Vec<Backup> = backups(state)?
+    let backup = backups(state)?
         .into_iter()
+        .rev()
         .filter(|b| b.from == schema)
-        .collect();
-    candidates.sort_by_key(|b| std::cmp::Reverse(b.taken_ms));
-    let backup = candidates
-        .into_iter()
         .find(|b| sha256_file(&dir.join(&b.file)).is_ok_and(|sha| sha == b.sha256))
         .ok_or(BackupError::NoBackup(schema))?;
     let source = dir.join(&backup.file);

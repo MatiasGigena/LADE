@@ -185,3 +185,34 @@ fn backups_are_bounded() {
     assert_eq!(files, backup::KEEP_BACKUPS);
     let _ = fs::remove_dir_all(state);
 }
+
+#[test]
+fn the_backup_just_taken_is_kept_and_restored_after_the_clock_moves_back() {
+    let state = temp_state("clock");
+    let db = state.join(backup::DATABASE);
+    drop(Store::open_with(&db, OLD).expect("old"));
+    for _ in 0..backup::KEEP_BACKUPS {
+        drop(Store::open_with(&db, NEW).expect("migrate"));
+        backup::restore(&state, 1).expect("restore");
+    }
+    let journal = state.join(backup::BACKUP_DIR).join(backup::JOURNAL);
+    let future: String = fs::read_to_string(&journal)
+        .expect("journal")
+        .lines()
+        .map(|line| format!("9{line}\n"))
+        .collect();
+    fs::write(&journal, future).expect("date the journal in the future");
+
+    let old = Store::open_with(&db, OLD).expect("old");
+    add_workspace(&old, "recorded-last");
+    drop(old);
+    drop(Store::open_with(&db, NEW).expect("migrate"));
+    assert_eq!(
+        backup::backups(&state).expect("journal").len(),
+        backup::KEEP_BACKUPS
+    );
+    backup::restore(&state, 1).expect("restore");
+    let restored = Store::open_with(&db, OLD).expect("restored");
+    assert_eq!(workspaces(&restored), 1);
+    let _ = fs::remove_dir_all(state);
+}
