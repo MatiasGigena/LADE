@@ -68,7 +68,6 @@ stack, notebook > stack, scrolledwindow, viewport, list, listview, textview, tex
 }
 
 tooltip { font-family: "Instrument Sans", sans-serif; }
-.monospace { font-family: "Fragment Mono", monospace; font-feature-settings: "liga" 0, "calt" 0; }
 
 label { color: inherit; }
 text, textview > text { caret-color: @accent; }
@@ -157,7 +156,7 @@ button.pane-tab:focus:focus-visible { outline-offset: -3px; }
 .secondary { color: @ink_secondary; }
 .activity-text, .inspector-page label.prose, .empty-block label.secondary { line-height: 1.38; }
 .strong { font-weight: 600; color: @ink_strong; }
-.mono { font-family: "Fragment Mono", monospace; font-feature-settings: "liga" 0, "calt" 0; font-size: 12.5px; }
+.mono, .monospace, .gutter-number, .gutter-sign { font-family: "Fragment Mono", monospace; font-feature-settings: "liga" 0, "calt" 0; font-size: 12.5px; }
 .numeric { font-feature-settings: "tnum"; font-size: 12px; font-weight: 500; }
 .added { color: @add_ink; }
 .removed { color: @del_ink; }
@@ -522,18 +521,15 @@ label.text-placeholder { color: @ink_metadata; padding: 8px 10px; margin: 1px; }
 }
 .segmented button:focus:focus-visible { outline-offset: -2px; }
 
-textview.code-view, textview.code-view > text {
+textview.code-view, textview.code-view > text,
+textview.terminal-view, textview.terminal-view > text {
   background-color: @surface;
   color: @ink_primary;
-  font-family: "Fragment Mono", monospace;
-  font-feature-settings: "liga" 0, "calt" 0;
-  font-size: 12.5px;
 }
 textview.code-view border.left, textview.code-view gutter {
   background-color: @surface;
   color: @ink_metadata;
 }
-.gutter-number, .gutter-sign { font-family: "Fragment Mono", monospace; font-feature-settings: "liga" 0, "calt" 0; font-size: 12.5px; }
 .gutter-number { color: @ink_metadata; }
 
 
@@ -629,10 +625,3 @@ window.lade-dialog {
 
 .terminal-pane { padding: 28px 32px; }
 .compact .terminal-pane { padding: 16px; }
-textview.terminal-view, textview.terminal-view > text {
-  background-color: @surface;
-  color: @ink_primary;
-  font-family: "Fragment Mono", monospace;
-  font-feature-settings: "liga" 0, "calt" 0;
-  font-size: 12.5px;
-}
