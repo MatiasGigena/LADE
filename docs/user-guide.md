@@ -89,8 +89,8 @@ opening a second one (and the service accepts only one controlling window anyway
   for the service to confirm). If a draft cannot be saved — the save failed, it conflicts, or the service is not
   reachable — the window asks: *Keep window open* (the default; retry beside the draft) or *Close and discard
   unsaved text* (the draft keeps the last revision the service saved). Exit asks the same way.
-- **Exit** (in the header menu, or Ctrl+Q, after a confirmation) stops LADE: running agents are stopped
-  and recorded as interrupted, terminals end, the service exits. Nothing resumes on its own when LADE starts again —
+- **Exit** (in the header menu, or Ctrl+Q, after a confirmation) stops LADE: running agents and
+  checks are stopped and recorded as interrupted, terminals end, the service exits. Nothing resumes on its own when LADE starts again —
   you resume each Objective explicitly. A window that does not control the service (another window does, or it is
   disconnected) only closes.
 - **Logging out** with the window open does the same as Exit. Without a window, the per-user unit stops with your

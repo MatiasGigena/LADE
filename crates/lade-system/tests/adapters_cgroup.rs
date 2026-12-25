@@ -10,6 +10,7 @@ mod adapters_support;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use adapters_support::TempDir;
@@ -331,6 +332,7 @@ fn delegated_cgroup_contains_and_limits_a_sandbox() {
         spec.command(&tools).unwrap(),
         Duration::from_secs(30),
         64 << 10,
+        &AtomicBool::new(false),
         |pid| {
             lade_system::supervision::sweep::place_sandbox(pid, &leaf, || {
                 lade_system::supervision::sweep::PidRecord::of(pid).is_none()

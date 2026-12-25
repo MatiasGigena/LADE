@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 use std::io::{self, Read};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -10,6 +11,8 @@ use super::{SandboxCommand, find_program};
 use crate::support::process::wait_until;
 
 const DRAIN_GRACE: Duration = Duration::from_secs(2);
+/// How often a run checks whether it was asked to stop.
+const STOP_POLL: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunOutcome {
@@ -49,11 +52,18 @@ pub fn run_bounded(
     timeout: Duration,
     max_output: usize,
 ) -> io::Result<RunOutcome> {
-    run_bounded_with(cmd, timeout, max_output, |_| Ok(()))
+    run_bounded_with(
+        cmd,
+        timeout,
+        max_output,
+        &AtomicBool::new(false),
+        |_| Ok(()),
+    )
 }
 
 /// [`run_bounded`], calling `place` with the child's process-group id before its gate
-/// opens, so the caller can place it in a cgroup first.
+/// opens, so the caller can place it in a cgroup first, and killing its process group as soon as
+/// `stop` is set.
 ///
 /// # Errors
 ///
@@ -63,6 +73,7 @@ pub fn run_bounded_with(
     cmd: impl Into<SandboxCommand>,
     timeout: Duration,
     max_output: usize,
+    stop: &AtomicBool,
     place: impl FnOnce(u32) -> io::Result<()>,
 ) -> io::Result<RunOutcome> {
     let mut cmd = cmd.into();
@@ -106,13 +117,17 @@ pub fn run_bounded_with(
     });
     let deadline = start + timeout;
     let mut timed_out = false;
-    let status = if let Some(status) = wait_until(&mut child, deadline)? {
-        status
-    } else {
-        timed_out = true;
-        kill_group(pgid);
-        let _ = child.kill();
-        child.wait()?
+    let status = loop {
+        let slice = deadline.min(Instant::now() + STOP_POLL);
+        if let Some(status) = wait_until(&mut child, slice)? {
+            break status;
+        }
+        timed_out = slice == deadline;
+        if timed_out || stop.load(Ordering::Relaxed) {
+            kill_group(pgid);
+            let _ = child.kill();
+            break child.wait()?;
+        }
     };
     let elapsed = start.elapsed();
     if done_rx.recv_timeout(DRAIN_GRACE).is_err() {
@@ -219,10 +234,16 @@ mod tests {
     #[test]
     fn a_failed_placement_kills_the_child_and_reports_the_error() {
         let start = Instant::now();
-        let error = run_bounded_with(sh("sleep 30"), Duration::from_secs(30), 16, |pgid| {
-            assert!(pgid > 0);
-            Err(io::Error::other("no cgroup"))
-        })
+        let error = run_bounded_with(
+            sh("sleep 30"),
+            Duration::from_secs(30),
+            16,
+            &AtomicBool::new(false),
+            |pgid| {
+                assert!(pgid > 0);
+                Err(io::Error::other("no cgroup"))
+            },
+        )
         .expect_err("placement fails");
         assert_eq!(error.to_string(), "no cgroup");
         assert!(start.elapsed() < Duration::from_secs(10));

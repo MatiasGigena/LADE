@@ -7,6 +7,7 @@ mod integrate;
 #[cfg(test)]
 mod tests;
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use lade_core::DomainError;
@@ -287,6 +288,7 @@ impl Service {
             objective: oid.to_string(),
             marker: sandbox_marker(&self.paths.run),
             cgroups: self.cgroups.clone(),
+            stop: Arc::clone(&self.pools.stop_checks),
         };
         self.commit_obj(Some(ctx), Some(&data), st)?;
         self.emit(Event::VerificationChanged(summary));

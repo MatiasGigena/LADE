@@ -3,16 +3,20 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use lade_core::domain::ids::{GitAlgorithm, GitId};
+use lade_core::domain::review::VerificationEnd;
 use lade_protocol::client::ErrorCode;
 
 use super::pool::Pool;
 use super::verify::{resolve_program, tail_text};
 use super::*;
+use crate::adapters::artifacts::ArtifactStore;
 use crate::adapters::git::{ChangeStatus, ChangedFile, RepoPath, Repository};
+use crate::adapters::sandbox::{SandboxTools, sandbox_available};
 use crate::adapters_support::{TempDir, commit_all, git as run_git, init_repo};
+use crate::support::fs::ensure_private_dir;
 
 fn repo(root: &TempDir) -> (PathBuf, Repository) {
     let path = init_repo(root.path(), "sha1");
@@ -69,6 +73,7 @@ fn verification_runs_have_their_own_pool_and_absent_pools_drop_work() {
         general: None,
         verify: Some(Pool::new(1).expect("pool")),
         reaper: None,
+        stop_checks: Arc::default(),
     };
     let general = tx.clone();
     pools.submit(
@@ -79,6 +84,63 @@ fn verification_runs_have_their_own_pool_and_absent_pools_drop_work() {
     pools.shutdown();
     assert_eq!(rx.try_iter().collect::<Vec<_>>(), ["verify"]);
     assert!(pools.verify.is_none(), "shutdown takes the pools");
+}
+
+#[test]
+fn shutdown_kills_the_running_check_and_starts_no_queued_one() {
+    let Some(tools) = SandboxTools::locate()
+        .ok()
+        .filter(|tools| sandbox_available(tools).is_ok())
+    else {
+        eprintln!("skipped: the verification sandbox is unavailable");
+        return;
+    };
+    let root = TempDir::new("jobs-stop");
+    let (path, repo) = repo(&root);
+    let state = root.path().join("state");
+    ensure_private_dir(&state).expect("state");
+    let artifacts =
+        Arc::new(ArtifactStore::open(&state.join("artifacts"), &state).expect("artifacts"));
+    let mut pools = Pools {
+        verify: Some(Pool::new(1).expect("pool")),
+        ..Pools::default()
+    };
+    let (tx, rx) = mpsc::channel();
+    for name in ["running", "queued"] {
+        let input = VerifyInput {
+            repo: repo.clone(),
+            artifacts: Arc::clone(&artifacts),
+            tools: Some(tools.clone()),
+            copy_dir: root.path().join(name),
+            branch: format!("lade/verify/{name}"),
+            tree: tree_of(&path, "HEAD"),
+            base_target: head(&repo),
+            argv: vec!["sleep".into(), "60".into()],
+            objective: "objective".into(),
+            marker: "LADE_JOBS_STOP".into(),
+            cgroups: None,
+            stop: Arc::clone(&pools.stop_checks),
+        };
+        let tx = tx.clone();
+        pools.submit(
+            true,
+            Box::new(move || tx.send(verify(&input).end).expect("send")),
+        );
+    }
+    let started = Instant::now();
+    while !root.path().join("running").exists() {
+        assert!(started.elapsed() < Duration::from_secs(20), "never started");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    pools.shutdown();
+    assert!(
+        started.elapsed() < Duration::from_secs(30),
+        "shutdown waited for a check"
+    );
+    assert_eq!(
+        rx.try_iter().collect::<Vec<_>>(),
+        [VerificationEnd::Interrupted, VerificationEnd::Interrupted]
+    );
 }
 
 #[test]

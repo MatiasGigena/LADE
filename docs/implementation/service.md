@@ -463,7 +463,7 @@ freeze exclusion, read-only review terminal, lease loss, bounded flood rate, `se
 | Event | Service | Agents (workers) | Terminals |
 | --- | --- | --- | --- |
 | Window closed / client ends | keeps running; the lease is freed | keep running (authorized background work) | killed with the lease |
-| Explicit Exit in the window (`service.stop {reason: exit}`) | answers, stops, exits `0` (`Restart=on-failure` does not restart it) | sandboxes killed; recorded as interrupted on the next start, never resumed | killed |
+| Explicit Exit in the window (`service.stop {reason: exit}`) | answers, kills running checks, drops queued ones (both recorded as interrupted on the next start), exits `0` (`Restart=on-failure` does not restart it) | sandboxes killed; recorded as interrupted on the next start, never resumed | killed |
 | Session logout, client running (`query-end` → `service.stop {reason: logout}`) | as Exit | as Exit | as Exit |
 | Session logout, no client / under systemd | the user manager stops `lade.service` (`SIGTERM`, then `KillMode=control-group` ends every descendant) | killed with the control group; interrupted on the next start | killed |
 | `laded` started by hand (no systemd) and the session ends without a client | keeps running until killed (not trapped) | keep running | none (no lease) |

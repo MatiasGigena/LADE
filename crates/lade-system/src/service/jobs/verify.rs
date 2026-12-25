@@ -6,6 +6,7 @@ use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use lade_core::domain::ids::GitId;
 use lade_core::domain::review::VerificationEnd;
@@ -48,6 +49,7 @@ pub struct VerifyInput {
     pub objective: String,
     pub marker: String,
     pub cgroups: Option<Arc<SandboxCgroups>>,
+    pub stop: Arc<AtomicBool>,
 }
 
 #[derive(Debug)]
@@ -80,6 +82,14 @@ pub fn resolve_program(program: &str) -> Option<PathBuf> {
 }
 
 pub fn verify(input: &VerifyInput) -> VerifyOut {
+    if input.stop.load(Ordering::Relaxed) {
+        return VerifyOut {
+            end: VerificationEnd::Interrupted,
+            artifact: None,
+            truncated: false,
+            tail: String::new(),
+        };
+    }
     let error = |message: &str| VerifyOut {
         end: VerificationEnd::Error,
         artifact: input
@@ -151,6 +161,7 @@ fn run_verification(input: &VerifyInput, tools: &SandboxTools) -> Result<VerifyO
         spec.command(tools).map_err(built)?,
         VERIFICATION_TIMEOUT,
         VERIFICATION_OUTPUT_LIMIT,
+        &input.stop,
         |pid| match &leaf {
             Some(leaf) => place_sandbox(pid, leaf, || PidRecord::of(pid).is_none()),
             None => Ok(()),

@@ -1,6 +1,7 @@
 //! The service's job pools: general jobs, verification runs and the reaper.
 
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -14,6 +15,8 @@ pub(crate) struct Pools {
     pub general: Option<Pool>,
     pub verify: Option<Pool>,
     pub reaper: Option<Pool>,
+    /// Set by [`Pools::shutdown`]: running checks are killed and queued ones do not start.
+    pub stop_checks: Arc<AtomicBool>,
 }
 
 const GENERAL_THREADS: usize = 3;
@@ -31,6 +34,7 @@ impl Pools {
             general: Some(Pool::new(GENERAL_THREADS)?),
             verify: Some(Pool::new(VERIFY_THREADS)?),
             reaper: Some(Pool::new(REAPER_THREADS)?),
+            stop_checks: Arc::default(),
         })
     }
 
@@ -41,7 +45,10 @@ impl Pools {
         }
     }
 
+    /// Runs the queued jobs to their end and joins the threads, except that checks are stopped:
+    /// each may run for minutes, and the next start records them as interrupted.
     pub fn shutdown(&mut self) {
+        self.stop_checks.store(true, Ordering::Relaxed);
         for pool in [self.reaper.take(), self.general.take(), self.verify.take()]
             .into_iter()
             .flatten()
