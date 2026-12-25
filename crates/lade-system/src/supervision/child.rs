@@ -1,7 +1,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, ExitStatus};
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -38,8 +38,6 @@ pub(crate) struct ChildStdio {
 /// down the same way.
 pub(crate) struct SandboxedChild {
     child: Mutex<Child>,
-    status: Mutex<Option<ExitStatus>>,
-    exited: Condvar,
     init: Mutex<Option<PidRecord>>,
     leaf: Mutex<Option<CgroupLeaf>>,
     pidfile: PathBuf,
@@ -63,8 +61,6 @@ impl SandboxedChild {
         let pid = child.id();
         let this = Self {
             child: Mutex::new(child),
-            status: Mutex::new(None),
-            exited: Condvar::new(),
             init: Mutex::new(None),
             leaf: Mutex::new(None),
             pidfile,
@@ -90,13 +86,7 @@ impl SandboxedChild {
     }
 
     pub(crate) fn poll_exit(&self) -> Option<ExitStatus> {
-        if let Some(status) = *lock(&self.status) {
-            return Some(status);
-        }
-        let status = lock(&self.child).try_wait().ok().flatten()?;
-        *lock(&self.status) = Some(status);
-        self.exited.notify_all();
-        Some(status)
+        lock(&self.child).try_wait().ok().flatten()
     }
 
     pub(crate) fn wait_exit(&self, timeout: Duration) -> Option<ExitStatus> {
@@ -109,11 +99,7 @@ impl SandboxedChild {
             if now >= deadline {
                 return None;
             }
-            let guard = lock(&self.status);
-            let _ = self
-                .exited
-                .wait_timeout(guard, POLL.min(deadline - now))
-                .unwrap_or_else(PoisonError::into_inner);
+            thread::sleep(POLL.min(deadline - now));
         }
     }
 
