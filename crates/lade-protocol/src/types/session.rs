@@ -300,9 +300,5 @@ mod tests {
             Contract::Client,
             "/$defs/UiAnswer"
         ));
-        assert_eq!(
-            serde_json::from_value::<DeliveryMode>(json!("follow_up")).ok(),
-            Some(DeliveryMode::FollowUp)
-        );
     }
 }

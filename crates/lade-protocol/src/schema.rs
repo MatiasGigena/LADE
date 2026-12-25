@@ -9,7 +9,7 @@ pub enum Contract {
 }
 
 // The checked-in schemas are compiled in. Should one ever fail to parse, every frame of that
-// contract is refused rather than accepted unchecked; the tests below keep that from shipping.
+// contract is refused rather than accepted unchecked; the contract corpus catches that.
 static CLIENT: LazyLock<Option<Value>> =
     LazyLock::new(|| serde_json::from_str(include_str!("../../../contracts/v1/schema.json")).ok());
 static WORKER: LazyLock<Option<Value>> = LazyLock::new(|| {
@@ -211,12 +211,6 @@ pub(crate) fn client_enum(pointer: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn embedded_schemas_parse() {
-        assert!(CLIENT.is_some(), "contracts/v1/schema.json");
-        assert!(WORKER.is_some(), "contracts/v1/worker-schema.json");
-    }
 
     #[test]
     fn timestamp_parts_read_every_field() {

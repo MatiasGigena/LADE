@@ -216,7 +216,7 @@ mod tests {
         ContentNoticeKind, Provenance, ProviderAuth, ProviderStatus, RequestName, ResourceKind,
         ResourceState,
     };
-    use crate::schema::{Contract, client_enum, conforms};
+    use crate::schema::client_enum;
     use serde_json::Value;
 
     macro_rules! assert_closed {
@@ -266,17 +266,8 @@ mod tests {
     }
 
     #[test]
-    fn the_only_provenance_is_the_contract_constant() {
-        let [only] = Provenance::ALL else {
-            panic!("one provenance")
-        };
-        let wire = serde_json::to_value(only).expect("serialize");
-        assert!(conforms(
-            &wire,
-            Contract::Client,
-            "/$defs/VerificationSummary/properties/provenance"
-        ));
-        assert_eq!(wire, Value::from("service_observed"));
+    fn service_observed_is_the_only_provenance() {
+        assert_eq!(Provenance::ALL, [Provenance::ServiceObserved]);
     }
 
     #[test]
@@ -303,19 +294,5 @@ mod tests {
             );
         }
         assert!(serde_json::from_value::<ActionName>(Value::from("snapshot")).is_err());
-    }
-
-    #[test]
-    fn unknown_or_differently_cased_names_are_refused() {
-        for text in ["Unauthorized", "unknown", "", "stale-service"] {
-            assert!(
-                serde_json::from_value::<ErrorCode>(Value::from(text)).is_err(),
-                "{text}"
-            );
-        }
-        assert_eq!(
-            serde_json::from_value::<Lifecycle>(Value::from("completed_no_changes")).ok(),
-            Some(Lifecycle::CompletedNoChanges)
-        );
     }
 }

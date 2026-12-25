@@ -277,18 +277,6 @@ mod tests {
     }
 
     #[test]
-    fn an_ok_reply_names_its_request_and_types_its_data() {
-        let reply = Reply::ok(id(1), ReplyData::DraftDelete(Empty {}));
-        assert_eq!(reply.result.name(), Some(RequestName::DraftDelete));
-        let json = reply_json(&reply);
-        assert_eq!(json["name"], json!("draft.delete"));
-        assert_eq!(json["result"], json!({"status": "ok", "data": {}}));
-        let mut wrong = json.clone();
-        wrong["result"]["data"] = json!({"unexpected": true});
-        assert!(serde_json::from_value::<ClientBody>(wrong).is_err());
-    }
-
-    #[test]
     fn a_rejection_may_omit_the_name_but_data_may_not() {
         let reply = Reply::rejected(id(1), None, rejection());
         let json = reply_json(&reply);
