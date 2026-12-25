@@ -1,7 +1,7 @@
 import type { FileEntry, SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { TreeEntry } from "../dto.ts";
 import { isString } from "../schema.ts";
-import { clip } from "./text.ts";
+import { clip, contentText } from "./text.ts";
 import workerSchema from "./worker-schema.json" with { type: "json" };
 
 export const MAX_TREE_ENTRIES = 1024;
@@ -16,12 +16,6 @@ const MAX_ENTRY_ID = workerSchema.$defs.EntryId.maxLength;
 const MAX_SESSION_ID = 256;
 
 interface TreePage { entries: TreeEntry[]; truncated: boolean }
-
-function contentText(content: string | ReadonlyArray<{ type: string; text?: string }>): string {
-  if (!Array.isArray(content)) return String(content);
-
-  return content.map(part => part.type === "text" ? part.text ?? "" : `[${part.type}]`).join(" ");
-}
 
 function describe(entry: SessionEntry): Pick<TreeEntry, "kind" | "label"> {
   switch (entry.type) {

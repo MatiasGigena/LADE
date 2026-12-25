@@ -1,12 +1,19 @@
 /**
- * One-line, character-bounded text for frames: titles, labels, dialog fields and error messages. Each helper replaces lone
- * surrogates, which the frame codec rejects.
+ * Text for frames. The bounding helpers, for titles, labels, dialog fields and error messages, replace lone surrogates, which
+ * the frame codec rejects.
  */
 
 const MAX_ERROR_MESSAGE = 512;
 
 export function isHighSurrogate(code: number): boolean {
   return code >= 0xd800 && code <= 0xdbff;
+}
+
+/** The text parts of a message or tool result, one per line; any other part is shown as its type in brackets. */
+export function contentText(content: string | ReadonlyArray<{ type: string; text?: string }>): string {
+  if (!Array.isArray(content)) return String(content);
+
+  return content.map(part => part.type === "text" ? part.text ?? "" : `[${part.type}]`).join("\n");
 }
 
 /** At most `max` UTF-16 code units of `text`, never ending in half a surrogate pair. */

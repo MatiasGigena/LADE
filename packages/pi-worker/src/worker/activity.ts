@@ -2,7 +2,7 @@ import { isString, MAX_ITEM_TEXT_BYTES, newId } from "../schema.ts";
 import type { AgentSessionEvent, AgentToolResult } from "@earendil-works/pi-coding-agent";
 import type { ActivityRole, Id, WorkerToService } from "../dto.ts";
 import type { ActivityItemBody, TurnState } from "./wire.ts";
-import { clip, isHighSurrogate, safeMessage } from "./text.ts";
+import { clip, contentText, isHighSurrogate, safeMessage } from "./text.ts";
 
 const MAX_ENCODED_TEXT = 900 * 1024;
 
@@ -36,14 +36,6 @@ export function boundText(text: string): Bounded {
     if (cut === 0 || Buffer.byteLength(JSON.stringify(prefix)) <= MAX_ENCODED_TEXT) return { text: prefix, truncated: cut < bytes.length, bytes: bytes.length };
     limit = Math.floor(cut / 2);
   }
-}
-
-function messageText(message: SessionMessage): string {
-  if (message.role !== "user") return "";
-
-  if (!Array.isArray(message.content)) return message.content;
-
-  return message.content.map(part => part.type === "text" ? part.text : `[${part.type}]`).join("\n");
 }
 
 interface Block { itemId: Id; sent: number; carry: string; capped: boolean }
@@ -154,7 +146,7 @@ export class ActivityMapper {
 
   private finish(message: SessionMessage): void {
     if (message.role === "user") {
-      this.item(newId(), "user", "User", messageText(message), false);
+      this.item(newId(), "user", "User", contentText(message.content), false);
 
       return;
     }
@@ -186,8 +178,7 @@ export class ActivityMapper {
 
     if (!tool) return;
     this.tools.delete(id);
-    const parts = Array.isArray(result?.content) ? result.content : [];
-    const output = parts.map(part => part.type === "text" ? part.text : `[${part.type}]`).join("\n");
+    const output = contentText(Array.isArray(result?.content) ? result.content : []);
     this.item(tool.itemId, "tool", tool.title, `arguments:\n${tool.args}\n\nresult:\n${output}`, isError, tool.name);
   }
 }
