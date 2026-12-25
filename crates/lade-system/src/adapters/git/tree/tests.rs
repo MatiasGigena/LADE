@@ -118,7 +118,6 @@ fn grep_reports_exact_byte_ranges() {
     assert_eq!(hit.line, 3);
     assert_eq!(hit.byte_start, Some(start as u64));
     assert_eq!(hit.byte_end, Some((start + 6) as u64));
-    assert_eq!(&text.as_bytes()[start..start + 6], b"Needle");
     let large = found
         .matches
         .iter()

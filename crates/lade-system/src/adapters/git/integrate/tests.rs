@@ -123,7 +123,6 @@ fn integrate_into_branch_not_checked_out() {
     );
     assert_eq!(status(&dir), status_before);
     assert_eq!(fs::read(dir.join("README")).unwrap(), b"hello\n");
-    let _ = &f.tmp;
 }
 
 #[test]
