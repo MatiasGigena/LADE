@@ -27,7 +27,7 @@ use std::sync::mpsc::{Receiver, SyncSender};
 use std::time::Duration;
 
 use lade_core::DomainError;
-use lade_core::domain::ids::{CandidateId, ObjectiveId, Uuid, VerificationId, WorkspaceId};
+use lade_core::domain::ids::{CandidateId, GitId, ObjectiveId, Uuid, VerificationId, WorkspaceId};
 use lade_core::domain::review::IntegrationPlan;
 use lade_protocol::client::{ErrorCode, Outcome, Rejection, ReplyData, RequestName, Settings};
 use lade_protocol::types::Id;
@@ -35,7 +35,7 @@ use lade_protocol::worker::WorkerResources;
 use rusqlite::Transaction;
 
 use crate::adapters::artifacts::ArtifactStore;
-use crate::adapters::git::{GitError, SquashOutcome};
+use crate::adapters::git::GitError;
 use crate::adapters::profile::ImportReport;
 use crate::adapters::sandbox::{
     STORAGE_CHECK_INTERVAL, SandboxCgroups, SandboxError, SandboxTools, sandbox_available,
@@ -114,7 +114,7 @@ pub(crate) enum Completed {
         ctx: ReqCtx,
         plan: IntegrationPlan,
         journal_id: Uuid,
-        result: Result<SquashOutcome, GitError>,
+        result: Result<GitId, GitError>,
     },
     Cleanup {
         oid: ObjectiveId,

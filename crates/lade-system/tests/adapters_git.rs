@@ -574,16 +574,14 @@ fn malicious_repository_configuration_never_executes() {
     let state = repo.target_checkout_state("main").unwrap();
     assert_eq!(state.checkouts.len(), 1);
     assert!(!state.checkouts[0].dirty);
-    let outcome = repo
-        .integrate_squash(&SquashRequest {
-            target_branch: "main".into(),
-            expected_target: main,
-            candidate_tree: tree,
-            message: "integrate".into(),
-            timestamp: None,
-        })
-        .unwrap();
-    assert!(outcome.updated_worktree.is_some());
+    repo.integrate_squash(&SquashRequest {
+        target_branch: "main".into(),
+        expected_target: main,
+        candidate_tree: tree,
+        message: "integrate".into(),
+        timestamp: None,
+    })
+    .unwrap();
     assert_eq!(
         fs::read(repo_dir.join("shared.txt")).unwrap(),
         b"1\n2\n3\n4\n"

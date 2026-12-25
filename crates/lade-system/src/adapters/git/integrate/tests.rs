@@ -104,21 +104,17 @@ fn integrate_into_branch_not_checked_out() {
     let dir = f.main_dir();
     git(&dir, &["branch", "release", f.target.hex()]);
     let status_before = status(&dir);
-    let outcome = f.repo.integrate_squash(&f.request("release")).unwrap();
-    assert_eq!(outcome.updated_worktree, None);
+    let commit = f.repo.integrate_squash(&f.request("release")).unwrap();
     assert_eq!(
         f.repo.resolve_ref("refs/heads/release").unwrap(),
-        Some(outcome.commit.clone())
+        Some(commit.clone())
     );
     assert_eq!(
-        git(&dir, &["rev-parse", &format!("{}^", outcome.commit)]),
+        git(&dir, &["rev-parse", &format!("{commit}^")]),
         f.target.hex()
     );
     assert_eq!(
-        git(
-            &dir,
-            &["rev-parse", &format!("{}^{{tree}}", outcome.commit)]
-        ),
+        git(&dir, &["rev-parse", &format!("{commit}^{{tree}}")]),
         f.candidate_tree.hex()
     );
     assert_eq!(status(&dir), status_before);
@@ -145,8 +141,8 @@ fn integrate_into_valid_utf8_target_branches() {
         );
         assert_eq!(f.repo.resolve_commit(&refname).unwrap(), f.target);
 
-        let outcome = f.repo.integrate_squash(&f.request(branch)).unwrap();
-        assert_eq!(f.repo.resolve_ref(&refname).unwrap(), Some(outcome.commit));
+        let commit = f.repo.integrate_squash(&f.request(branch)).unwrap();
+        assert_eq!(f.repo.resolve_ref(&refname).unwrap(), Some(commit));
         assert_eq!(fs::read(dir.join("README")).unwrap(), b"hello\n");
     }
 }
@@ -156,9 +152,8 @@ fn integrate_into_clean_checked_out_target_updates_files() {
     let f = integration_fixture("int-b");
     let dir = f.main_dir();
     fs::write(dir.join("untracked-note"), "keep me\n").unwrap();
-    let outcome = f.repo.integrate_squash(&f.request("main")).unwrap();
-    assert_eq!(outcome.updated_worktree.as_deref(), Some(dir.as_path()));
-    assert_eq!(git(&dir, &["rev-parse", "HEAD"]), outcome.commit.hex());
+    let commit = f.repo.integrate_squash(&f.request("main")).unwrap();
+    assert_eq!(git(&dir, &["rev-parse", "HEAD"]), commit.hex());
     assert_eq!(fs::read(dir.join("feature.txt")).unwrap(), b"feature\n");
     assert_eq!(fs::read(dir.join("README")).unwrap(), b"hello\nchanged\n");
     assert_eq!(
@@ -342,10 +337,9 @@ fn integrate_refuses_to_overwrite_ignored_files() {
     fs::remove_file(dir.join("conf")).unwrap();
     fs::remove_dir_all(dir.join("build")).unwrap();
     for run in ["behind", "already updated"] {
-        let updated = f
-            .repo
-            .finish_integration_checkout("main", &f.target, &commit);
-        assert_eq!(updated.unwrap(), Some(dir.clone()), "{run}");
+        f.repo
+            .finish_integration_checkout("main", &f.target, &commit)
+            .unwrap_or_else(|e| panic!("{run}: {e}"));
         assert_eq!(status(&dir), b"", "{run}");
     }
 }

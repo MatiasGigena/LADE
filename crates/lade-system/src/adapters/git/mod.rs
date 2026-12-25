@@ -27,7 +27,7 @@ pub use diff::{
 };
 pub use error::{GitError, TargetBusyReason};
 pub use ids::{GitVersion, RepoPath, parse_id};
-pub use integrate::{CheckoutInfo, MergeOutcome, SquashOutcome, SquashRequest, TargetCheckout};
+pub use integrate::{CheckoutInfo, MergeOutcome, SquashRequest, TargetCheckout};
 pub use refs::{
     Branch, CommitSpec, escape_branch_name, unescape_branch_name, validate_branch_name,
     validate_refname,

@@ -9,7 +9,7 @@ use lade_core::domain::ids::{ApprovalId, GitId, ObjectiveId, Uuid, WorkspaceId};
 use lade_core::domain::review::{IntegrationPlan, InvalidationReason};
 use lade_protocol::client::{Rejection, ReplyData, ReviewIntegrateCommand};
 
-use crate::adapters::git::{GitError, Repository, SquashOutcome, SquashRequest};
+use crate::adapters::git::{GitError, Repository, SquashRequest};
 use crate::fault;
 use crate::service::convert::{domain_rejection, git_rejection, not_found, parse_uuid};
 use crate::service::state::{Busy, ObjState};
@@ -163,11 +163,11 @@ impl Service {
         mut ctx: ReqCtx,
         plan: &IntegrationPlan,
         journal_id: Uuid,
-        result: Result<SquashOutcome, GitError>,
+        result: Result<GitId, GitError>,
     ) {
         self.rt(oid).busy = None;
         let outcome = match result {
-            Ok(squash) => self.integration_applied(oid, &mut ctx, plan, journal_id, &squash),
+            Ok(commit) => self.integration_applied(oid, &mut ctx, plan, journal_id, &commit),
             Err(error) => Err(self.integration_refused(oid, journal_id, error)),
         };
         self.finish(ctx, outcome);
@@ -181,7 +181,7 @@ impl Service {
         ctx: &mut ReqCtx,
         plan: &IntegrationPlan,
         journal_id: Uuid,
-        squash: &SquashOutcome,
+        commit: &GitId,
     ) -> Result<ReplyData, Rejection> {
         fault::point("integrate.applied");
         let mut st = self.obj(oid)?.clone();
@@ -192,14 +192,7 @@ impl Service {
         let data = ReplyData::ReviewIntegrate(Box::new(self.fresh_detail(&st)));
         let now = now_ms();
         self.commit_obj_with(Some(ctx), Some(&data), st, |tx| {
-            storage::update_journal(
-                tx,
-                journal_id,
-                JournalState::Done,
-                Some(&squash.commit),
-                None,
-                now,
-            )
+            storage::update_journal(tx, journal_id, JournalState::Done, Some(commit), None, now)
         })?;
         Ok(data)
     }

@@ -42,12 +42,6 @@ pub struct SquashRequest {
     pub timestamp: Option<i64>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SquashOutcome {
-    pub commit: GitId,
-    pub updated_worktree: Option<PathBuf>,
-}
-
 impl Repository {
     /// Merges `candidate` into `target` without touching any work tree, reporting either the
     /// clean result tree or the conflicting paths.
@@ -156,8 +150,8 @@ impl Repository {
         })
     }
 
-    /// Squash-commits the candidate tree onto the target branch and updates the one work tree
-    /// that has it checked out.
+    /// Squash-commits the candidate tree onto the target branch, updates the one work tree
+    /// that has it checked out, and returns the new commit.
     ///
     /// # Errors
     ///
@@ -165,7 +159,7 @@ impl Repository {
     /// [`GitError::TargetBusy`], [`GitError::TargetDirty`] or [`GitError::TargetUntracked`] when the
     /// checked-out work tree cannot take the update, [`GitError::CheckoutFailed`] (with whether the ref
     /// was moved back) when updating it fails after the ref moved, or a command error.
-    pub fn integrate_squash(&self, request: &SquashRequest) -> Result<SquashOutcome> {
+    pub fn integrate_squash(&self, request: &SquashRequest) -> Result<GitId> {
         let state = self.target_checkout_state(&request.target_branch)?;
         let refname = format!("refs/heads/{}", request.target_branch);
         if state.commit.as_ref() != Some(&request.expected_target) {
@@ -199,10 +193,7 @@ impl Repository {
             })?;
         fault::point("integrate.ref_moved");
         let Some(worktree) = worktree else {
-            return Ok(SquashOutcome {
-                commit,
-                updated_worktree: None,
-            });
+            return Ok(commit);
         };
         let checkout = worktree
             .git("read-tree")
@@ -215,10 +206,7 @@ impl Repository {
             ])
             .output();
         match checkout {
-            Ok(out) if out.status.success() => Ok(SquashOutcome {
-                commit,
-                updated_worktree: Some(worktree.path().to_path_buf()),
-            }),
+            Ok(out) if out.status.success() => Ok(commit),
             failed => {
                 let reverted = self
                     .update_ref_cas(&refname, &request.expected_target, Some(&commit))
@@ -249,7 +237,7 @@ impl Repository {
         branch: &str,
         expected_target: &GitId,
         commit: &GitId,
-    ) -> Result<Option<PathBuf>> {
+    ) -> Result<()> {
         let state = self.target_checkout_state(branch)?;
         if state.commit.as_ref() != Some(commit) {
             return Err(GitError::TargetMoved {
@@ -257,7 +245,7 @@ impl Repository {
             });
         }
         let info = match state.checkouts.as_slice() {
-            [] => return Ok(None),
+            [] => return Ok(()),
             [only] => only,
             [first, ..] => {
                 return Err(GitError::TargetBusy {
@@ -288,7 +276,7 @@ impl Repository {
             .args(["read-tree", "-m", "-u", expected_target.hex(), commit.hex()])
             .output()?;
         if out.status.success() {
-            Ok(Some(worktree.path().to_path_buf()))
+            Ok(())
         } else {
             Err(GitError::CheckoutFailed {
                 worktree: worktree.path().to_path_buf(),
