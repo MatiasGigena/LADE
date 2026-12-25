@@ -502,6 +502,7 @@ fn write_export(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adapters_support::TempDir;
 
     #[test]
     fn credentials_and_home_are_redacted() {
@@ -594,21 +595,14 @@ mod tests {
         }
     }
 
-    fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("lade-diag-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("temp");
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).expect("chmod");
-        dir
-    }
-
     fn mode(path: &Path) -> u32 {
         fs::metadata(path).expect("metadata").permissions().mode() & 0o777
     }
 
     #[test]
     fn rotation_bounds_total_size_and_keeps_private_modes() {
-        let dir = temp_dir("rotate").join(LOG_DIR);
+        let tmp = TempDir::new("rotate");
+        let dir = tmp.path().join(LOG_DIR);
         let mut log = RotatingLog::new(dir.clone(), 4096, 4);
         let line = "x".repeat(300);
         for _ in 0..1000 {
@@ -629,7 +623,6 @@ mod tests {
         assert_eq!(mode(&dir), 0o700);
         log.append(&"y".repeat(10_000)).expect("append");
         assert!(fs::metadata(dir.join(LOG_FILE)).expect("meta").len() <= 4096);
-        let _ = fs::remove_dir_all(dir.parent().expect("parent"));
     }
 
     #[test]
@@ -649,21 +642,21 @@ mod tests {
 
     #[test]
     fn export_is_private_redacted_and_never_overwrites() {
-        let state = temp_dir("export");
+        let tmp = TempDir::new("export");
+        let state = tmp.path();
         let mut log = RotatingLog::new(state.join(LOG_DIR), FILE_BYTES, FILES);
         log.append(&record("laded: serving epoch=1"))
             .expect("append");
         log.append("ANTHROPIC_API_KEY=sk-ant-0123456789abcdefghij")
             .expect("append");
         let out = state.join("export.txt");
-        let summary = export(&state, &out).expect("export");
+        let summary = export(state, &out).expect("export");
         assert_eq!(mode(&out), 0o600);
         let text = fs::read_to_string(&out).expect("read");
         assert!(text.contains("serving epoch=1"));
         assert!(text.contains("ANTHROPIC_API_KEY=<redacted>"));
         assert!(!text.contains("sk-ant-"));
         assert_eq!(summary.sections, [("logs/laded.log".to_owned(), 2)]);
-        assert!(matches!(export(&state, &out), Err(ExportError::Exists)));
-        let _ = fs::remove_dir_all(state);
+        assert!(matches!(export(state, &out), Err(ExportError::Exists)));
     }
 }

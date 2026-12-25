@@ -464,6 +464,7 @@ impl GitStream {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adapters_support::TempDir;
 
     fn pairs(names: &[u8]) -> Vec<(String, String)> {
         untrusted_overrides(names)
@@ -518,18 +519,12 @@ mod tests {
 
     #[test]
     fn invocations_emit_the_scanned_overrides() {
-        let dir = std::env::temp_dir().join(format!(
-            "lade-command-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.subsec_nanos())
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
+        let tmp = TempDir::new("command");
+        let dir = tmp.path();
         let setup = |args: &[&str]| {
             let status = GitCommand::new("test-setup")
                 .without_config_scan()
-                .cwd(&dir)
+                .cwd(dir)
                 .args(args)
                 .output()
                 .unwrap()
@@ -541,7 +536,7 @@ mod tests {
         setup(&["config", "hook.marker.event", "pre-commit"]);
         let cmd = GitCommand::new("rev-parse")
             .git_dir(&dir.join(".git"))
-            .work_tree(&dir)
+            .work_tree(dir)
             .args(["rev-parse", "--git-dir"]);
         let scanned = cmd.scan().unwrap();
         let built = cmd.build(&scanned);
@@ -569,6 +564,5 @@ mod tests {
             .map(|(_, v)| v.parse().unwrap())
             .unwrap();
         assert_eq!(count, HARDENED_CONFIG.len() + scanned.len());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

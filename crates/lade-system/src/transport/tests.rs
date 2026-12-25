@@ -10,29 +10,9 @@ use lade_protocol::{FrameReader, FrameWriter};
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 
 use super::*;
-use crate::support::new_uuid;
+use crate::adapters_support::TempDir;
 
 const WAIT: Duration = Duration::from_secs(10);
-
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new(tag: &str) -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "lade-transport-{tag}-{}-{}",
-            std::process::id(),
-            new_uuid()
-        ));
-        fs::create_dir_all(&path).expect("temp dir");
-        Self(path)
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 fn queued(out: &Outbound) -> (usize, usize) {
     let state = out.shared.0.lock().expect("state");
@@ -105,8 +85,8 @@ fn a_dead_link_discards_its_queue_and_wakes_the_writer() {
 #[test]
 fn capabilities_are_fresh_private_hex_secrets() {
     let dir = TempDir::new("capability");
-    let first = write_capability(&dir.0).expect("write");
-    let path = dir.0.join(CONTROL_CAPABILITY_NAME);
+    let first = write_capability(dir.path()).expect("write");
+    let path = dir.path().join(CONTROL_CAPABILITY_NAME);
     assert_eq!(first.len(), 64);
     assert!(first.bytes().all(|b| b.is_ascii_hexdigit()));
     assert_eq!(fs::read_to_string(&path).expect("read"), first);
@@ -115,15 +95,15 @@ fn capabilities_are_fresh_private_hex_secrets() {
     assert_eq!(meta.uid(), service_uid());
 
     fs::write(
-        dir.0.join(format!("{CONTROL_CAPABILITY_NAME}.tmp")),
+        dir.path().join(format!("{CONTROL_CAPABILITY_NAME}.tmp")),
         "stale",
     )
     .expect("stale");
-    let second = write_capability(&dir.0).expect("rewrite over a stale temporary");
+    let second = write_capability(dir.path()).expect("rewrite over a stale temporary");
     assert_ne!(first, second);
     assert_eq!(fs::read_to_string(&path).expect("read"), second);
     assert!(
-        !dir.0
+        !dir.path()
             .join(format!("{CONTROL_CAPABILITY_NAME}.tmp"))
             .exists()
     );
@@ -132,32 +112,32 @@ fn capabilities_are_fresh_private_hex_secrets() {
 #[test]
 fn binding_replaces_a_stale_socket_but_refuses_a_live_one_or_a_file() {
     let dir = TempDir::new("bind");
-    let socket = dir.0.join(CONTROL_SOCKET_NAME);
-    ensure_not_running(&dir.0).expect("nothing there yet");
-    let live = bind_socket(&dir.0).expect("bind");
+    let socket = dir.path().join(CONTROL_SOCKET_NAME);
+    ensure_not_running(dir.path()).expect("nothing there yet");
+    let live = bind_socket(dir.path()).expect("bind");
     assert_eq!(
         fs::metadata(&socket).expect("socket").permissions().mode() & 0o777,
         0o600
     );
     assert!(matches!(
-        ensure_not_running(&dir.0),
+        ensure_not_running(dir.path()),
         Err(TransportError::AlreadyRunning)
     ));
     assert!(matches!(
-        bind_socket(&dir.0),
+        bind_socket(dir.path()),
         Err(TransportError::AlreadyRunning)
     ));
     drop(live);
-    ensure_not_running(&dir.0).expect("a socket nobody answers on is stale");
-    drop(bind_socket(&dir.0).expect("rebinds over the stale socket"));
+    ensure_not_running(dir.path()).expect("a socket nobody answers on is stale");
+    drop(bind_socket(dir.path()).expect("rebinds over the stale socket"));
 
     fs::remove_file(&socket).expect("remove");
     fs::write(&socket, "not a socket").expect("file");
     assert!(matches!(
-        bind_socket(&dir.0),
+        bind_socket(dir.path()),
         Err(TransportError::UnsafeSocketPath)
     ));
-    ensure_not_running(&dir.0).expect("a regular file is not a running service");
+    ensure_not_running(dir.path()).expect("a regular file is not a running service");
 }
 
 struct Served {
@@ -170,11 +150,15 @@ struct Served {
 
 fn served(tag: &str) -> Served {
     let dir = TempDir::new(tag);
-    let capability = write_capability(&dir.0).expect("capability");
-    let socket = dir.0.join(CONTROL_SOCKET_NAME);
+    let capability = write_capability(dir.path()).expect("capability");
+    let socket = dir.path().join(CONTROL_SOCKET_NAME);
     let (tx, inbound) = mpsc::sync_channel(16);
-    let listener =
-        serve(bind_socket(&dir.0).expect("bind"), capability.clone(), tx).expect("serve");
+    let listener = serve(
+        bind_socket(dir.path()).expect("bind"),
+        capability.clone(),
+        tx,
+    )
+    .expect("serve");
     Served {
         _dir: dir,
         socket,
