@@ -99,7 +99,6 @@ fn sweep_kills_recorded_sandbox_and_ignores_recycled_pid() {
         }],
     )
     .unwrap();
-    fs::write(run.join("gw-a-1.sock"), "").unwrap();
     fs::write(run.join("unrelated.txt"), "").unwrap();
 
     let report = sweep_stale(&run).unwrap();
@@ -109,12 +108,10 @@ fn sweep_kills_recorded_sandbox_and_ignores_recycled_pid() {
     );
     assert!(report.skipped.contains(&real.pid), "{report:?}");
     assert_eq!(report.removed_pidfiles, 2);
-    assert_eq!(report.removed_sockets, 1);
     let _ = sandbox.wait();
     assert!(wait_until(Duration::from_secs(5), || sleepers(&marker) == 0));
     assert!(real.is_alive(), "bystander must survive");
     assert!(run.join("unrelated.txt").exists());
-    assert!(!run.join("gw-a-1.sock").exists());
     let _ = bystander.kill();
     let _ = bystander.wait();
 

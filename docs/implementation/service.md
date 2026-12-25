@@ -519,9 +519,9 @@ first client sees a `service.notice {code: recovery}` for a postponed check or a
 live executions → `cancelled` + `interrupted`, unconsumed approvals invalidated (`service_restart`), running
 verifications interrupted, `dispatched` inputs → `uncertain`; nothing resumes; (4) best-effort sweep: the launcher's
 `sweep_stale($STATE/run)` (every `prlimit`/`bwrap` process carrying this run directory's sandbox marker, recorded or
-not, then pidfile-identified sandboxes, gateway sockets), any remaining `bwrap`/`prlimit` process of this uid whose
-arguments reference the state directory, leftover verification copies and `lade/verify/*` branches, and
-`$STATE/tmp`. With delegated cgroups `laded` has already killed and removed leftover sandbox cgroups. IMP-013 additions: a reconciled-done integration whose crash fell between the ref move and
+not, then pidfile-identified sandboxes), the gateway sockets in `$RUNTIME/g`, any remaining `bwrap`/`prlimit`
+process of this uid whose arguments reference the state directory, leftover verification copies and
+`lade/verify/*` branches, and `$STATE/tmp`. With delegated cgroups `laded` has already killed and removed leftover sandbox cgroups. IMP-013 additions: a reconciled-done integration whose crash fell between the ref move and
 `read-tree` gets its checkout finished (`Repository::finish_integration_checkout`: `read-tree -m -u <expected>
 <commit>` in the single idle checkout; it keeps an already-updated index and refuses to overwrite local edits and untracked files —
 then the first client sees a `service.notice {code: recovery}` naming the target); and a worktree that

@@ -242,18 +242,17 @@ pub struct SweepReport {
     pub killed: Vec<u32>,
     pub skipped: Vec<u32>,
     pub removed_pidfiles: usize,
-    pub removed_sockets: usize,
 }
 
 /// Kills the sandboxes a previous service left behind (found by marker and by pidfile)
-/// and removes their pidfiles and gateway sockets.
+/// and removes their pidfiles.
 ///
 /// # Errors
 ///
 /// Returns the operating system's error when `run_dir` exists but cannot be listed.
 #[expect(
     clippy::case_sensitive_file_extension_comparisons,
-    reason = "the pidfile and socket names are the exact names this service writes"
+    reason = "the pidfile names are the exact names this service writes"
 )]
 pub fn sweep_stale(run_dir: &Path) -> io::Result<SweepReport> {
     let mut report = SweepReport::default();
@@ -263,15 +262,12 @@ pub fn sweep_stale(run_dir: &Path) -> io::Result<SweepReport> {
         Err(e) => return Err(e),
     };
     let mut pidfiles = Vec::new();
-    let mut sockets = Vec::new();
     for entry in entries.flatten() {
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
         let recorded = name.starts_with("worker-") || name.starts_with("terminal-");
         if recorded && (name.ends_with(".pid") || name.ends_with(".pid.tmp")) {
             pidfiles.push(entry.path());
-        } else if name.starts_with("gw-") && name.ends_with(".sock") {
-            sockets.push(entry.path());
         }
     }
     let mut killed = Vec::new();
@@ -295,11 +291,6 @@ pub fn sweep_stale(run_dir: &Path) -> io::Result<SweepReport> {
     for path in pidfiles {
         if fs::remove_file(path).is_ok() {
             report.removed_pidfiles += 1;
-        }
-    }
-    for path in sockets {
-        if fs::remove_file(path).is_ok() {
-            report.removed_sockets += 1;
         }
     }
     Ok(report)
