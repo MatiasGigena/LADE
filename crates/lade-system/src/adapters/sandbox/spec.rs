@@ -142,8 +142,8 @@ impl SandboxSpec {
         self
     }
 
-    /// Tags the sandbox with an environment marker that the startup sweep finds it by; the
-    /// marker is unset inside the sandbox.
+    /// Tags the sandbox's command line with `--unsetenv <marker>`. No such variable is ever set: the
+    /// startup sweep finds the sandbox by this argument in `/proc/<pid>/cmdline`.
     ///
     /// # Errors
     ///
