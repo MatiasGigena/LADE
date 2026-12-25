@@ -283,6 +283,9 @@ fn failed_link_thread_spawns_do_not_use_up_handshake_slots() {
         return;
     }
     let mut served = served("spawn");
+    // The reply shows that the accept thread is up; a thread still starting aborts the process
+    // when it cannot map its signal stack. Kept open so no finished thread leaves a stack to reuse.
+    let _link = hello(&served.socket);
     let limit = getrlimit(Resource::As);
     let status = fs::read_to_string("/proc/self/status").expect("status");
     let used_kib: u64 = status
