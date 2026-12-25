@@ -9,7 +9,7 @@ use std::thread;
 use std::time::Duration;
 
 use crate::storage::{SCHEMA_VERSION, backup};
-use crate::support::fs::{ensure_private_dir, service_uid};
+use crate::support::fs::{ensure_private_dir, ignore_missing, service_uid};
 use crate::support::{now_ms, wire_ts};
 
 pub const LOG_DIR: &str = "logs";
@@ -240,11 +240,7 @@ impl RotatingLog {
     fn rotate(&mut self) -> io::Result<()> {
         self.current = None;
         for index in (0..self.files - 1).rev() {
-            match fs::rename(self.path(index), self.path(index + 1)) {
-                Ok(()) => {}
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e),
-            }
+            ignore_missing(fs::rename(self.path(index), self.path(index + 1)))?;
         }
         Ok(())
     }

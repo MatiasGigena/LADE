@@ -7,7 +7,7 @@ use rusqlite::{Connection, OpenFlags};
 use sha2::Digest as _;
 
 use crate::fault;
-use crate::support::fs::ensure_private_dir;
+use crate::support::fs::{ensure_private_dir, ignore_missing};
 use crate::support::{hex, now_ms, sha256_reader};
 
 pub const BACKUP_DIR: &str = "backups";
@@ -197,11 +197,8 @@ fn prune(state: &Path, dir: &Path) -> Result<(), BackupError> {
     let list = backups(state)?;
     let excess = list.len().saturating_sub(KEEP_BACKUPS);
     for old in &list[..excess] {
-        match fs::remove_file(dir.join(&old.file)) {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(BackupError::Io("remove old backup", e)),
-        }
+        ignore_missing(fs::remove_file(dir.join(&old.file)))
+            .map_err(io_err("remove old backup"))?;
         append_journal(dir, &["pruned", &old.file])?;
     }
     Ok(())
@@ -322,11 +319,7 @@ pub fn restore(state: &Path, schema: i64) -> Result<Restored, BackupError> {
         let side = state.join(format!("{DATABASE}{suffix}"));
         let mut kept_side = kept.as_os_str().to_os_string();
         kept_side.push(suffix);
-        match fs::rename(&side, &kept_side) {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(BackupError::Io("keep the newer database", e)),
-        }
+        ignore_missing(fs::rename(&side, &kept_side)).map_err(io_err("keep the newer database"))?;
     }
     sync_dir(&dir)?;
     fault::point("restore.kept");
