@@ -3,9 +3,9 @@
 #
 #   uninstall [--prefix DIR] [--purge-data]
 #
-# Stops and disables lade.service (when a user manager is reachable), removes the unit, the
-# PREFIX/bin launchers, the desktop entry, the icon, the UI fonts (PREFIX/share/fonts/lade) and
-# PREFIX/lib/lade (all installed versions).
+# Stops and disables lade.service (when a user manager is reachable) and removes the unit, unless it
+# belongs to another PREFIX. Removes the PREFIX/bin launchers, the desktop entry, the icon, the UI
+# fonts (PREFIX/share/fonts/lade) and PREFIX/lib/lade (all installed versions).
 # User data is preserved: the state directory (${XDG_STATE_HOME:-~/.local/state}/lade: database,
 # worktrees, sessions, artifacts), ~/.config/lade/credentials.env and everything LADE created in
 # your repositories (lade/* branches, refs/lade/*). --purge-data additionally deletes the state
@@ -40,7 +40,11 @@ state="$state_home/lade"
 unit="$config_home/systemd/user/lade.service"
 
 if [ -f "$unit" ]; then
-    if head -1 "$unit" | grep -q '^# Installed by LADE scripts/install'; then
+    if ! head -1 "$unit" | grep -q '^# Installed by LADE scripts/install'; then
+        note "leaving $unit: it was not written by the LADE installer"
+    elif exec_start=$(sed -n 's/^ExecStart=//p' "$unit"); [ "$(readlink -m "${exec_start%/current/bin/laded*}")" != "$(readlink -m "$libdir")" ]; then
+        note "leaving $unit: it belongs to another LADE installation"
+    else
         if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
             systemctl --user disable --now lade.service 2>/dev/null || true
             note "stopped and disabled lade.service"
@@ -48,8 +52,6 @@ if [ -f "$unit" ]; then
         rm -f "$unit"
         command -v systemctl >/dev/null 2>&1 && systemctl --user daemon-reload 2>/dev/null || true
         note "removed $unit"
-    else
-        note "leaving $unit: it was not written by the LADE installer"
     fi
 fi
 

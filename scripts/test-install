@@ -237,6 +237,12 @@ done
 rm "$unit"
 cp "$work/unit" "$unit"
 ok "a foreign $unit is refused before anything is written"
+"$b1/install" --prefix "$work/p4" $probe --bundle "$b1" >"$work/out" 2>&1 || { cat "$work/out" >&2; die "install under a second prefix"; }
+cp "$work/unit" "$unit"
+"$work/p4/lib/lade/current/uninstall" --prefix "$work/p4" >"$work/out" 2>&1 || { cat "$work/out" >&2; die "uninstall of the second prefix"; }
+cmp -s "$work/unit" "$unit" || die "uninstall of $work/p4 removed the unit of $prefix"
+[ ! -e "$work/p4/lib/lade" ] || die "uninstall of $work/p4 left files"
+ok "uninstalling another prefix leaves the unit of $prefix"
 
 if command -v systemd-analyze >/dev/null 2>&1; then
     if systemd-analyze verify "$unit" >"$work/verify" 2>&1 && ! grep -q 'lade\.service' "$work/verify"; then
@@ -316,7 +322,8 @@ fi
 
 mkdir -p "$HOME/.local/state/lade"
 printf 'precious\n' >"$HOME/.local/state/lade/lade.db"
-"$libdir/current/uninstall" --prefix "$prefix" >"$work/out" 2>&1 || { cat "$work/out" >&2; die "uninstall"; }
+ln -s "$prefix" "$work/alias"
+"$libdir/current/uninstall" --prefix "$work/alias" >"$work/out" 2>&1 || { cat "$work/out" >&2; die "uninstall"; }
 [ ! -e "$libdir" ] && [ ! -e "$prefix/bin/laded" ] && [ ! -e "$prefix/bin/lade-desktop" ] && [ ! -e "$unit" ] \
     && [ ! -e "$prefix/share/applications/dev.lade.Lade.desktop" ] && [ ! -e "$prefix/share/fonts/lade" ] \
     || die "uninstall left files"
