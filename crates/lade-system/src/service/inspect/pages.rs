@@ -207,8 +207,10 @@ pub(super) fn chunk_page(
         }
         let valid = match std::str::from_utf8(&page.data) {
             Ok(text) => text,
-            Err(e) if e.error_len().is_none() => std::str::from_utf8(&page.data[..e.valid_up_to()])
-                .map_err(|_| invalid("the page is not valid UTF-8"))?,
+            Err(e) if e.error_len().is_none() && !page.eof => {
+                std::str::from_utf8(&page.data[..e.valid_up_to()])
+                    .map_err(|_| invalid("the page is not valid UTF-8"))?
+            }
             Err(e) => {
                 return Err(Rejection::new(
                     lade_protocol::client::ErrorCode::UnsupportedContent,
