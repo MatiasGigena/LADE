@@ -15,6 +15,7 @@ use lade_protocol::client::{ClientBody, ClientEnvelope, RequestFrame};
 use lade_protocol::types::{CONTROL_CAPABILITY_NAME, CONTROL_SOCKET_NAME, Id};
 use lade_protocol::{FrameReader, Framing, decode_client_frame, encode};
 
+use crate::support::accept::accept_client;
 use crate::support::fs::service_uid;
 use crate::support::{constant_time_eq, hex, random_fill};
 
@@ -329,11 +330,7 @@ fn accept_loop<T: From<Inbound> + Send + 'static>(
     static NEXT_CONN: AtomicU64 = AtomicU64::new(1);
     let pending = Arc::new(AtomicUsize::new(0));
     let uid = service_uid();
-    for stream in listener.incoming() {
-        if stop.load(Ordering::SeqCst) {
-            break;
-        }
-        let Ok(stream) = stream else { continue };
+    while let Some(stream) = accept_client(listener, stop, "laded") {
         let peer_ok = rustix::net::sockopt::socket_peercred(&stream)
             .is_ok_and(|cred| cred.uid.as_raw() == uid);
         if !peer_ok {

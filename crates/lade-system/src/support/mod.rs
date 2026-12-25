@@ -1,6 +1,7 @@
 //! Primitives shared by every layer of the service crate: clock, randomness, hex encoding and
 //! private-directory handling. Nothing here knows about requests, storage rows or the wire.
 
+pub mod accept;
 pub mod fs;
 pub mod process;
 

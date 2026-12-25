@@ -19,6 +19,7 @@ use std::thread;
 use std::time::Duration;
 
 use crate::adapters::providers::is_non_public;
+use crate::support::accept::accept_client;
 use crate::support::fs::ensure_private_dir;
 
 pub use policy::{EgressPolicy, EgressRule, default_policies};
@@ -211,14 +212,10 @@ impl Drop for Gateway {
 }
 
 fn accept_loop(listener: &UnixListener, shared: &Arc<Shared>) {
-    for stream in listener.incoming() {
-        if shared.stopped.load(Ordering::SeqCst) {
-            break;
-        }
-        let Ok(stream) = stream else { continue };
+    let who = format!("lade-gateway[{}]", shared.label);
+    while let Some(mut stream) = accept_client(listener, &shared.stopped, &who) {
         if shared.active.fetch_add(1, Ordering::SeqCst) >= shared.max_tunnels {
             shared.active.fetch_sub(1, Ordering::SeqCst);
-            let mut stream = stream;
             let refusal = Refusal {
                 status: 503,
                 code: "too_many_tunnels",
