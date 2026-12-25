@@ -490,8 +490,8 @@ source, tool or terminal output to stderr.
 `laded diagnostics export OUT` writes a new 0600 plain-text file (never overwrites; `73`): a header (bundle,
 protocol, supported/database schema, kernel release, what is included and excluded), then each log file and the
 migration journal, every line redacted again. It never includes the database, artifacts, worktrees, session files,
-credentials or the environment. Review it before sharing it. The desktop client has no menu yet, so there is no
-"Export diagnostics" action in the window; the command is the export path. The unit sets `LimitCORE=0`, so no core
+credentials or the environment. Review it before sharing it. The desktop client has no
+"Export diagnostics" action; the command is the export path. The unit sets `LimitCORE=0`, so no core
 dump of `laded` or a worker (whose memory can hold the released key) reaches `systemd-coredump`.
 
 ## Restart recovery
