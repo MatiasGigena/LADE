@@ -359,6 +359,65 @@ fn a_plan_that_no_longer_matches_the_approval_cannot_complete() {
 }
 
 #[test]
+fn a_landed_integration_completes_unless_the_review_moved_on() {
+    for reason in [
+        InvalidationReason::ServiceRestart,
+        InvalidationReason::TargetMoved,
+    ] {
+        let (mut objective, mut review, target) = approved();
+        let plan = review
+            .check_integration(&objective, approval_id(1), &target)
+            .expect("plan");
+        review
+            .invalidate_approval(&mut objective, reason, ts(20))
+            .expect("invalidate");
+        assert_eq!(
+            review.complete_landed_integration(&mut objective, &plan, ts(30)),
+            Ok(())
+        );
+        assert_eq!(objective.lifecycle(), Lifecycle::Integrated);
+        assert_eq!(review.approvals()[0].state, ApprovalState::Consumed);
+    }
+
+    let (mut objective, mut review, target) = approved();
+    let plan = review
+        .check_integration(&objective, approval_id(1), &target)
+        .expect("plan");
+    review
+        .return_for_revision(&mut objective, candidate_id(1), ts(20))
+        .expect("return");
+    assert!(matches!(
+        review.complete_landed_integration(&mut objective, &plan, ts(30)),
+        Err(DomainError::InvalidLifecycle(_))
+    ));
+    assert_eq!(objective.lifecycle(), Lifecycle::Active);
+}
+
+#[test]
+fn a_newer_approval_does_not_outlive_a_landed_integration() {
+    let (mut objective, mut review, target) = approved();
+    let plan = review
+        .check_integration(&objective, approval_id(1), &target)
+        .expect("plan");
+    review
+        .invalidate_approval(&mut objective, InvalidationReason::ServiceRestart, ts(20))
+        .expect("invalidate");
+    review
+        .approve(
+            &mut objective,
+            approve_cmd(2, 1, &target, Some("again")),
+            &target,
+            ts(21),
+        )
+        .expect("approve again");
+    review
+        .complete_landed_integration(&mut objective, &plan, ts(30))
+        .expect("complete");
+    assert_eq!(objective.lifecycle(), Lifecycle::Integrated);
+    assert!(review.valid_approval().is_none());
+}
+
+#[test]
 fn approval_names_the_current_candidate_only() {
     let (mut objective, mut review, target) = frozen();
     review

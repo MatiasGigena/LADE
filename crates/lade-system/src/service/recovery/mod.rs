@@ -169,6 +169,7 @@ impl Service {
             return Ok(());
         };
         let Some(ws) = self.workspaces.get(&st.row.objective.record().workspace_id) else {
+            self.integration_left_pending(row, "workspace_unavailable");
             return Ok(());
         };
         let probed = ws
@@ -190,15 +191,7 @@ impl Service {
         let (landed, at_tip, commit) = match probed {
             Ok(found) => found,
             Err(e) => {
-                eprintln!(
-                    "laded: integration journal left pending objective={} code={e}",
-                    row.objective_id
-                );
-                self.recovery_notes.push(format!(
-                    "LADE could not check whether the interrupted integration into {} completed ({}); it will check again on the next start.",
-                    row.target_branch,
-                    e.code()
-                ));
+                self.integration_left_pending(row, e.code());
                 return Ok(());
             }
         };
@@ -220,7 +213,19 @@ impl Service {
         Ok(())
     }
 
-    /// Applies an integration the target shows completed and records it in the journal. While
+    fn integration_left_pending(&mut self, row: &JournalRow, code: &str) {
+        eprintln!(
+            "laded: integration journal left pending objective={} code={code}",
+            row.objective_id
+        );
+        self.recovery_notes.push(format!(
+            "LADE could not check whether the interrupted integration into {} completed ({code}); it will check again on the next start.",
+            row.target_branch
+        ));
+    }
+
+    /// Applies an integration the target shows completed and records it in the journal; an
+    /// Objective that left review since then stays as it is, and the user is told. While
     /// the squash commit is still the target's tip, it also brings the target's checked-out files
     /// up to it.
     fn integration_found_done(
@@ -240,7 +245,7 @@ impl Service {
                 candidate_tree: row.candidate_tree.clone(),
                 expected_target: row.expected_target.clone(),
             };
-            match st.review.complete_integration(
+            match st.review.complete_landed_integration(
                 &mut st.row.objective,
                 &plan,
                 Timestamp::from_unix_ms(now),
@@ -264,13 +269,22 @@ impl Service {
             row.id,
             JournalState::ReconciledDone,
             Some(commit),
-            Some("integration found completed after restart"),
+            Some(if completed {
+                "integration found completed after restart"
+            } else {
+                "integration found completed after restart; objective not updated"
+            }),
             now,
         )?;
         tx.commit()?;
         let workspace = st.row.objective.record().workspace_id;
         if completed {
             self.objectives.insert(row.objective_id, st);
+        } else {
+            self.recovery_notes.push(format!(
+                "The interrupted integration into {} had completed, but its Objective changed since then and is not recorded as integrated.",
+                row.target_branch
+            ));
         }
         eprintln!(
             "laded: reconciled integration objective={} done",

@@ -3,8 +3,8 @@ use std::fs;
 use lade_core::domain::execution::ExecutionState;
 use lade_core::domain::objectives::Lifecycle;
 use lade_protocol::client::{
-    MessageSendCommand, ObjectiveSelector, OperationGetQuery, OperationState as WireState,
-    ReplyData, Request, RequestName, ReviewIntegrateCommand,
+    CandidateCommand, MessageSendCommand, ObjectiveSelector, OperationGetQuery,
+    OperationState as WireState, ReplyData, Request, RequestName, ReviewIntegrateCommand,
 };
 use lade_protocol::types::{DeliveryMode, Id, Model};
 
@@ -204,6 +204,63 @@ fn a_landed_squash_is_completed_when_the_target_gained_a_commit_since() {
     assert_eq!(recorded, squashed.hex(), "the squash commit, not the tip");
     assert_eq!(harness.main_head().hex(), later.trim());
     assert!(harness.service.recovery_notes.is_empty());
+}
+
+/// Lands the squash of an integration in flight, then restarts while its repository is away.
+fn landed_while_the_repository_is_away(harness: &mut Harness) -> ObjectiveId {
+    let (oid, _) = integration_in_flight(harness);
+    for (_, task) in harness.service.held.replace(Vec::new()).unwrap_or_default() {
+        task();
+    }
+    let away = harness.root().join("away");
+    fs::rename(&harness.repo, &away).expect("move the repository");
+    harness.restart();
+    fs::rename(&away, &harness.repo).expect("move it back");
+    assert_eq!(journal_states(harness), [JournalState::Intent.as_str()]);
+    assert_eq!(lifecycle(harness, oid), Lifecycle::Frozen);
+    assert_eq!(
+        harness.service.recovery_notes.len(),
+        1,
+        "the postponed check is announced"
+    );
+    oid
+}
+
+#[test]
+fn an_integration_checked_only_at_a_later_restart_is_still_completed() {
+    let mut harness = Harness::new("recovery-journal-postponed");
+    let oid = landed_while_the_repository_is_away(&mut harness);
+    harness.restart();
+    assert_eq!(
+        journal_states(&harness),
+        [JournalState::ReconciledDone.as_str()]
+    );
+    assert_eq!(lifecycle(&harness, oid), Lifecycle::Integrated);
+    assert!(harness.service.recovery_notes.is_empty());
+}
+
+#[test]
+fn a_landed_integration_the_objective_moved_on_from_is_announced_but_not_applied() {
+    let mut harness = Harness::new("recovery-journal-returned");
+    let oid = landed_while_the_repository_is_away(&mut harness);
+    let candidate = harness.service.objectives[&oid].review.candidates()[0].id;
+    harness
+        .call(Request::ReviewReturn(CandidateCommand {
+            objective_id: wire_id(oid.uuid()),
+            candidate_id: wire_id(candidate.uuid()),
+        }))
+        .expect("return for revision");
+    harness.restart();
+    assert_eq!(
+        journal_states(&harness),
+        [JournalState::ReconciledDone.as_str()]
+    );
+    assert_eq!(lifecycle(&harness, oid), Lifecycle::Active);
+    let notes = &harness.service.recovery_notes;
+    assert!(
+        matches!(notes.as_slice(), [note] if note.contains("not recorded as integrated")),
+        "{notes:?}"
+    );
 }
 
 #[test]

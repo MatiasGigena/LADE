@@ -275,6 +275,39 @@ impl Review {
         }
         Ok(())
     }
+
+    /// Records an integration found completed on the target after a restart. Its approval was
+    /// valid when the integration started, so it still counts when only an earlier restart or the
+    /// moved target invalidated it since.
+    ///
+    /// # Errors
+    ///
+    /// - `DomainError::InvalidLifecycle` when the Objective is no longer in review.
+    /// - Otherwise fails as `Review::complete_integration` does, possibly with the approval
+    ///   already restored.
+    pub fn complete_landed_integration(
+        &mut self,
+        objective: &mut Objective,
+        plan: &IntegrationPlan,
+        now: Timestamp,
+    ) -> Result<(), DomainError> {
+        let expired = self.approvals.iter().position(|approval| {
+            approval.id == plan.approval_id
+                && matches!(
+                    approval.state,
+                    ApprovalState::Invalidated {
+                        reason: InvalidationReason::ServiceRestart
+                            | InvalidationReason::TargetMoved
+                    }
+                )
+        });
+        if let Some(expired) = expired {
+            self.invalidate_approval(objective, InvalidationReason::TargetMoved, now)?;
+            objective.transition(&[Lifecycle::Approved], now)?;
+            self.approvals[expired].state = ApprovalState::Valid;
+        }
+        self.complete_integration(objective, plan, now)
+    }
 }
 
 #[cfg(test)]

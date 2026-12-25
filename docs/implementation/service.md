@@ -506,7 +506,10 @@ dump of `laded` or a worker (whose memory can hold the released key) reaches `sy
 Before the socket exists: (1) operations left `pending` are recorded `uncertain` with an `interrupted` outcome
 (never re-executed); (2) integration intents are reconciled by recomputing the exact squash commit (same tree,
 parent, message, identity and time) and looking for it at the tip or in the history of the actual target ref — present → Integrated
-(`reconciled_done`; the checkout is finished only while it is the tip), otherwise `reconciled_aborted`; (3) per Objective `lade_core::application::recover_after_restart`:
+(`reconciled_done`; the checkout is finished only while it is the tip), otherwise `reconciled_aborted`; while the
+repository is unavailable the intent stays open and is checked again on the next start, where a landed squash still
+integrates the Objective although its approval expired, unless it was returned for revision or discarded since (the
+first client sees a `service.notice {code: recovery}` for a postponed check or an Objective left as it is); (3) per Objective `lade_core::application::recover_after_restart`:
 live executions → `cancelled` + `interrupted`, unconsumed approvals invalidated (`service_restart`), running
 verifications interrupted, `dispatched` inputs → `uncertain`; nothing resumes; (4) best-effort sweep: the launcher's
 `sweep_stale($STATE/run)` (every `prlimit`/`bwrap` process carrying this run directory's sandbox marker, recorded or
