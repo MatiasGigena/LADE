@@ -20,6 +20,7 @@ pub(super) fn refusal_changes(objective_id: ObjectiveId, surface: ActionSurface)
         ActionSurface::Drafts | ActionSurface::Feedback => {
             changes.push(Change::Drafts(objective_id));
         }
+        ActionSurface::Dialog => changes.push(Change::Dialogs),
         _ => {}
     }
     changes

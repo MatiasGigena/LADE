@@ -7,12 +7,12 @@ use crate::presentation::controller::intents::{Intent, RecordingSink};
 use crate::presentation::keys::{AppAction, Keymap};
 use crate::presentation::layout::LayoutClass;
 use crate::presentation::state::agent_session::{
-    AgentSessionUpdate, SessionTree, TreeEntryKind, TreeNode,
+    AgentSessionUpdate, SessionTree, TreeEntryKind, TreeNode, UiAnswer, UiDialog, UiPrompt,
 };
 use crate::presentation::state::model::{
-    ActivityItem, ActivityItemId, ActivityRole, ArtifactDigest, Basis, ConnectionState,
-    FileEncoding, FilePage, Load, ObjectiveId, Refusal, RepoPath, ReportCode, SessionId, Side,
-    Timestamp, WorkspaceId,
+    ActionSurface, ActivityItem, ActivityItemId, ActivityRole, ArtifactDigest, Basis,
+    ConnectionState, FileEncoding, FilePage, Load, ObjectiveId, Refusal, RepoPath, ReportCode,
+    SessionId, Side, Timestamp, WorkspaceId,
 };
 use crate::presentation::state::store::{InspectorTab, MainView, PresentationState, ViewerMode};
 use crate::presentation::terminal::{TerminalEnd, TerminalMode};
@@ -943,6 +943,79 @@ fn a_check_error_goes_when_the_corrected_command_runs() {
         );
         assert!(!shows(&app.inspector.root, "quote"));
         assert_eq!(entry.tooltip_text(), None);
+        app.window.close();
+    });
+}
+
+#[test]
+#[ignore = "requires a graphical display"]
+fn an_extension_dialog_keeps_a_refused_answer_until_the_service_closes_it() {
+    gtk::test_synced(|| {
+        let (app, sink) = connected(1440, 900);
+        let objective_id = ObjectiveId::new(test_fixture::MAIN_OBJECTIVE);
+        let session = |update| app.store.apply(StoreUpdate::AgentSession(update));
+        let open = || {
+            session(AgentSessionUpdate::DialogOpened(UiDialog {
+                objective_id: objective_id.clone(),
+                ui_id: "u".into(),
+                generation: 1,
+                prompt: UiPrompt::Editor {
+                    title: "Describe the change".into(),
+                    prefill: "Retry safely".into(),
+                },
+            }));
+        };
+        open();
+        let window = toplevel("Describe the change").expect("the dialog opens");
+        settle_until("the dialog is laid out", || laid_out(&window));
+        let answers = || {
+            sink.intents
+                .borrow()
+                .iter()
+                .filter_map(|i| match i {
+                    Intent::RespondDialog { answer, .. } => Some(answer.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let sent = UiAnswer::Value("Retry safely".into());
+        let answer = button_named(&window, "Answer").unwrap();
+        answer.emit_clicked();
+        answer.emit_clicked();
+        assert_eq!(
+            answers(),
+            std::slice::from_ref(&sent),
+            "one answer at a time"
+        );
+        let refuse = || {
+            app.store.apply(StoreUpdate::Refused {
+                objective_id: objective_id.clone(),
+                surface: ActionSurface::Dialog,
+                refusal: Refusal {
+                    code: ReportCode::NotSent,
+                    message: "Couldn't answer extension dialog.".into(),
+                    details: String::new(),
+                },
+            });
+        };
+        refuse();
+        settle_until("the refusal is shown in the dialog", || {
+            shows(&window, "Couldn't answer extension dialog.")
+        });
+        answer.emit_clicked();
+        assert_eq!(answers(), [sent.clone(), sent], "the answer can be resent");
+        assert!(window.is_visible());
+        session(AgentSessionUpdate::DialogClosed { ui_id: "u".into() });
+        assert!(!window.is_visible());
+
+        open();
+        let window = toplevel("Describe the change").expect("the dialog opens again");
+        window.close();
+        assert_eq!(answers().last(), Some(&UiAnswer::Cancel));
+        assert!(window.is_visible(), "a cancel waits for the service too");
+        refuse();
+        window.close();
+        assert!(!window.is_visible(), "a refused reader can still leave");
         app.window.close();
     });
 }

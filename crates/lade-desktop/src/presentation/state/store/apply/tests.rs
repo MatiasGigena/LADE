@@ -482,6 +482,10 @@ fn refusals_also_repaint_the_surface_that_shows_them() {
         );
     }
     assert_eq!(
+        refusal_changes(o.clone(), ActionSurface::Dialog),
+        [Change::Detail(o.clone()), Change::Dialogs]
+    );
+    assert_eq!(
         refusal_changes(o.clone(), ActionSurface::Review),
         [Change::Detail(o)]
     );

@@ -104,7 +104,8 @@ Dialogs are routed to the client as `ui.request {ui_id, generation, prompt}` and
 answer for another generation, an unknown or already answered dialog is refused; a reload, fork or import closes open
 dialogs as `replaced`; a late answer after that is refused. **Nothing is ever answered automatically**: a dialog stays
 open until the developer answers or cancels (window close = cancel), the extension's own timeout or abort signal
-fires (`closed: timeout`, which pi treats as a refusal), or the session is replaced.
+fires (`closed: timeout`, which pi treats as a refusal), or the session is replaced. The window stays until the
+service closes the dialog, and shows a refused answer's reason next to the text, so it can be corrected and sent again.
 
 | Promise | Class | How / reason | Evidence |
 | --- | --- | --- | --- |

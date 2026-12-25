@@ -11,7 +11,8 @@ use gtk4 as gtk;
 
 use super::dialogs;
 use super::widgets::{
-    self, Dialog, MessageKind, field, hbox, label, set_accessible_label, set_focus_key, space, vbox,
+    self, Dialog, LimitedInput, MessageKind, field, hbox, label, set_accessible_label,
+    set_focus_key, space, vbox,
 };
 use crate::presentation::controller::{Controller, SessionUse};
 use crate::presentation::state::agent_session::{
@@ -20,8 +21,9 @@ use crate::presentation::state::agent_session::{
     ThinkingLevel, TreeEntryKind, TreeNode, UiAnswer, UiDialog, UiPrompt,
 };
 use crate::presentation::state::model::{
-    ActionAvailability, NoticeScope, ObjectiveDetail, ObjectiveId,
+    ActionAvailability, ActionSurface, NoticeScope, ObjectiveDetail, ObjectiveId,
 };
+use crate::presentation::text::bound::DIALOG_ANSWER_LIMIT;
 
 /// About nine entries; a longer tree scrolls, with its actions in view below it.
 const TREE_HEIGHT: i32 = 264;
@@ -680,9 +682,22 @@ pub fn resources_section(controller: &Rc<Controller>) -> gtk::Box {
     s
 }
 
+/// Where the answer to an open dialog stands. The service closes the dialog when it accepts one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Answer {
+    Unsent,
+    Sent,
+    Refused,
+}
+
+struct OpenDialog {
+    shell: Dialog,
+    answer: Rc<Cell<Answer>>,
+}
+
 #[derive(Default)]
 pub struct DialogHost {
-    open: RefCell<HashMap<String, gtk::Window>>,
+    open: RefCell<HashMap<String, OpenDialog>>,
 }
 
 impl DialogHost {
@@ -696,16 +711,25 @@ impl DialogHost {
             .cloned()
             .collect();
         for id in stale {
-            if let Some(window) = self.open.borrow_mut().remove(&id) {
-                window.close();
+            let closed = self.open.borrow_mut().remove(&id);
+            if let Some(dialog) = closed {
+                dialog.shell.window.close();
             }
         }
         for dialog in dialogs {
-            if self.open.borrow().contains_key(&dialog.ui_id) {
+            if let Some(open) = self.open.borrow().get(&dialog.ui_id) {
+                let state = controller.store.state();
+                if open.answer.get() == Answer::Sent
+                    && let Some(refusal) =
+                        state.last_refusal(&dialog.objective_id, ActionSurface::Dialog)
+                {
+                    open.answer.set(Answer::Refused);
+                    open.shell.show_error(&refusal.message);
+                }
                 continue;
             }
-            let window = present(opener, controller, &dialog);
-            self.open.borrow_mut().insert(dialog.ui_id.clone(), window);
+            let open = present(opener, controller, &dialog);
+            self.open.borrow_mut().insert(dialog.ui_id.clone(), open);
         }
     }
 }
@@ -714,7 +738,7 @@ fn present(
     opener: &impl IsA<gtk::Widget>,
     controller: &Rc<Controller>,
     dialog: &UiDialog,
-) -> gtk::Window {
+) -> OpenDialog {
     let shell = Dialog::new(opener, dialog.prompt.title(), 480);
     shell.body.append(&label(
         &format!(
@@ -723,16 +747,15 @@ fn present(
         ),
         &["meta"],
     ));
-    let answered = Rc::new(std::cell::Cell::new(false));
+    let progress = Rc::new(Cell::new(Answer::Unsent));
     let send = {
         let controller = controller.clone();
         let ui_id = dialog.ui_id.clone();
-        let answered = answered.clone();
-        let window = shell.window.clone();
+        let progress = progress.clone();
         Rc::new(move |answer: UiAnswer| {
-            answered.set(true);
-            let _ = controller.answer_dialog(&ui_id, answer);
-            window.close();
+            if progress.replace(Answer::Sent) != Answer::Sent {
+                let _ = controller.answer_dialog(&ui_id, answer);
+            }
         })
     };
     let value: Rc<dyn Fn() -> UiAnswer> = match &dialog.prompt {
@@ -761,17 +784,13 @@ fn present(
         }
         UiPrompt::Editor { prefill, .. } => {
             let view = gtk::TextView::new();
-            view.buffer().set_text(prefill);
+            let input = LimitedInput::new(&view, DIALOG_ANSWER_LIMIT, "this answer");
+            input.set_text(prefill);
             set_accessible_label(&view, "Answer");
-            shell.body.append(&widgets::bounded_text(&view, 120, 320));
-            Rc::new(move || {
-                let buffer = view.buffer();
-                UiAnswer::Value(
-                    buffer
-                        .text(&buffer.start_iter(), &buffer.end_iter(), false)
-                        .to_string(),
-                )
-            })
+            shell
+                .body
+                .append(&input.field(&widgets::bounded_text(&view, 120, 320)));
+            Rc::new(move || UiAnswer::Value(input.text()))
         }
     };
     let confirm = matches!(dialog.prompt, UiPrompt::Confirm { .. });
@@ -787,14 +806,34 @@ fn present(
     let ok = shell.add_button(if confirm { "Allow" } else { "Answer" }, &["primary"]);
     let s = send.clone();
     ok.connect_clicked(move |_| s(value()));
+    // Closing cancels, and like any answer waits for the service. After a refusal the window
+    // closes at once, so that a service that keeps refusing can't hold the reader here.
+    let answer = progress.clone();
     let (controller, ui_id) = (controller.clone(), dialog.ui_id.clone());
     shell.window.connect_close_request(move |_| {
-        if !answered.replace(true) {
-            let _ = controller.answer_dialog(&ui_id, UiAnswer::Cancel);
+        let open = |d: &UiDialog| d.ui_id == ui_id;
+        let waiting = controller
+            .store
+            .state()
+            .agent_session
+            .dialogs
+            .iter()
+            .any(open);
+        if !waiting {
+            return gtk::glib::Propagation::Proceed;
         }
-        gtk::glib::Propagation::Proceed
+        let refused = answer.get() == Answer::Refused;
+        send(UiAnswer::Cancel);
+        if refused {
+            gtk::glib::Propagation::Proceed
+        } else {
+            gtk::glib::Propagation::Stop
+        }
     });
     deny.grab_focus();
     shell.present();
-    shell.window
+    OpenDialog {
+        shell,
+        answer: progress,
+    }
 }

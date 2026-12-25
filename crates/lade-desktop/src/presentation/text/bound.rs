@@ -2,6 +2,7 @@
 
 pub const TEXT_LIMIT: TextLimit = TextLimit::Bytes(lade_protocol::MAX_STRING);
 pub const OVERRIDE_REASON_LIMIT: TextLimit = TextLimit::Chars(2048);
+pub const DIALOG_ANSWER_LIMIT: TextLimit = TextLimit::Chars(65_536);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextLimit {

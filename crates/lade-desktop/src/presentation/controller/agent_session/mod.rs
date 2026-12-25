@@ -10,7 +10,7 @@ use crate::presentation::state::agent_session::{
     UiAnswer,
 };
 use crate::presentation::state::model::{
-    ActionAvailability, ExecutionState, ModelRef, ObjectiveId,
+    ActionAvailability, ActionSurface, ExecutionState, ModelRef, ObjectiveId,
 };
 use crate::presentation::state::store::{Change, StoreUpdate};
 
@@ -279,6 +279,7 @@ impl Controller {
         self.emit(Intent::ImportProfile { source });
     }
 
+    /// Sends the answer, and drops an earlier refusal so that a kept one is about this answer.
     pub fn answer_dialog(&self, ui_id: &str, answer: UiAnswer) -> Result<(), String> {
         let dialog = self
             .store
@@ -289,6 +290,10 @@ impl Controller {
             .find(|d| d.ui_id == ui_id)
             .cloned()
             .ok_or_else(|| "The dialog was already closed".to_owned())?;
+        self.store.apply(StoreUpdate::RefusalCleared {
+            objective_id: dialog.objective_id.clone(),
+            surface: ActionSurface::Dialog,
+        });
         self.emit(Intent::RespondDialog {
             objective_id: dialog.objective_id,
             ui_id: dialog.ui_id,
