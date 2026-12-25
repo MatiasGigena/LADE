@@ -42,6 +42,19 @@ pub fn insert_capture(conn: &Connection, row: &CaptureRow) -> Sql<()> {
     Ok(())
 }
 
+/// Moves a recorded capture to the end of the recording order, so [`latest_captures`] returns it.
+///
+/// # Errors
+///
+/// Returns the SQLite error when the update fails.
+pub fn record_capture_last(conn: &Connection, id: CaptureId) -> Sql<()> {
+    conn.execute(
+        "UPDATE captures SET rowid = (SELECT MAX(rowid) + 1 FROM captures) WHERE id = ?1",
+        params![id.to_string()],
+    )?;
+    Ok(())
+}
+
 fn capture_from_row(row: &Row<'_>) -> Sql<CaptureRow> {
     Ok(CaptureRow {
         id: CaptureId::new(uuid(&row.get::<_, String>(0)?)?),

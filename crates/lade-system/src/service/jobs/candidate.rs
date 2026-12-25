@@ -4,6 +4,7 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 use lade_core::domain::ids::{CaptureId, DraftId, GitId};
 use lade_core::domain::inspection::Reference;
@@ -19,6 +20,7 @@ use crate::service::projection::actions::NO_CHANGES_TO_FREEZE;
 
 use super::read::{counts, reference_stale, target_commit};
 use crate::fault;
+use crate::support::now_ms;
 
 pub fn manifest(target: &GitId, tree: &GitId, files: &[ChangedFile]) -> Vec<u8> {
     let mut out = format!(
@@ -74,6 +76,9 @@ pub struct CaptureInput {
 
 #[derive(Debug)]
 pub struct CaptureOut {
+    /// When the capture began, which orders overlapping captures of one Objective.
+    pub started: Instant,
+    pub created_at: i64,
     pub capture_id: CaptureId,
     pub reused: bool,
     pub tree: GitId,
@@ -85,6 +90,8 @@ pub struct CaptureOut {
 }
 
 pub fn capture(input: &CaptureInput) -> Result<CaptureOut, Rejection> {
+    let started = Instant::now();
+    let created_at = now_ms();
     let repo = &input.repo;
     let worktree = repo.open_worktree(&input.worktree).map_err(git_rejection)?;
     let captured = repo
@@ -111,6 +118,8 @@ pub fn capture(input: &CaptureInput) -> Result<CaptureOut, Rejection> {
         .map(|(id, reference)| (*id, reference_stale(repo, &target, &tree, reference)))
         .collect();
     Ok(CaptureOut {
+        started,
+        created_at,
         capture_id,
         reused,
         tree,

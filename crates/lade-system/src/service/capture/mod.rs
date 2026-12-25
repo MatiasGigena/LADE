@@ -15,7 +15,7 @@ use super::handlers::sql;
 use super::jobs::{self, CaptureInput, CaptureOut, LatestCapture};
 use super::state::ObjState;
 use super::{Completed, ReqCtx, Service};
-use crate::support::{new_uuid, now_ms};
+use crate::support::new_uuid;
 
 pub(crate) enum CapturePurpose {
     Idle,
@@ -87,6 +87,8 @@ impl Service {
         });
     }
 
+    /// Records a finished capture and makes it the one the Objective holds, unless a capture that
+    /// began later finished first.
     pub(crate) fn register_capture(
         &mut self,
         oid: ObjectiveId,
@@ -105,11 +107,19 @@ impl Service {
                 target_commit: out.target.clone(),
                 counts: jobs::counts(&out.files),
                 retention_ref: format!("refs/lade/retain/capture-{}", out.capture_id),
-                created_at: now_ms(),
+                created_at: out.created_at,
             };
             sql(storage::insert_capture(self.store.conn(), &row))?;
             row
         };
+        let rt = self.rt(oid);
+        if rt.capture_started.is_some_and(|held| out.started < held) {
+            if let Some(held) = self.objectives[&oid].capture.as_ref() {
+                sql(storage::record_capture_last(self.store.conn(), held.id))?;
+            }
+            return Ok(row);
+        }
+        rt.capture_started = Some(out.started);
         let mut changed_drafts = Vec::new();
         let st = self
             .objectives
@@ -131,17 +141,21 @@ impl Service {
             self.emit(Event::DraftChanged(draft));
         }
         if fresh {
-            self.emit(Event::WorktreeChanged(
-                lade_protocol::client::WorktreeChanged {
-                    objective_id: wire_id(oid.uuid()),
-                    capture_id: wire_id(row.id.uuid()),
-                },
-            ));
+            self.emit_worktree_changed(oid, row.id);
         }
         if fresh || counts_changed || !changed_drafts.is_empty() {
             self.emit_objective(oid);
         }
         Ok(row)
+    }
+
+    fn emit_worktree_changed(&mut self, oid: ObjectiveId, capture: CaptureId) {
+        self.emit(Event::WorktreeChanged(
+            lade_protocol::client::WorktreeChanged {
+                objective_id: wire_id(oid.uuid()),
+                capture_id: wire_id(capture.uuid()),
+            },
+        ));
     }
 
     pub(super) fn capture_done(
@@ -160,11 +174,20 @@ impl Service {
                     self.request_capture(oid);
                 }
             }
-            CapturePurpose::Changes(ctx) => {
-                let reply =
-                    registered.and_then(|(out, row)| self.working_change_list(oid, &out, &row));
-                self.finish(ctx, reply);
-            }
+            CapturePurpose::Changes(ctx) => match registered {
+                Ok((out, row)) => {
+                    let reply = self.working_change_list(oid, &out, &row);
+                    self.finish(ctx, reply);
+                    // A newer capture was announced before this list, so announce it again or the
+                    // client takes the list for the current one.
+                    if let Some(held) = self.objectives[&oid].capture.as_ref()
+                        && (&held.tree, &held.target_commit) != (&row.tree, &row.target_commit)
+                    {
+                        self.emit_worktree_changed(oid, held.id);
+                    }
+                }
+                Err(rejection) => self.finish(ctx, Err(rejection)),
+            },
             CapturePurpose::Retry(ctx, request) => match registered {
                 Ok(_) => {
                     let _ = self.dispatch(ctx, *request);

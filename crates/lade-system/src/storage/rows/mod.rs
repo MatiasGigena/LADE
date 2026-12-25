@@ -22,6 +22,7 @@ pub use activity::{
 };
 pub use capture::{
     CaptureRow, capture_retention_refs, insert_capture, latest_captures, load_capture,
+    record_capture_last,
 };
 pub use feedback::{
     delete_draft, insert_input, load_drafts, load_inputs, save_delivery, save_draft,

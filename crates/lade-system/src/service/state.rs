@@ -72,6 +72,8 @@ pub struct Runtime {
     pub dispatching: bool,
     pub capture_running: bool,
     pub recapture: bool,
+    /// When the capture the Objective holds began; a result that began earlier is out of date.
+    pub capture_started: Option<Instant>,
 }
 
 #[cfg(test)]

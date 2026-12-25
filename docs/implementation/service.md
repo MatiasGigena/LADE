@@ -369,7 +369,9 @@ developer-facing sentences that name the next step (sentence case, ending with a
 
 Events carry a monotonically increasing `sequence` per service epoch: `objective.changed` + `objective.detail` after
 every Objective change, `activity.appended` per item, `activity.delta` coalesced per 100 ms tick, `draft.changed`,
-`input.changed`, `worktree.changed` per new capture, `verification.changed`, `service.notice`.
+`input.changed`, `worktree.changed` per new capture (again after a `changes.list` reply that a newer capture
+overtook), `verification.changed`, `service.notice`. Overlapping captures of one Objective are ordered by when they
+began: one that finishes late is recorded, but does not replace a newer one.
 
 ## Supervision, dispatch and attention
 
