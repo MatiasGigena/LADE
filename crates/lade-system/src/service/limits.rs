@@ -47,7 +47,7 @@ pub(crate) enum Pressure {
     Critical,
 }
 
-/// Free space on the state volume: its pressure level and the bytes free when they could be read.
+/// Free space on the state volume: its pressure level and the bytes free, as last read.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct FreeSpace {
     pub pressure: Pressure,
@@ -114,22 +114,23 @@ impl Service {
     }
 
     pub(crate) fn check_free_space(&mut self) {
-        let free = free_bytes(&self.paths.state);
-        let level = match free {
-            Some(free) if free < self.limits.storage_reserve_bytes => Pressure::Critical,
-            Some(free) if free < self.limits.storage_warn_bytes => Pressure::Low,
-            _ => Pressure::Normal,
+        let Some(free) = free_bytes(&self.paths.state) else {
+            return;
+        };
+        let level = if free < self.limits.storage_reserve_bytes {
+            Pressure::Critical
+        } else if free < self.limits.storage_warn_bytes {
+            Pressure::Low
+        } else {
+            Pressure::Normal
         };
         let changed = level != self.storage.free_space.pressure;
         self.storage.free_space = FreeSpace {
             pressure: level,
-            bytes: free,
+            bytes: Some(free),
         };
         if changed {
-            eprintln!(
-                "laded: storage level={level:?} free_mib={}",
-                free.map_or(0, mib)
-            );
+            eprintln!("laded: storage level={level:?} free_mib={}", mib(free));
             self.announce_storage(true);
         }
     }
@@ -232,6 +233,21 @@ mod tests {
             notices(&mut harness).is_empty(),
             "normal is announced only as a transition"
         );
+    }
+
+    #[test]
+    fn an_unreadable_disk_status_keeps_the_level_and_announces_nothing() {
+        let mut harness = Harness::new("limits-unreadable");
+        harness.service.limits.storage_reserve_bytes = u64::MAX;
+        harness.service.check_free_space();
+        let blocker = harness.service.storage_blocker();
+        assert!(blocker.is_some());
+        notices(&mut harness);
+
+        harness.service.paths.state = harness.root().join("no-such-volume");
+        harness.service.check_free_space();
+        assert_eq!(harness.service.storage_blocker(), blocker);
+        assert!(notices(&mut harness).is_empty());
     }
 
     #[test]

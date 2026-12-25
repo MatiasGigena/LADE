@@ -575,8 +575,8 @@ The free-space reserve complements, and does not replace, the per-execution writ
 worktree + session directory against `WRITABLE_STORAGE_BYTES`, the agent stopped with `limit_reached`): that one
 bounds one Objective's growth, this one protects the filesystem shared by every Objective and the store. Four is a
 measurement point, not a cap: the default admits 16 workers and the tests run five and six. Free space
-(`statvfs` `f_bavail × f_frsize` of `$STATE`) is checked at start and every second. Under pressure, decisions,
-drafts, accepted input (delivery `blocked` until Resume), captures, freezes, approvals, integrations and the
+(`statvfs` `f_bavail × f_frsize` of `$STATE`) is checked at start and every second; when it cannot be
+read, the last level stays. Under pressure, decisions, drafts, accepted input (delivery `blocked` until Resume), captures, freezes, approvals, integrations and the
 activity history keep being recorded inside the reserve; nothing is deleted to make room and running executions
 are not stopped. Bounded spools: link queues (8 MiB), worker queues (8 MiB), terminal rings (1 MiB × terminals),
 and activity items (192 KiB each) are unchanged; streamed activity text is still flushed
