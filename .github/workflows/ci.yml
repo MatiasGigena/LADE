@@ -22,20 +22,22 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version-file: .node-version
-      - name: Native build and sandbox prerequisites (disposable runner only)
+      - name: Native build, sandbox and keyring prerequisites (disposable runner only)
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-4-dev libgtksourceview-5-dev build-essential pkg-config bubblewrap xvfb
+          sudo apt-get install -y libgtk-4-dev libgtksourceview-5-dev build-essential pkg-config bubblewrap xvfb \
+            dbus gnome-keyring libsecret-tools
       - name: Allow unprivileged user namespaces for bubblewrap (disposable runner only)
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           bwrap --unshare-all --die-with-parent --new-session --ro-bind / / --proc /proc --dev /dev true
       - run: ./scripts/bootstrap-rust
       - run: npm --prefix packages/pi-worker ci --ignore-scripts --no-audit --no-fund
-      - name: Verify (sandbox and live-service tests must run, not skip)
+      - name: Verify (sandbox, live-service and keyring tests must run, not skip)
         env:
           LADE_REQUIRE_SANDBOX: "1"
           LADE_REQUIRE_LADED: "1"
+          LADE_REQUIRE_KEYRING: "1"
         run: ./scripts/verify
       - name: GTK display tests under Xvfb (ignored by scripts/verify)
         env:

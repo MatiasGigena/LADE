@@ -477,7 +477,9 @@ struct Keyring {
 const KEYRING_PASSWORD: &[u8] = b"lade-test-password";
 
 impl Keyring {
-    fn start() -> Result<Self, String> {
+    /// `None` when a tool is missing. With `LADE_REQUIRE_KEYRING=1` (set in CI) that fails instead,
+    /// so the test cannot pass unrun.
+    fn start() -> Option<Self> {
         for tool in [
             "secret-tool",
             "gnome-keyring-daemon",
@@ -485,7 +487,12 @@ impl Keyring {
             "dbus-send",
         ] {
             if on_path(tool).is_none() {
-                return Err(format!("{tool} not installed"));
+                assert!(
+                    std::env::var_os("LADE_REQUIRE_KEYRING").is_none_or(|v| v != "1"),
+                    "LADE_REQUIRE_KEYRING=1, but {tool} is not installed"
+                );
+                eprintln!("skipping real Secret Service test: {tool} not installed");
+                return None;
             }
         }
         let tmp = TempDir::new("ss-real");
@@ -500,21 +507,22 @@ impl Keyring {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|e| format!("dbus-daemon: {e}"))?;
+            .unwrap();
         let mut address = String::new();
-        let read = BufReader::new(bus.stdout.take().unwrap()).read_line(&mut address);
+        BufReader::new(bus.stdout.take().unwrap())
+            .read_line(&mut address)
+            .unwrap();
         let keyring = Self {
             tmp,
             bus,
             address: address.trim().to_owned(),
         };
-        if read.is_err() || keyring.address.is_empty() {
-            return Err("dbus-daemon printed no address".into());
-        }
-        if !keyring.unlock() {
-            return Err("gnome-keyring-daemon --unlock failed".into());
-        }
-        Ok(keyring)
+        assert!(
+            !keyring.address.is_empty(),
+            "dbus-daemon printed no address"
+        );
+        assert!(keyring.unlock(), "gnome-keyring-daemon --unlock failed");
+        Some(keyring)
     }
 
     fn unlock(&self) -> bool {
@@ -578,12 +586,8 @@ impl Drop for Keyring {
 
 #[test]
 fn real_secret_service_round_trip_lock_and_clear() {
-    let keyring = match Keyring::start() {
-        Ok(keyring) => keyring,
-        Err(reason) => {
-            eprintln!("skipping real Secret Service test: {reason}");
-            return;
-        }
+    let Some(keyring) = Keyring::start() else {
+        return;
     };
     let stored = keyring.laded(&["set", "openai"], b"sk-real-keyring\n");
     assert!(stored.status.success(), "{stored:?}");

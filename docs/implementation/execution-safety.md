@@ -390,7 +390,8 @@ call, and the CLI (stdin only, refusals, clear, unavailable → exit 69 and no f
 `real_secret_service_round_trip_lock_and_clear`, which starts a private `dbus-daemon` and GNOME Keyring in a
 disposable HOME and runs `laded credentials set`, a launch-path lookup, a locked collection (lookup, store and clear
 report the lock), unlock, and `laded credentials clear` against the real `secret-tool` (skipped with the reason when
-`secret-tool`, `gnome-keyring-daemon`, `dbus-daemon` or `dbus-send` is missing; it ran on the development host).
+`secret-tool`, `gnome-keyring-daemon`, `dbus-daemon` or `dbus-send` is missing; with `LADE_REQUIRE_KEYRING=1`, which
+CI sets, it fails instead).
 `an_interrupt_at_the_hidden_key_prompt_restores_the_terminal_echo` and
 `a_key_the_terminal_cut_short_is_refused` cover the terminal prompt on a pseudo-terminal.
 
