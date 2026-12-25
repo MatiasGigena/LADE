@@ -22,6 +22,7 @@ RUN=$T/run
 REPO=$T/repo
 FAULTS=$T/faults
 LOG=$OUT10/run.log
+: >"$LOG"
 pids=""
 cleanup() {
   for pid in $pids; do kill "$pid" 2>/dev/null || true; done
@@ -137,7 +138,6 @@ draft_text() { click 1278 270 0.3; x key ctrl+End; typ "$1"; }
 step "development host, Xvfb ${W}x${H}, debug build; not the supported Mint/Cinnamon/X11 host"
 step "repository with main checked out and clean; service with the test-only fault directory"
 mkdir -p "$REPO" "$FAULTS" && mkdir -m 700 "$RUN"
-: >"$LOG"
 git -C "$REPO" init -q -b main
 git -C "$REPO" config user.email dev@example.com
 git -C "$REPO" config user.name Developer
