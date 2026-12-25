@@ -6,23 +6,49 @@ use crate::presentation::state::agent_session::{
 };
 use crate::presentation::test_fixture;
 
+fn catalog(providers: Vec<ProviderInfo>, error: Option<&str>) -> StoreUpdate {
+    StoreUpdate::AgentSession(AgentSessionUpdate::Catalog(Catalog {
+        providers,
+        error: error.map(str::to_owned),
+    }))
+}
+
+fn provider(id: &str, name: &str, status: ProviderStatus) -> ProviderInfo {
+    ProviderInfo {
+        id: id.into(),
+        name: name.into(),
+        auth: Vec::new(),
+        status,
+        reason: None,
+        variables: Vec::new(),
+        models: 1,
+    }
+}
+
+/// `provider` offers a model per id, each without reasoning.
+fn models(provider: &str, ids: &[&str]) -> StoreUpdate {
+    StoreUpdate::AgentSession(AgentSessionUpdate::Models {
+        provider: provider.into(),
+        models: ids
+            .iter()
+            .map(|id| ModelInfo {
+                provider: provider.into(),
+                id: (*id).into(),
+                name: (*id).into(),
+                reasoning: false,
+                thinking: vec![ThinkingLevel::Off],
+            })
+            .collect(),
+    })
+}
+
 #[test]
 fn the_picker_uses_the_service_catalogue_and_loads_models_on_demand() {
     let (controller, sink, _) = main_selected();
-    controller.store.apply_all(vec![StoreUpdate::AgentSession(
-        AgentSessionUpdate::Catalog(Catalog {
-            providers: vec![ProviderInfo {
-                id: "local-llm".into(),
-                name: "Fixture".into(),
-                auth: vec!["no credentials needed".into()],
-                status: ProviderStatus::Available,
-                reason: None,
-                variables: Vec::new(),
-                models: 1,
-            }],
-            error: None,
-        }),
-    )]);
+    controller.store.apply(catalog(
+        vec![provider("local-llm", "Fixture", ProviderStatus::Available)],
+        None,
+    ));
     assert_eq!(
         sink.intents.borrow().as_slice(),
         [Intent::LoadModels {
@@ -39,28 +65,10 @@ fn the_picker_uses_the_service_catalogue_and_loads_models_on_demand() {
         controller.chosen_model().unwrap_err(),
         "Loading Fixture's models…"
     );
-    controller.store.apply_all(vec![StoreUpdate::AgentSession(
-        AgentSessionUpdate::Models {
-            provider: "local-llm".into(),
-            models: vec![ModelInfo {
-                provider: "local-llm".into(),
-                id: "scripted".into(),
-                name: "Scripted".into(),
-                reasoning: false,
-                thinking: vec![ThinkingLevel::Off],
-            }],
-        },
-    )]);
+    controller.store.apply(models("local-llm", &["scripted"]));
     let (model, thinking) = controller.chosen_model().unwrap();
     assert_eq!(model, ModelRef::new("local-llm", "scripted"));
     assert_eq!(thinking, ThinkingLevel::Off);
-}
-
-fn catalog(providers: Vec<ProviderInfo>, error: Option<&str>) -> StoreUpdate {
-    StoreUpdate::AgentSession(AgentSessionUpdate::Catalog(Catalog {
-        providers,
-        error: error.map(str::to_owned),
-    }))
 }
 
 #[test]
@@ -86,16 +94,9 @@ fn readiness_tells_apart_no_catalogue_no_provider_loading_and_no_models() {
         "LADE can't load models right now."
     );
     assert!(sink.intents.borrow().is_empty(), "nothing to load");
+    let anthropic = |status| provider("anthropic", "Anthropic", status);
     controller.store.apply(catalog(
-        vec![ProviderInfo {
-            id: "anthropic".into(),
-            name: "Anthropic".into(),
-            auth: vec!["API key".into()],
-            status: ProviderStatus::MissingCredentials,
-            reason: Some("Set ANTHROPIC_API_KEY".into()),
-            variables: vec!["ANTHROPIC_API_KEY".into()],
-            models: 0,
-        }],
+        vec![anthropic(ProviderStatus::MissingCredentials)],
         None,
     ));
     assert_eq!(
@@ -108,12 +109,7 @@ fn readiness_tells_apart_no_catalogue_no_provider_loading_and_no_models() {
             .as_deref(),
         Some("anthropic")
     );
-    controller
-        .store
-        .apply(StoreUpdate::AgentSession(AgentSessionUpdate::Models {
-            provider: "anthropic".into(),
-            models: Vec::new(),
-        }));
+    controller.store.apply(models("anthropic", &[]));
     assert_eq!(
         controller.readiness(),
         Readiness::NeedsCredentials {
@@ -124,15 +120,6 @@ fn readiness_tells_apart_no_catalogue_no_provider_loading_and_no_models() {
         controller.chosen_model().unwrap_err(),
         "Add credentials for Anthropic to start the agent."
     );
-    let anthropic = |status| ProviderInfo {
-        id: "anthropic".into(),
-        name: "Anthropic".into(),
-        auth: vec!["API key".into()],
-        status,
-        reason: None,
-        variables: vec!["ANTHROPIC_API_KEY".into()],
-        models: 0,
-    };
     controller
         .store
         .apply(catalog(vec![anthropic(ProviderStatus::Restricted)], None));
@@ -210,27 +197,10 @@ fn configuring_waits_only_for_a_running_turn() {
     let (controller, sink, _) = main_selected();
     controller.store.apply_all(vec![
         catalog(
-            vec![ProviderInfo {
-                id: "local-llm".into(),
-                name: "Fixture".into(),
-                auth: vec!["no credentials needed".into()],
-                status: ProviderStatus::Available,
-                reason: None,
-                variables: Vec::new(),
-                models: 1,
-            }],
+            vec![provider("local-llm", "Fixture", ProviderStatus::Available)],
             None,
         ),
-        StoreUpdate::AgentSession(AgentSessionUpdate::Models {
-            provider: "local-llm".into(),
-            models: vec![ModelInfo {
-                provider: "local-llm".into(),
-                id: "scripted".into(),
-                name: "Scripted".into(),
-                reasoning: false,
-                thinking: vec![ThinkingLevel::Off],
-            }],
-        }),
+        models("local-llm", &["scripted"]),
     ]);
     let execution = |state| {
         edit_detail(&controller, |d| d.summary.execution.state = state);
@@ -285,13 +255,6 @@ fn configuring_waits_only_for_a_running_turn() {
 #[test]
 fn a_model_change_is_offered_only_when_the_choice_differs_from_the_running_one() {
     let (controller, _, _) = main_selected();
-    let model = |name: &str| ModelInfo {
-        provider: "test-provider".into(),
-        id: name.into(),
-        name: name.into(),
-        reasoning: false,
-        thinking: vec![ThinkingLevel::Off],
-    };
     let running = |state| {
         edit_detail(&controller, |d| d.summary.execution.state = state);
     };
@@ -304,21 +267,14 @@ fn a_model_change_is_offered_only_when_the_choice_differs_from_the_running_one()
     };
     controller.store.apply_all(vec![
         catalog(
-            vec![ProviderInfo {
-                id: "test-provider".into(),
-                name: "Test provider".into(),
-                auth: Vec::new(),
-                status: ProviderStatus::Available,
-                reason: None,
-                variables: Vec::new(),
-                models: 2,
-            }],
+            vec![provider(
+                "test-provider",
+                "Test provider",
+                ProviderStatus::Available,
+            )],
             None,
         ),
-        StoreUpdate::AgentSession(AgentSessionUpdate::Models {
-            provider: "test-provider".into(),
-            models: vec![model("test-model"), model("other-model")],
-        }),
+        models("test-provider", &["test-model", "other-model"]),
     ]);
     running(ExecutionState::Idle);
     choose("test-model");
