@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 
 use super::model::{ModelRef, ObjectiveId};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub enum ThinkingLevel {
     #[default]
     Off,
@@ -131,6 +131,19 @@ pub struct ModelInfo {
 impl ModelInfo {
     pub fn model_ref(&self) -> ModelRef {
         ModelRef::new(self.provider.clone(), self.id.clone())
+    }
+
+    /// The level the model runs at when `chosen` is asked for: the highest it lists up to that,
+    /// so a run never costs more than chosen, or else its lowest. A model without a list takes
+    /// any level.
+    fn supported_thinking(&self, chosen: ThinkingLevel) -> ThinkingLevel {
+        let levels = self.thinking.iter().copied();
+        levels
+            .clone()
+            .filter(|l| *l <= chosen)
+            .max()
+            .or(levels.min())
+            .unwrap_or(chosen)
     }
 
     pub fn picker_label(&self) -> String {
@@ -619,7 +632,7 @@ impl AgentSessionState {
             (Some(_), None) => Readiness::NoModels { provider },
             (Some(_), Some(model)) => Readiness::Ready {
                 model: model.clone(),
-                thinking: self.choice.thinking,
+                thinking: model.supported_thinking(self.choice.thinking),
             },
         }
     }
@@ -901,6 +914,51 @@ mod tests {
         );
         assert_eq!(picker.models[1].picker_label(), "Y (reasoning)");
         assert_eq!(picker.models[0].picker_label(), "X");
+    }
+
+    #[test]
+    fn a_thinking_level_the_model_lacks_is_lowered_to_one_it_lists() {
+        use ThinkingLevel::{High, Low, Medium, Minimal, Off};
+        let mut state = with_catalog(vec![provider("a", ProviderStatus::Available)], None);
+        state.choice = ModelChoice {
+            provider: Some("a".into()),
+            model: None,
+            thinking: Medium,
+        };
+        for (levels, used, index) in [
+            (vec![Off, Low, High], Low, 1),
+            (vec![Off, Medium], Medium, 1),
+            (vec![Off], Off, 0),
+            (vec![High], High, 0),
+            (vec![Minimal, Low], Low, 1),
+        ] {
+            state
+                .models
+                .insert("a".into(), vec![model("x", true, levels)]);
+            assert!(
+                matches!(state.readiness(), Readiness::Ready { thinking, .. } if thinking == used)
+            );
+            let ModelPicker::Choices(PickerChoices {
+                model_row:
+                    ModelRow::Ready {
+                        selected_thinking, ..
+                    },
+                choice,
+                ..
+            }) = state.model_picker()
+            else {
+                panic!("a ready model");
+            };
+            assert_eq!(
+                selected_thinking,
+                Some(index),
+                "the picker shows what is sent"
+            );
+            assert_eq!(
+                choice.thinking, Medium,
+                "another model can still use the choice"
+            );
+        }
     }
 
     #[test]
