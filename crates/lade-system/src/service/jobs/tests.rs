@@ -267,6 +267,31 @@ fn cleanup_keeps_unsaved_work_unless_forced_then_removes_worktree_and_branch() {
 }
 
 #[test]
+fn a_nested_repository_no_capture_records_blocks_completion_and_unconfirmed_cleanup() {
+    let root = TempDir::new("jobs-nested");
+    let (path, repo) = repo(&root);
+    let scratch = root.path().join("scratch");
+    fs::create_dir(&scratch).expect("scratch");
+    let wt = worktree(&path, "lade/nested");
+    let nested = wt.join("nested");
+    fs::create_dir(&nested).expect("nested");
+    run_git(&nested, &["init", "-q"]);
+    fs::write(nested.join("notes.txt"), "work\n").expect("write");
+
+    let refused = change_set_empty(&repo, Some(&wt), &scratch, "main", &head(&repo))
+        .expect_err("the nested repository is not in the change set");
+    assert_eq!(refused.code, ErrorCode::Conflict);
+    assert!(refused.detail.contains("nested"), "{}", refused.detail);
+
+    let kept = cleanup(&repo, Some(&wt), Some("lade/nested"), &scratch, false)
+        .expect_err("the nested repository is unsaved work");
+    assert_eq!(kept.code, ErrorCode::Conflict);
+    assert!(nested.join("notes.txt").exists());
+    cleanup(&repo, Some(&wt), Some("lade/nested"), &scratch, true).expect("forced");
+    assert!(!wt.exists());
+}
+
+#[test]
 fn deleting_refs_skips_the_ones_already_gone() {
     let root = TempDir::new("jobs-refs");
     let (path, repo) = repo(&root);

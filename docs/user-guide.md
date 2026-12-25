@@ -160,7 +160,8 @@ you integrate into a checked-out target branch (§7).
   `filter` attribute names a driver are marked *filtered (LFS) — raw bytes, unsupported* in the Change Set, with a
   notice above the file list.
 - A nested repository without any commit inside the Objective's worktree is left out of the Change Set and named in a
-  notice (commit inside it, or move it out). A nested repository with a commit is recorded as a submodule entry.
+  notice (commit inside it, or move it out). Until then the Objective cannot be completed without changes, and Clean
+  up asks you to confirm the data loss. A nested repository with a commit is recorded as a submodule entry.
 - Ignore rules are the repository's `.gitignore` files and `.git/info/exclude` plus **your own global excludes
   file** (`core.excludesFile` in `~/.gitconfig` or `~/.config/git/config`, else `~/.config/git/ignore`). A
   `core.excludesFile` set in the repository's own configuration is ignored. File modes and symlinks are always

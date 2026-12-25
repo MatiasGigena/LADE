@@ -332,10 +332,11 @@ a reused `request_id` with different content is `duplicate_conflict`):
   target the first one moved — normally `stale_target` with the approval invalidated, so a stale frozen review is
   never integrated and the developer refreshes and re-approves. Integrations into other targets or repositories do
   not wait. The Git CAS (`update-ref` with the expected old value) remains the final guard.
-- `objective.complete`: requires an empty Change Set (captured on the pool); `objective.discard`: core discard.
+- `objective.complete`: requires an empty Change Set (captured on the pool) and no nested repository left out of
+  that capture; `objective.discard`: core discard.
 - `objective.cleanup`: core cleanup rules; removes the worktree (without confirmation only when its content equals
-  the branch commit), or only its Git record when its directory was deleted by hand, and CAS-deletes the branch; records,
-  retention refs, artifacts and session files stay.
+  the branch commit and the capture left out no nested repository), or only its Git record when its directory was
+  deleted by hand, and CAS-deletes the branch; records, retention refs, artifacts and session files stay.
 - `objective.delete_history`: only for a cleaned-up Objective whose history was not deleted yet, and only with
   `confirm_history_loss: true` (`invalid_request` otherwise; the client sends it only from a confirmation dialog with
   an explicit acknowledgement). On the pool it CAS-deletes every capture retention ref recorded for the Objective,

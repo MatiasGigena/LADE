@@ -24,9 +24,16 @@ pub fn change_set_empty(
     let tree = match worktree {
         Some(path) => {
             let wt = repo.open_worktree(path).map_err(git_rejection)?;
-            repo.capture_working_tree(&wt, scratch)
-                .map_err(git_rejection)?
-                .tree
+            let captured = repo
+                .capture_working_tree(&wt, scratch)
+                .map_err(git_rejection)?;
+            if let Some(nested) = captured.skipped_nested.first() {
+                return Err(conflict(&format!(
+                    "A nested repository without a commit is not part of the changes. Commit inside it or move it out: {}",
+                    nested.display()
+                )));
+            }
+            captured.tree
         }
         None => start_commit.clone(),
     };
@@ -49,15 +56,15 @@ pub fn cleanup(
                     let head = repo
                         .resolve_ref(&format!("refs/heads/{branch}"))
                         .map_err(git_rejection)?;
-                    let tree = repo
+                    let captured = repo
                         .capture_working_tree(&wt, scratch)
-                        .map_err(git_rejection)?
-                        .tree;
+                        .map_err(git_rejection)?;
                     if let Some(head) = head {
-                        force = repo
-                            .diff_numstat(&head, &tree)
-                            .map_err(git_rejection)?
-                            .is_empty();
+                        force = captured.skipped_nested.is_empty()
+                            && repo
+                                .diff_numstat(&head, &captured.tree)
+                                .map_err(git_rejection)?
+                                .is_empty();
                     }
                 }
                 match repo.worktree_remove(&wt, force) {
