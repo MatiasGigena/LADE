@@ -374,8 +374,9 @@ Secret Service lookups:
   <id> variable <NAME>` with the key on its stdin (60 s bound for a possible unlock prompt). The variable defaults
   to the provider's first one and must be one of the provider's variables (or a `LADE_PROVIDER_*` name for a
   custom provider, where `--variable` is required). `laded credentials clear <provider> [--variable NAME]` removes
-  the provider's items (all of them without `--variable`). When the Secret Service is unavailable, either command
-  exits 69 with the reason and the credentials-file alternative; it never writes the file itself.
+  the provider's items (all of them without `--variable`). When the Secret Service is unavailable or the keyring is
+  locked, either command exits 69 with the reason and the credentials-file alternative; it never writes the file
+  itself.
 
 Evidence: `tests/supervision_secret_service.rs` with a fake `secret-tool` (`tests/fixtures/fake-secret-tool`):
 precedence environment > Secret Service > file, attribute-only command lines and the minimal environment, preflight
@@ -383,8 +384,8 @@ and picker not asking the keyring when unnecessary, custom providers, a hung sec
 and killed, unavailable and locked reasons with the file still applying, missing tool / missing bus without any
 call, and the CLI (stdin only, refusals, clear, unavailable → exit 69 and no file); and
 `real_secret_service_round_trip_lock_and_clear`, which starts a private `dbus-daemon` and GNOME Keyring in a
-disposable HOME and runs `laded credentials set`, a launch-path lookup, a locked collection (lookup and store report
-the lock), unlock, and `laded credentials clear` against the real `secret-tool` (skipped with the reason when
+disposable HOME and runs `laded credentials set`, a launch-path lookup, a locked collection (lookup, store and clear
+report the lock), unlock, and `laded credentials clear` against the real `secret-tool` (skipped with the reason when
 `secret-tool`, `gnome-keyring-daemon`, `dbus-daemon` or `dbus-send` is missing; it ran on the development host).
 The terminal echo-off path was checked by hand on a pseudo-terminal, not by a test.
 

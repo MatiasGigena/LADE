@@ -231,7 +231,7 @@ impl SecretService {
     /// # Errors
     ///
     /// Returns a reason the developer can read when `secret-tool` cannot run, times out, or reports an
-    /// error.
+    /// error, or when the keyring is locked.
     pub fn clear(&self, provider: &str, variable: Option<&str>) -> Result<bool, String> {
         let mut args = vec!["clear", "service", SERVICE, "provider", provider];
         if let Some(variable) = variable {
@@ -244,7 +244,8 @@ impl SecretService {
         if ran.status.success() {
             return Ok(true);
         }
-        match reason_of(&ran.stderr) {
+        // A locked item fails as silently as a missing one.
+        match reason_of(&ran.stderr).or_else(|| self.locked(provider, deadline)) {
             None => Ok(false),
             Some(reason) => Err(reason),
         }

@@ -326,6 +326,12 @@ fn laded_credentials_stores_and_clears_through_secret_tool_stdin() {
     let again = laded_credentials(&fake, &["clear", "anthropic"], b"");
     assert!(again.status.success());
     assert!(String::from_utf8_lossy(&again.stdout).contains("no LADE Secret Service item"));
+
+    fake.mode("locked");
+    let locked = laded_credentials(&fake, &["clear", "openai"], b"");
+    assert_eq!(locked.status.code(), Some(69), "{locked:?}");
+    assert!(String::from_utf8_lossy(&locked.stderr).contains("locked"));
+    assert!(fake.dir().join("store/openai.OPENAI_API_KEY").exists());
 }
 
 #[test]
@@ -518,6 +524,9 @@ fn real_secret_service_round_trip_lock_and_clear() {
     let refused = keyring.laded(&["set", "groq"], b"gsk-never");
     assert_eq!(refused.status.code(), Some(69), "{refused:?}");
     assert!(String::from_utf8_lossy(&refused.stderr).contains("locked"));
+    let kept = keyring.laded(&["clear", "openai"], b"");
+    assert_eq!(kept.status.code(), Some(69), "{kept:?}");
+    assert!(String::from_utf8_lossy(&kept.stderr).contains("locked"));
 
     assert!(keyring.unlock(), "unlock again");
     assert_eq!(
