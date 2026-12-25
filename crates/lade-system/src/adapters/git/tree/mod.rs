@@ -2,6 +2,7 @@ use std::ffi::OsStr;
 use std::io::{self, BufRead, BufReader, Read};
 use std::os::unix::ffi::OsStrExt;
 
+use super::diff::line_starts;
 use super::{GitError, GitId, RepoPath, Repository, Result};
 
 pub const MAX_BLOB_PAGE: usize = 1 << 20;
@@ -415,18 +416,6 @@ impl Repository {
         }
         Ok(())
     }
-}
-
-fn line_starts(bytes: &[u8]) -> Vec<usize> {
-    std::iter::once(0)
-        .chain(
-            bytes
-                .iter()
-                .enumerate()
-                .filter(|(_, b)| **b == b'\n')
-                .map(|(i, _)| i + 1),
-        )
-        .collect()
 }
 
 fn match_end(hay: &[u8], needle: &str, ignore_case: bool) -> Option<usize> {

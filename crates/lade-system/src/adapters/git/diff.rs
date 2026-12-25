@@ -278,7 +278,7 @@ impl Repository {
     }
 }
 
-fn line_starts(bytes: &[u8]) -> Vec<usize> {
+pub(super) fn line_starts(bytes: &[u8]) -> Vec<usize> {
     if bytes.is_empty() {
         return Vec::new();
     }
@@ -389,6 +389,12 @@ fn parse_patch(patch: &[u8], old: &[u8], new: &[u8]) -> Result<Option<(Vec<Hunk>
     let (mut old_left, mut new_left, mut old_no, mut new_no) = (0u64, 0u64, 0u64, 0u64);
     let mut records = patch.split(|b| *b == b'\n').peekable();
     while let Some(line) = records.next() {
+        if line.starts_with(b"\\") {
+            if let Some(last) = hunks.last_mut().and_then(|h| h.lines.last_mut()) {
+                last.no_newline = true;
+            }
+            continue;
+        }
         if old_left == 0 && new_left == 0 {
             if let Some(header) = line.strip_prefix(b"@@ -") {
                 let hunk = open_hunk(header).ok_or(bad("hunk header"))?;
@@ -396,12 +402,6 @@ fn parse_patch(patch: &[u8], old: &[u8], new: &[u8]) -> Result<Option<(Vec<Hunk>
                 old_no = hunk.old_start + u64::from(hunk.old_lines == 0);
                 new_no = hunk.new_start + u64::from(hunk.new_lines == 0);
                 hunks.push(hunk);
-                continue;
-            }
-            if line.starts_with(b"\\") {
-                if let Some(last) = hunks.last_mut().and_then(|h| h.lines.last_mut()) {
-                    last.no_newline = true;
-                }
                 continue;
             }
             if hunks.is_empty() {
@@ -422,12 +422,6 @@ fn parse_patch(patch: &[u8], old: &[u8], new: &[u8]) -> Result<Option<(Vec<Hunk>
             Some((b' ', text)) => (LineKind::Context, text),
             Some((b'+', text)) => (LineKind::Add, text),
             Some((b'-', text)) => (LineKind::Del, text),
-            Some((b'\\', _)) => {
-                if let Some(last) = hunk.lines.last_mut() {
-                    last.no_newline = true;
-                }
-                continue;
-            }
             _ => return Err(bad("hunk line")),
         };
         if total == MAX_DIFF_LINES {
