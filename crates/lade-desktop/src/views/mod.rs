@@ -396,6 +396,10 @@ impl App {
         *self.notifier.borrow_mut() = Some(notifier);
     }
 
+    pub fn open_workspace(&self, path: PathBuf) {
+        self.controller.open_workspace(path);
+    }
+
     pub fn open_from_notification(&self, target: &str) {
         let found = {
             let state = self.store.state();

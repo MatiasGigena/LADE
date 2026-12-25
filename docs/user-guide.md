@@ -82,7 +82,8 @@ Open **LADE** from the applications menu (or run `lade-desktop`). The window con
 `laded`; if it is not running, the window starts the `laded` installed next to it in the background (`--no-spawn`
 disables that; `--open PATH` opens a repository at start). Prefer the systemd unit, which also stops every agent
 sandbox with the service. LADE runs as one window: launching it again brings the open window to the front instead of
-opening a second one (and the service accepts only one controlling window anyway).
+opening a second one, and `--open PATH` then opens that repository in it (and the service accepts only one
+controlling window anyway).
 
 - **Close the window** to step away: the service and running agents **keep working**; terminals end. Reopening the
   window shows the same state. A feedback draft you were still typing is saved first (the window waits up to 2 s

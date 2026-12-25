@@ -20,6 +20,9 @@ use presentation::state::store::{PresentationState, Store};
 use transport::Transport;
 use transport::connection::{self, Config, SpawnService};
 
+/// Opens a repository in the running window, for a second launch with `--open`.
+const OPEN_WORKSPACE_ACTION: &str = "open-workspace";
+
 const USAGE: &str = "usage: lade-desktop [--runtime-dir DIR] [--state-dir DIR] [--no-spawn] [--open PATH]\n       lade-desktop --version";
 
 /// Why the command line could not be turned into a launch configuration.
@@ -119,6 +122,7 @@ fn main() -> glib::ExitCode {
             return glib::ExitCode::from(2);
         }
     };
+    let requested = config.open.clone();
     let env = views::Environment::from_process();
     gtk4::disable_setlocale();
     let app = Application::builder()
@@ -137,6 +141,16 @@ fn main() -> glib::ExitCode {
         let target = target.and_then(glib::Variant::str);
         if let (Some(window), Some(target)) = (open.borrow().first(), target) {
             window.open_from_notification(target);
+        }
+    });
+    app.add_action(&action);
+    let action =
+        gio::SimpleAction::new(OPEN_WORKSPACE_ACTION, Some(&PathBuf::static_variant_type()));
+    let open = windows.clone();
+    action.connect_activate(move |_, path| {
+        let path = path.and_then(glib::Variant::get::<PathBuf>);
+        if let (Some(window), Some(path)) = (open.borrow().first(), path) {
+            window.open_workspace(path);
         }
     });
     app.add_action(&action);
@@ -163,6 +177,15 @@ fn main() -> glib::ExitCode {
         window.present();
         windows.borrow_mut().push(window);
     });
+    if let Err(error) = app.register(None::<&gio::Cancellable>) {
+        eprintln!("lade-desktop: {}", error.message());
+        return glib::ExitCode::FAILURE;
+    }
+    if app.is_remote()
+        && let Some(path) = requested
+    {
+        app.activate_action(OPEN_WORKSPACE_ACTION, Some(&path.to_variant()));
+    }
     app.run_with_args::<&str>(&[])
 }
 
