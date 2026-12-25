@@ -190,8 +190,7 @@ mod tests {
     #[test]
     fn delivery_transitions() {
         let (mut objective, generation) = active_objective();
-        let mut input = accept_message(&objective, acceptance(&objective), "go".into(), ts(5))
-            .expect("accepted");
+        let mut input = queued(&objective);
         assert_eq!(
             input.dispatch(&objective, References::Current),
             Ok(DispatchDecision::Dispatch { generation })
@@ -203,8 +202,7 @@ mod tests {
         assert_eq!(input.mark_received(generation), Ok(()));
         assert_eq!(input.delivery, DeliveryState::Received { generation });
 
-        let mut lost = accept_message(&objective, acceptance(&objective), "go".into(), ts(5))
-            .expect("accepted");
+        let mut lost = queued(&objective);
         lost.dispatch(&objective, References::Current)
             .expect("dispatch");
         assert!(lost.mark_worker_lost());
@@ -227,8 +225,7 @@ mod tests {
     #[test]
     fn dispatch_revalidates_and_blocks() {
         let (mut objective, generation) = active_objective();
-        let mut stale = accept_message(&objective, acceptance(&objective), "go".into(), ts(5))
-            .expect("accepted");
+        let mut stale = queued(&objective);
         assert_eq!(
             stale.dispatch(&objective, References::Stale),
             Ok(DispatchDecision::Blocked {
@@ -242,8 +239,7 @@ mod tests {
                 reason: BlockedReason::UncheckedReference
             })
         );
-        let mut queued = accept_message(&objective, acceptance(&objective), "go".into(), ts(5))
-            .expect("accepted");
+        let mut queued = queued(&objective);
         objective.request_stop(ts(6)).expect("stop");
         assert_eq!(
             queued.dispatch(&objective, References::Current),

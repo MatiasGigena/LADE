@@ -4,7 +4,8 @@ use crate::domain::feedback::BlockedReason;
 use crate::domain::feedback::fixtures::{FILE, acceptance, present, reference_for, save_new};
 use crate::domain::inspection::ArtifactDigest;
 use crate::testing::{
-    active_objective, defined_objective, digest, draft_id, objective_id, session_id, ts,
+    active_objective, defined_objective, digest, draft_id, objective_id, session_id,
+    stopped_objective, ts,
 };
 
 fn entry<'a>(draft: &'a mut Draft, current: &'a ArtifactDigest) -> BatchEntry<'a> {
@@ -127,11 +128,7 @@ fn batch_rejects_mismatched_revisions_duplicates_and_foreign_drafts() {
         ))
     );
     let mut empty_body = save_new(&objective, 2, "fn main()", "  ");
-    let mut batch = [BatchEntry {
-        draft: &mut empty_body,
-        revision: Revision::INITIAL,
-        current: present(&same, b""),
-    }];
+    let mut batch = [entry(&mut empty_body, &same)];
     assert!(matches!(
         accept_feedback(&objective, acceptance(&objective), &mut batch, None, ts(5)),
         Err(DomainError::InvalidRequest(_))
@@ -139,11 +136,7 @@ fn batch_rejects_mismatched_revisions_duplicates_and_foreign_drafts() {
     let mut record = save_new(&objective, 3, "fn main()", "x").into_record();
     record.objective_id = objective_id(99);
     let mut foreign = Draft::restore(record).expect("restore");
-    let mut batch = [BatchEntry {
-        draft: &mut foreign,
-        revision: Revision::INITIAL,
-        current: present(&same, b""),
-    }];
+    let mut batch = [entry(&mut foreign, &same)];
     assert_eq!(
         accept_feedback(&objective, acceptance(&objective), &mut batch, None, ts(5)),
         Err(DomainError::NotFound("draft"))
@@ -153,14 +146,7 @@ fn batch_rejects_mismatched_revisions_duplicates_and_foreign_drafts() {
 #[test]
 fn batch_size_matches_the_wire_contract() {
     fn entries<'a>(drafts: &'a mut [Draft], same: &'a ArtifactDigest) -> Vec<BatchEntry<'a>> {
-        drafts
-            .iter_mut()
-            .map(|draft| BatchEntry {
-                draft,
-                revision: Revision::INITIAL,
-                current: present(same, b""),
-            })
-            .collect()
+        drafts.iter_mut().map(|draft| entry(draft, same)).collect()
     }
     let (objective, _) = active_objective();
     let same = digest(1);
@@ -202,11 +188,7 @@ fn destination_must_match_current_association() {
         )
         .expect("replace");
     let same = digest(1);
-    let mut batch = [BatchEntry {
-        draft: &mut draft,
-        revision: Revision::INITIAL,
-        current: present(&same, b""),
-    }];
+    let mut batch = [entry(&mut draft, &same)];
     assert_eq!(
         accept_feedback(&objective, old, &mut batch, None, ts(5)),
         Err(DomainError::StaleAssociation)
@@ -232,11 +214,7 @@ fn destination_must_match_current_association() {
 
 #[test]
 fn frozen_objective_rejects_input_until_returned() {
-    let (mut objective, generation) = active_objective();
-    objective.request_stop(ts(4)).expect("stop");
-    objective
-        .observe_stopped(generation, ts(4))
-        .expect("stopped");
+    let mut objective = stopped_objective();
     objective
         .transition(&[Lifecycle::Frozen], ts(5))
         .expect("freeze");
