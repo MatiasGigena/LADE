@@ -38,6 +38,15 @@ fn reference_line(text: &str, details: &str) -> gtk::Label {
     line
 }
 
+/// Presents `dialog`, whose `ok` button runs `action` and closes it, or shows why that failed.
+fn submit(dialog: Dialog, ok: &gtk::Button, action: impl Fn() -> Result<(), String> + 'static) {
+    dialog.present();
+    ok.connect_clicked(move |_| match action() {
+        Ok(()) => dialog.window.close(),
+        Err(message) => dialog.show_error(&message),
+    });
+}
+
 pub fn confirm(
     opener: &impl IsA<gtk::Widget>,
     title: &str,
@@ -57,14 +66,7 @@ pub fn confirm(
             "primary"
         }],
     );
-    let window = dialog.window.clone();
-    let dialog = Rc::new(dialog);
-    let d = dialog.clone();
-    ok.connect_clicked(move |_| match on_confirm() {
-        Ok(()) => window.close(),
-        Err(message) => d.show_error(&message),
-    });
-    dialog.present();
+    submit(dialog, &ok, on_confirm);
 }
 
 pub fn unsaved_drafts(
@@ -146,17 +148,10 @@ pub fn approve_with_override(
     ));
     dialog.add_cancel();
     let ok = dialog.add_button("Approve candidate", &["primary"]);
-    let window = dialog.window.clone();
     let controller = controller.clone();
-    let dialog = Rc::new(dialog);
-    let d = dialog.clone();
-    ok.connect_clicked(
-        move |_| match controller.approve(&detail, Some(reason_input.text())) {
-            Ok(()) => window.close(),
-            Err(message) => d.show_error(&message),
-        },
-    );
-    dialog.present();
+    submit(dialog, &ok, move || {
+        controller.approve(&detail, Some(reason_input.text()))
+    });
     reason.grab_focus();
 }
 
@@ -189,17 +184,10 @@ pub fn cleanup(
     dialog.body.append(&check);
     dialog.add_cancel().grab_focus();
     let ok = dialog.add_button("Clean up", &["destructive"]);
-    let window = dialog.window.clone();
     let controller = controller.clone();
-    let dialog = Rc::new(dialog);
-    let d = dialog.clone();
-    ok.connect_clicked(
-        move |_| match controller.cleanup(&detail, check.is_active()) {
-            Ok(()) => window.close(),
-            Err(message) => d.show_error(&message),
-        },
-    );
-    dialog.present();
+    submit(dialog, &ok, move || {
+        controller.cleanup(&detail, check.is_active())
+    });
 }
 
 pub fn delete_history(
@@ -300,15 +288,8 @@ pub fn submit_feedback(
         ),
         &["primary"],
     );
-    let window = dialog.window.clone();
     let controller = controller.clone();
-    let dialog = Rc::new(dialog);
-    let d = dialog.clone();
-    ok.connect_clicked(move |_| match controller.submit_feedback(&batch) {
-        Ok(()) => window.close(),
-        Err(message) => d.show_error(&message),
-    });
-    dialog.present();
+    submit(dialog, &ok, move || controller.submit_feedback(&batch));
 }
 
 pub fn new_objective(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller>) {
@@ -360,13 +341,10 @@ pub fn new_objective(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller>
     );
     dialog.add_cancel();
     let ok = dialog.add_button("Create Objective", &["primary"]);
-    let window = dialog.window.clone();
     let controller = controller.clone();
-    let dialog = Rc::new(dialog);
-    let d = dialog.clone();
     let text = |input: &LimitedInput| input.text();
     let title_entry = title.clone();
-    ok.connect_clicked(move |_| {
+    submit(dialog, &ok, move || {
         let branch = branches
             .get(target.selected() as usize)
             .cloned()
@@ -382,18 +360,14 @@ pub fn new_objective(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller>
             constraints: text(&constraints),
             acceptance: text(&acceptance),
         };
-        match controller.create_objective(
+        controller.create_objective(
             workspace.id.clone(),
             &title_entry.text(),
             intent,
             &branch,
             start_point,
-        ) {
-            Ok(()) => window.close(),
-            Err(message) => d.show_error(&message),
-        }
+        )
     });
-    dialog.present();
     title.grab_focus();
 }
 
@@ -433,24 +407,17 @@ pub fn edit_intent(
     );
     dialog.add_cancel();
     let ok = dialog.add_button("Save intent", &["primary"]);
-    let window = dialog.window.clone();
     let controller = controller.clone();
-    let dialog = Rc::new(dialog);
-    let d = dialog.clone();
     let text = |input: &LimitedInput| input.text();
     let first = outcome.view.clone();
-    ok.connect_clicked(move |_| {
+    submit(dialog, &ok, move || {
         let intent = ObjectiveIntent {
             outcome: text(&outcome),
             constraints: text(&constraints),
             acceptance: text(&acceptance),
         };
-        match controller.update_intent(&detail, intent) {
-            Ok(()) => window.close(),
-            Err(message) => d.show_error(&message),
-        }
+        controller.update_intent(&detail, intent)
     });
-    dialog.present();
     first.grab_focus();
 }
 
