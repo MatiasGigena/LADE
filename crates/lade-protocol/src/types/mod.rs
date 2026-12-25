@@ -112,7 +112,9 @@ pub const CONTROL_SOCKET_NAME: &str = "control.sock";
 /// File name of the admission capability inside the service runtime directory.
 pub const CONTROL_CAPABILITY_NAME: &str = "control.cap";
 
-fn lower_hex(bytes: &[u8]) -> String {
+/// `bytes` as lowercase hex digits, two per byte.
+#[must_use]
+pub fn lower_hex(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut text = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
@@ -203,6 +205,7 @@ mod tests {
         let digest = Digest::from_bytes([0xab; 32]);
         assert_eq!(digest.as_str(), "ab".repeat(32));
         assert!(Digest::parse(digest.as_str()).is_ok());
+        assert_eq!(lower_hex(&[0x00, 0x0f, 0xab]), "000fab");
     }
 
     #[test]

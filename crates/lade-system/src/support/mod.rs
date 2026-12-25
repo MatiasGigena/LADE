@@ -5,13 +5,13 @@ pub mod accept;
 pub mod fs;
 pub mod process;
 
-use std::fmt::Write as _;
 use std::fs::File;
 use std::io::Read;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use lade_core::domain::ids::{self as core_ids, Uuid};
 use lade_protocol::types::Timestamp;
+pub use lade_protocol::types::lower_hex as hex;
 
 #[must_use]
 pub fn now_ms() -> i64 {
@@ -70,16 +70,6 @@ pub fn new_uuid() -> Uuid {
 }
 
 #[must_use]
-pub fn hex(bytes: &[u8]) -> String {
-    bytes
-        .iter()
-        .fold(String::with_capacity(bytes.len() * 2), |mut out, b| {
-            let _ = write!(out, "{b:02x}");
-            out
-        })
-}
-
-#[must_use]
 pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
@@ -96,10 +86,5 @@ mod tests {
         assert!(constant_time_eq(b"abc", b"abc"));
         assert!(!constant_time_eq(b"abc", b"abd"));
         assert!(!constant_time_eq(b"abc", b"ab"));
-    }
-
-    #[test]
-    fn hex_is_lowercase_and_padded() {
-        assert_eq!(hex(&[0x00, 0x0f, 0xab]), "000fab");
     }
 }
