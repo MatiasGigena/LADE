@@ -12,29 +12,15 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::{PermissionsExt, symlink};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-use adapters_support::TempDir;
+use adapters_support::{TempDir, env, on_path, private_file};
 use lade_system::supervision::credentials::{CredentialError, CredentialSource};
 use lade_system::supervision::secret_service::SecretService;
 use rustix::pty::{OpenptFlags, grantpt, ioctl_tiocgptpeer, openpt, unlockpt};
 use rustix::termios::{LocalModes, tcgetattr};
-
-fn env(pairs: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
-    pairs
-        .iter()
-        .map(|(k, v)| (OsString::from(k), OsString::from(v)))
-        .collect()
-}
-
-fn private_file(tmp: &TempDir, text: &str) -> PathBuf {
-    let path = tmp.path().join("credentials.env");
-    fs::write(&path, text).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
-    path
-}
 
 struct FakeSecretTool {
     tmp: TempDir,
@@ -93,7 +79,11 @@ fn secret_service_ranks_between_the_environment_and_the_file() {
     fake.item("groq", "GROQ_API_KEY", "gsk-keyring");
     fake.item("anthropic", "ANTHROPIC_OAUTH_TOKEN", "oat-keyring");
     let tmp = TempDir::new("ss-order-file");
-    let file = private_file(&tmp, "OPENAI_API_KEY=sk-file\nMISTRAL_API_KEY=m-file\n");
+    let file = private_file(
+        &tmp,
+        "OPENAI_API_KEY=sk-file\nMISTRAL_API_KEY=m-file\n",
+        0o600,
+    );
     let source = CredentialSource::new(env(&[("GROQ_API_KEY", "gsk-env")]), Some(file))
         .with_secret_service(fake.service());
 
@@ -174,7 +164,7 @@ fn a_secret_service_that_never_answers_is_bounded_and_not_fatal() {
     let fake = FakeSecretTool::new("ss-timeout");
     fake.mode("timeout");
     let tmp = TempDir::new("ss-timeout-file");
-    let file = private_file(&tmp, "OPENAI_API_KEY=sk-file\n");
+    let file = private_file(&tmp, "OPENAI_API_KEY=sk-file\n", 0o600);
     let service = fake.service().with_timeout(Duration::from_millis(300));
     let started = Instant::now();
     let with_file =
@@ -210,7 +200,7 @@ fn an_unavailable_or_locked_secret_service_is_explained_and_the_file_still_appli
     let fake = FakeSecretTool::new("ss-unavailable");
     fake.mode("unavailable");
     let tmp = TempDir::new("ss-unavailable-file");
-    let file = private_file(&tmp, "GROQ_API_KEY=gsk-file\n");
+    let file = private_file(&tmp, "GROQ_API_KEY=gsk-file\n", 0o600);
     let source = CredentialSource::new(Vec::new(), Some(file)).with_secret_service(fake.service());
     assert_eq!(
         source.resolve("groq").unwrap().vars[0].1.expose(),
@@ -460,12 +450,6 @@ fn a_key_the_terminal_cut_short_is_refused() {
     assert_eq!(prompt.child.wait().unwrap().code(), Some(65), "{stderr}");
     assert!(stderr.contains("pipe the key on stdin"), "{stderr}");
     assert!(fake.calls().is_empty());
-}
-
-fn on_path(program: &str) -> Option<PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-        .map(|dir| dir.join(program))
-        .find(|candidate| candidate.is_file())
 }
 
 struct Keyring {

@@ -16,7 +16,7 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use adapters_support::{TempDir, skip_without_sandbox};
+use adapters_support::{TempDir, on_path, skip_without_sandbox};
 use lade_system::supervision::gateway::{
     EgressPolicy, EgressRule, Gateway, MAX_HEADER_BYTES, UpstreamProxy,
 };
@@ -428,12 +428,6 @@ const report = {
 console.log(`REPORT ${JSON.stringify(report)}`);
 process.exit(0);
 "#;
-
-fn on_path(program: &str) -> Option<std::path::PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-        .map(|dir| dir.join(program))
-        .find(|candidate| candidate.is_file())
-}
 
 #[test]
 fn worker_https_and_wss_reach_a_local_tls_origin_through_the_gateway() {

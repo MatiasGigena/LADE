@@ -1,7 +1,8 @@
 #![allow(dead_code)]
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -156,4 +157,26 @@ pub fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool) -> boo
         thread::sleep(Duration::from_millis(20));
     }
     condition()
+}
+
+pub fn env(pairs: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
+    pairs
+        .iter()
+        .map(|(k, v)| (OsString::from(k), OsString::from(v)))
+        .collect()
+}
+
+/// Writes `text` with `mode` to the credentials file in `tmp`.
+pub fn private_file(tmp: &TempDir, text: &str, mode: u32) -> PathBuf {
+    let path = tmp.path().join("credentials.env");
+    fs::write(&path, text).expect("write credentials");
+    fs::set_permissions(&path, fs::Permissions::from_mode(mode)).expect("chmod credentials");
+    path
+}
+
+/// The first file named `program` in a `PATH` directory.
+pub fn on_path(program: &str) -> Option<PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .map(|dir| dir.join(program))
+        .find(|candidate| candidate.is_file())
 }
