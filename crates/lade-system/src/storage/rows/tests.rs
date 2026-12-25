@@ -114,6 +114,7 @@ fn reference_to(capture: Uuid) -> Reference {
         "byte_start": "0",
         "byte_end": "3",
         "selected_text": "abc",
+        "line_hint": "1",
     }))
     .expect("reference")
 }
