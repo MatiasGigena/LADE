@@ -195,7 +195,6 @@ pub fn more_actions(
             .iter()
             .filter(|a| next.is_none_or(|n| n.action != **a))
             .filter(|a| detail.availability(**a) == ActionAvailability::Enabled)
-            .filter(|a| !(detail.history_deleted && **a == ActionName::ObjectiveDeleteHistory))
             .map(|a| entry(detail, *a, tone))
             .collect()
     };
@@ -373,7 +372,6 @@ mod tests {
                     .map(|(s, _)| *s)
                     .collect();
                 let availability = d.availability(action);
-                let deleted = d.history_deleted && action == ActionName::ObjectiveDeleteHistory;
                 // More actions holds only what can be done now, so a disabled one shows there
                 // only as the next step.
                 let shown_disabled = !MORE_ORDER.contains(&action)
@@ -384,7 +382,7 @@ mod tests {
                     ActionAvailability::Disabled { .. } => shown_disabled,
                     ActionAvailability::NotOffered => false,
                 };
-                let expected = usize::from(offered && !deleted);
+                let expected = usize::from(offered);
                 assert_eq!(places.len(), expected, "{action:?} in {}", d.summary.title);
                 assert!(places.iter().all(|s| *s == home(action)), "{action:?}");
             }
