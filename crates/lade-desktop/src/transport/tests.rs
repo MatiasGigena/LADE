@@ -516,7 +516,7 @@ fn laded_problem(laded: &Path) -> Option<String> {
         ));
     }
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let sources = ["lade-system/src", "lade-protocol/src"]
+    let sources = ["lade-system/src", "lade-core/src", "lade-protocol/src"]
         .iter()
         .filter_map(|dir| newest_change(&crates.join(dir)))
         .max();

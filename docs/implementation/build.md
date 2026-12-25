@@ -84,9 +84,9 @@ tests that choose between the bubblewrap launcher and the unsandboxed test launc
 `scripts/verify`, so a CI run never passes with the sandbox tests silently skipped. Some sandbox tests assume a
 non-root user (root is exempt from `RLIMIT_NPROC`). The desktop's live-service test runs the `laded` built in the same
 target directory; `cargo test -p lade-desktop` does not rebuild it, so the test is skipped with a note when that
-binary is missing, reports another release, or is older than the `lade-system` or `lade-protocol` sources. With
-`LADE_REQUIRE_LADED=1`, which CI also sets for `scripts/verify`, it fails instead. `LADE_REQUIRE_KEYRING=1`, set there
-too, does the same for the GNOME Keyring test when one of its tools is missing.
+binary is missing, reports another release, or is older than the `lade-system`, `lade-core` or `lade-protocol`
+sources. With `LADE_REQUIRE_LADED=1`, which CI also sets for `scripts/verify`, it fails instead.
+`LADE_REQUIRE_KEYRING=1`, set there too, does the same for the GNOME Keyring test when one of its tools is missing.
 
 IMP-013 adds `service_concurrency.rs` and `service_crash.rs` (part of `scripts/verify`; the crash tests run the real
 `laded` binary with `LADE_FAULT_POINT`, a debug-build-only hook, and need bubblewrap) and the long
