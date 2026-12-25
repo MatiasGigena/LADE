@@ -27,7 +27,7 @@ fn defaults_are_valid_and_keep_region_cycling() {
         assert_eq!(Accel::parse(&accel.label()), Ok(accel), "{b:?}");
     }
     let keymap = Keymap::propose(&entries(&Keymap::default())).expect("defaults valid");
-    assert!(keymap.is_default());
+    assert_eq!(keymap, Keymap::default());
     assert_eq!(keymap.gtk(AppAction::NextRegion), "F6");
     assert_eq!(keymap.gtk(AppAction::PreviousRegion), "<Shift>F6");
     assert_eq!(keymap.label(AppAction::AddFeedback), "Ctrl+Shift+M");
@@ -256,7 +256,7 @@ fn load_and_save_use_the_file_or_defaults() {
     )
     .unwrap();
     let (fallback, message) = load(&path);
-    assert!(fallback.is_default());
+    assert_eq!(fallback, Keymap::default());
     assert!(message.unwrap().contains("ignored"));
     std::fs::write(&path, vec![b' '; 70 * 1024]).unwrap();
     assert!(load(&path).1.unwrap().contains("64 KiB"));

@@ -24,9 +24,8 @@ pub enum InspectorTab {
     Feedback,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ViewerMode {
-    #[default]
     Diff,
     FullFile,
 }
