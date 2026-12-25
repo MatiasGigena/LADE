@@ -167,16 +167,13 @@ impl Repository {
                 current: state.commit,
             });
         }
-        let worktree = match state.checkouts.as_slice() {
-            [] => None,
-            [only] => Some(checked_out_worktree(only)?),
-            [first, ..] => {
-                return Err(GitError::TargetBusy {
-                    worktree: first.path.clone(),
-                    reason: TargetBusyReason::MultipleCheckouts,
-                });
-            }
-        };
+        let checkout = only_checkout(&state)?;
+        let worktree = checkout.map(idle_worktree).transpose()?;
+        if let Some(info) = checkout.filter(|info| info.dirty) {
+            return Err(GitError::TargetDirty {
+                worktree: info.path.clone(),
+            });
+        }
         if let Some(worktree) = &worktree {
             self.preflight_checkout(worktree, request)?;
         }
@@ -244,32 +241,11 @@ impl Repository {
                 current: state.commit,
             });
         }
-        let info = match state.checkouts.as_slice() {
-            [] => return Ok(()),
-            [only] => only,
-            [first, ..] => {
-                return Err(GitError::TargetBusy {
-                    worktree: first.path.clone(),
-                    reason: TargetBusyReason::MultipleCheckouts,
-                });
-            }
+        let Some(info) = only_checkout(&state)? else {
+            return Ok(());
         };
-        let worktree =
-            info.worktree
-                .clone()
-                .ok_or_else(|| GitError::TargetWorktreeUnavailable {
-                    worktree: info.path.clone(),
-                })?;
-        if info.in_progress || info.index_locked {
-            return Err(GitError::TargetBusy {
-                worktree: info.path.clone(),
-                reason: if info.index_locked {
-                    TargetBusyReason::IndexLocked
-                } else {
-                    TargetBusyReason::InProgress
-                },
-            });
-        }
+        // A checkout that is still behind the moved ref looks dirty, so that is not refused here.
+        let worktree = idle_worktree(info)?;
         self.refuse_untracked_collisions(&worktree, expected_target, commit)?;
         let out = worktree
             .git("read-tree")
@@ -397,7 +373,19 @@ fn files_below(root: &Path, dir: &[u8], found: &mut Vec<RepoPath>) -> io::Result
     Ok(())
 }
 
-fn checked_out_worktree(info: &CheckoutInfo) -> Result<Worktree> {
+fn only_checkout(state: &TargetCheckout) -> Result<Option<&CheckoutInfo>> {
+    match state.checkouts.as_slice() {
+        [] => Ok(None),
+        [only] => Ok(Some(only)),
+        [first, ..] => Err(GitError::TargetBusy {
+            worktree: first.path.clone(),
+            reason: TargetBusyReason::MultipleCheckouts,
+        }),
+    }
+}
+
+/// The work tree of `info`, unless it is unavailable or another Git operation is using it.
+fn idle_worktree(info: &CheckoutInfo) -> Result<Worktree> {
     let worktree = info
         .worktree
         .clone()
@@ -413,11 +401,6 @@ fn checked_out_worktree(info: &CheckoutInfo) -> Result<Worktree> {
     }
     if info.index_locked {
         return Err(busy(TargetBusyReason::IndexLocked));
-    }
-    if info.dirty {
-        return Err(GitError::TargetDirty {
-            worktree: info.path.clone(),
-        });
     }
     Ok(worktree)
 }
