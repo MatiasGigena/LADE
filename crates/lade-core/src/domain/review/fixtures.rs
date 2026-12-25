@@ -42,15 +42,8 @@ pub(super) fn verify(
     argv: &[&str],
     end: VerificationEnd,
 ) {
-    let candidate = review.current_candidate().expect("current").id;
-    let command = NewVerification {
-        id: verification_id(id),
-        candidate_id: candidate,
-        argv: argv.iter().map(ToString::to_string).collect(),
-        cwd_label: "verification copy".into(),
-    };
     review
-        .start_verification(objective, command, ts(11))
+        .start_verification(objective, check(id, argv), ts(11))
         .expect("start");
     review
         .finish_verification(verification_id(id), end, Some(digest(50)), false, ts(12))
