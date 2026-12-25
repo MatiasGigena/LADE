@@ -42,6 +42,10 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
     let command = |objective_id: &ObjectiveId, surface| {
         Context::command(label, Some(objective_id), Some(surface))
     };
+    let terminal = |objective_id: &ObjectiveId| Context::Terminal {
+        label,
+        objective_id: objective_id.clone(),
+    };
     let mapped = match intent {
         I::RetryConnection => return Ok(None),
         // A request about the workspace, the service and its settings, models or profile resources.
@@ -430,10 +434,7 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
                 cols: Counter::new(u64::from(*cols)),
                 rows: Counter::new(u64::from(*rows)),
             }),
-            Context::Terminal {
-                label,
-                objective_id: objective_id.clone(),
-            },
+            terminal(objective_id),
         ),
         I::TerminalInput {
             objective_id,
@@ -444,10 +445,7 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
                 terminal_id: id(terminal_id, "terminal id")?,
                 data: data.clone(),
             }),
-            Context::Terminal {
-                label,
-                objective_id: objective_id.clone(),
-            },
+            terminal(objective_id),
         ),
         I::ResizeTerminal {
             objective_id,
@@ -460,10 +458,7 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
                 cols: Counter::new(u64::from(*cols)),
                 rows: Counter::new(u64::from(*rows)),
             }),
-            Context::Terminal {
-                label,
-                objective_id: objective_id.clone(),
-            },
+            terminal(objective_id),
         ),
         I::CloseTerminal {
             objective_id,
@@ -472,10 +467,7 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
             Request::TerminalClose(wire::TerminalSelector {
                 terminal_id: id(terminal_id, "terminal id")?,
             }),
-            Context::Terminal {
-                label,
-                objective_id: objective_id.clone(),
-            },
+            terminal(objective_id),
         ),
         // A command on an Objective's pi session or one of its dialogs.
         I::LoadSessionTree { objective_id } => (
