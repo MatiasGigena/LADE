@@ -80,13 +80,11 @@ pub fn reply_effects(context: &Context, data: &ReplyData) -> Effects {
             Context::Search {
                 scope,
                 query,
-                objective_id,
                 basis,
             } => updates.push(StoreUpdate::Search(view::SearchResults {
                 scope: *scope,
                 query: query.clone(),
                 basis: basis.clone(),
-                objective_id: objective_id.clone(),
                 results: r.results.iter().map(convert::search_result).collect(),
                 truncated: r.truncated,
             })),

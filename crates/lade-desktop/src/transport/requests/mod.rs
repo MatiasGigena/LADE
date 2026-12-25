@@ -40,7 +40,6 @@ pub enum Context {
     Search {
         scope: SearchScope,
         query: String,
-        objective_id: Option<ObjectiveId>,
         basis: Option<Basis>,
     },
     Models(Option<String>),

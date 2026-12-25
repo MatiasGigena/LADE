@@ -409,7 +409,6 @@ fn a_content_result_from_another_basis_switches_to_that_basis() {
         scope: SearchScope::Content,
         query: "retry".into(),
         basis: Some(candidate.clone()),
-        objective_id: Some(id.clone()),
         results: Vec::new(),
         truncated: false,
     }));

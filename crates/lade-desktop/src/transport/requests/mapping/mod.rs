@@ -74,7 +74,6 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
             Context::Search {
                 scope: *scope,
                 query: query.clone(),
-                objective_id: objective_id.clone(),
                 basis: basis.clone(),
             },
         ),

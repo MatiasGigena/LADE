@@ -340,7 +340,6 @@ fn view_queries_fail_on_the_view_that_asked() {
     let search = Context::Search {
         scope: view::SearchScope::Content,
         query: "q".into(),
-        objective_id: None,
         basis: None,
     };
     assert!(matches!(
