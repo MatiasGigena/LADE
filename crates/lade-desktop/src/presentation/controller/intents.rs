@@ -308,24 +308,6 @@ impl Intent {
             _ => None,
         }
     }
-
-    #[cfg(test)]
-    pub fn is_query(&self) -> bool {
-        matches!(
-            self,
-            Self::LoadObjective { .. }
-                | Self::LoadActivity { .. }
-                | Self::LoadChanges { .. }
-                | Self::LoadDiff { .. }
-                | Self::OpenFile { .. }
-                | Self::LoadDrafts { .. }
-                | Self::LoadInputs { .. }
-                | Self::Search { .. }
-                | Self::LoadModels { .. }
-                | Self::LoadSessionTree { .. }
-                | Self::LoadResources
-        )
-    }
 }
 
 pub trait IntentSink {

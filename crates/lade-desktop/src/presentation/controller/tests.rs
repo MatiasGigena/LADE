@@ -85,7 +85,13 @@ fn notification_navigation_only_requests_projections() {
     let intents = sink.intents.borrow();
     assert!(!intents.is_empty());
     assert!(
-        intents.iter().all(Intent::is_query),
+        intents.iter().all(|i| matches!(
+            i,
+            Intent::LoadObjective { .. }
+                | Intent::LoadChanges { .. }
+                | Intent::LoadDrafts { .. }
+                | Intent::LoadInputs { .. }
+        )),
         "navigation never sends a command: {intents:?}"
     );
 }
