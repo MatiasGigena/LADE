@@ -1,7 +1,7 @@
 # Instruction ablation: results
 
 Protocol: [`PREREGISTRATION.md`](PREREGISTRATION.md). Raw data: [`results/`](results/) (`scorecard.json`,
-`audit.json`, per-run `probe-*.json`, blinded judge verdicts in `judge/` with the id key in `judge/key.json`).
+per-run `probe-*.json`, blinded judge verdicts in `judge/` with the id key in `judge/key.json`).
 
 ## Canary
 
