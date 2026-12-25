@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { MAX_ITEM_TEXT_BYTES } from "../src/schema.ts";
@@ -208,6 +208,15 @@ test("an unknown model fails worker.start with a coded error", () => withWorker(
   assert.equal(await worker.exited, 1);
   assert.equal(worker.kinds("worker.error")[0]?.code, "startup_failed");
   assert.equal(worker.kinds("worker.ready").length, 0);
+}));
+
+test("a missing session_dir fails worker.start and is not created", () => withWorker(async (worker, box) => {
+  rmSync(box.sessionDir, { recursive: true });
+  worker.send(startBody(box, false));
+  const answer = await worker.waitFor(() => true);
+  assert.equal(answer.code, "startup_failed");
+  assert.equal(await worker.exited, 1);
+  assert.equal(existsSync(box.sessionDir), false);
 }));
 
 test("a session_file outside the sessions directory fails worker.start", () => withWorker(async (worker, box) => {

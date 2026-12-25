@@ -25,7 +25,7 @@ export interface Sandbox { root: string; home: string; sessionDir: string; cwd: 
 export function sandbox(): Sandbox {
   const root = mkdtempSync(join(tmpdir(), "lade-worker-"));
   const box = { root, home: join(root, "home"), sessionDir: join(root, "session"), cwd: join(root, "worktree") };
-  mkdirSync(box.home); mkdirSync(box.cwd);
+  mkdirSync(box.home); mkdirSync(box.sessionDir); mkdirSync(box.cwd);
 
   return box;
 }

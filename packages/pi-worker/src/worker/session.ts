@@ -117,8 +117,13 @@ export class SessionHost {
     if (profile !== undefined && !isInside(start.session_dir, profile)) throw new StartError("startup_failed", "the profile snapshot must be inside session_dir");
 
     if (start.session_file !== undefined && !isInside(sessionsDir, start.session_file)) throw new StartError("startup_failed", "session_file must be inside session_dir/sessions");
-    mkdirSync(agentDir, { recursive: true, mode: 0o700 });
-    mkdirSync(sessionsDir, { recursive: true, mode: 0o700 });
+
+    // Not recursive: the service creates session_dir, and Node's recursive mkdir never returns when a bind-mounted parent
+    // was deleted on the host (creating the child reports ENOENT, creating the parent EEXIST).
+    for (const dir of [agentDir, sessionsDir]) {
+      if (!existsSync(dir)) mkdirSync(dir, { mode: 0o700 });
+    }
+
     const models = profile === undefined ? null : join(profile, "models.json");
 
     const modelRuntime = await ModelRuntime.create({

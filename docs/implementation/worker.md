@@ -29,8 +29,8 @@ subprocesses inherit: `PI_CODING_AGENT_DIR=<session_dir>/agent`,
 `PI_TELEMETRY=0`. The worker never writes them; `worker.start` fails with `startup_failed` (naming the
 variable) when one is missing or does not match the `session_dir`, before anything is created.
 
-Files written (all under `session_dir` from `worker.start`, plus whatever the agent's tools write
-in `cwd`):
+Files written (all under `session_dir` from `worker.start`, which must exist, plus whatever the agent's
+tools write in `cwd`):
 
 - `<session_dir>/agent/` (0700): pi agent dir; `auth.json` (empty `{}` credential store created
   by `ModelRuntime`), `models-store.json` only if a catalog is ever cached.
