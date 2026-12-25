@@ -248,6 +248,12 @@ impl Core {
     /// queries wait for the next connection.
     fn submit_disconnected(&mut self, intent: &Intent, class: RequestClass) -> Step {
         const REASON: &str = "the window is not connected to the service";
+        if let Intent::SaveDraft { objective_id, .. } = intent {
+            // Its editor lost the save with the connection and sends nothing before a reload.
+            self.remember_query(&Intent::LoadDrafts {
+                objective_id: objective_id.clone(),
+            });
+        }
         match (class, intent.terminal_objective()) {
             (RequestClass::Query, _) => {
                 self.remember_query(intent);

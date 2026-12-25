@@ -471,3 +471,89 @@ fn a_recovered_objective_detail_newer_than_the_reloaded_one_is_applied() {
         (5, "as started")
     );
 }
+
+/// A state whose editor for `draft` holds an edit, and the save intent it sent for it.
+fn saving_editor(draft: &wire::Draft) -> (PresentationState, Intent) {
+    let mut editor = DraftEditor::from_durable(&convert::draft(draft));
+    editor.edit("edited", 0);
+    let save = editor.poll(1_000, true).expect("the edit is due");
+    let mut state = PresentationState::new(ConnectionState::Connected);
+    state.drafts.insert(oid(), vec![editor]);
+    let intent = Intent::SaveDraft {
+        objective_id: save.objective_id,
+        draft_id: save.draft_id,
+        expected_revision: save.expected_revision,
+        reference: save.reference,
+        body: save.body,
+    };
+    (state, intent)
+}
+
+/// Whether a Retry on the only editor sends its text again.
+fn retry_sends(state: &mut PresentationState) -> bool {
+    let editor = &mut state.drafts.get_mut(&oid()).unwrap()[0];
+    editor.retry(2_000);
+    editor
+        .poll(2_000, true)
+        .is_some_and(|save| save.body == "edited")
+}
+
+#[test]
+fn a_save_that_never_reached_the_service_can_be_retried_on_an_unfocused_objective() {
+    let (mut core, _) = connected();
+    let list = core
+        .submit(Intent::LoadDrafts {
+            objective_id: oid(),
+        })
+        .frames
+        .remove(0);
+    let draft = wire_draft(10);
+    core.on_reply(ok(&list, draft_list(vec![draft.clone()], false)));
+    let (mut state, save) = saving_editor(&draft);
+    assert_eq!(names(&core.submit(save)), ["draft.save"]);
+    core.on_link_lost();
+    state.apply(StoreUpdate::Connection(ConnectionState::Reconnecting {
+        attempt: 0,
+    }));
+    let reconnect = core.on_welcome(epoch());
+    let recover = reconnect.frames.last().unwrap().clone();
+    apply(&mut state, reconnect);
+    let step = core.on_reply(ok(&recover, status(OperationState::Unknown, None)));
+    let list = step
+        .frames
+        .iter()
+        .find(|f| f.request.name() == wire::RequestName::DraftsList)
+        .cloned()
+        .expect("the drafts are reloaded");
+    apply(&mut state, step);
+    apply(
+        &mut state,
+        core.on_reply(ok(&list, draft_list(vec![draft], false))),
+    );
+    assert!(retry_sends(&mut state));
+}
+
+#[test]
+fn a_save_refused_while_the_link_is_down_can_be_retried_after_the_reconnect() {
+    let (mut core, _) = connected();
+    let draft = wire_draft(10);
+    let (mut state, save) = saving_editor(&draft);
+    core.on_link_lost();
+    state.apply(StoreUpdate::Connection(ConnectionState::Reconnecting {
+        attempt: 0,
+    }));
+    apply(&mut state, core.submit(save));
+    let reconnect = core.on_welcome(epoch());
+    let list = reconnect
+        .frames
+        .iter()
+        .find(|f| f.request.name() == wire::RequestName::DraftsList)
+        .cloned()
+        .expect("the drafts are reloaded");
+    apply(&mut state, reconnect);
+    apply(
+        &mut state,
+        core.on_reply(ok(&list, draft_list(vec![draft], false))),
+    );
+    assert!(retry_sends(&mut state));
+}

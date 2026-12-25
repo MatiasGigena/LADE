@@ -136,6 +136,12 @@ impl Core {
                         draft_id: draft_id.clone(),
                         message: "the save did not reach the service".into(),
                     });
+                    // Until its drafts are reloaded the editor sends nothing, not even a Retry.
+                    if let Some(objective_id) = operation.context.objective_id() {
+                        step.extend(self.send(Intent::LoadDrafts {
+                            objective_id: objective_id.clone(),
+                        }));
+                    }
                 }
                 (
                     NoticeLevel::Warning,
