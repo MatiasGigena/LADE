@@ -143,7 +143,6 @@ pub struct Activity {
     scroll: gtk::ScrolledWindow,
     empty: gtk::Box,
     text_labels: RefCell<Vec<gtk::Label>>,
-    shown_for: RefCell<Option<ObjectiveId>>,
     setup_for: RefCell<Option<ObjectiveId>>,
     composer_box: gtk::Box,
     pub composer: gtk::TextView,
@@ -213,7 +212,6 @@ impl Activity {
         composer_error.set_visible(false);
         composer_box.append(&composer_error);
         let send_refusal = vbox(0);
-        send_refusal.set_visible(false);
         composer_box.append(&send_refusal);
         root.append(&composer_box);
 
@@ -241,7 +239,6 @@ impl Activity {
             scroll,
             empty,
             text_labels: RefCell::new(Vec::new()),
-            shown_for: RefCell::new(None),
             setup_for: RefCell::new(None),
             composer_box,
             composer,

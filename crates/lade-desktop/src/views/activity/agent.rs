@@ -237,7 +237,6 @@ impl Activity {
         drop(state);
         widgets::clear(&self.controls);
         widgets::clear(&self.state_message);
-        fit(&self.state_message);
         widgets::clear(&self.control_refusal);
         widgets::clear(&self.send_refusal);
         widgets::clear(&self.send_area);
@@ -248,7 +247,6 @@ impl Activity {
                 .append(&widgets::failed_load(failure, move || {
                     controller.retry_objective();
                 }));
-            fit(&self.state_message);
         }
         let (sentence, details) = match (&detail, line) {
             (Some(_), Some(line)) => (line.sentence, line.details),
@@ -273,7 +271,6 @@ impl Activity {
                     None,
                 ));
             }
-            fit(&self.state_message);
             if let Some(control) = Self::relevant_control(detail) {
                 self.controls.append(&self.agent_button(&control));
             }
@@ -300,6 +297,7 @@ impl Activity {
             }
             self.send_area.append(&send);
         }
+        fit(&self.state_message);
         fit(&self.control_refusal);
         fit(&self.send_refusal);
         self.sync_body();
