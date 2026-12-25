@@ -228,6 +228,7 @@ impl DraftEditor {
             self.saved_generation = self.edit_generation;
             self.in_flight = None;
             self.conflict = None;
+            self.failed = None;
             self.first_unsaved_edit = None;
         } else if let Some(flight) = self
             .in_flight
@@ -291,6 +292,8 @@ impl DraftEditor {
             self.durable_body.clone_into(&mut self.body);
             self.edit_generation += 1;
             self.saved_generation = self.edit_generation;
+            self.failed = None;
+            self.first_unsaved_edit = None;
         }
     }
 
@@ -522,6 +525,31 @@ mod tests {
             (request.expected_revision, request.body.as_str()),
             (4, "saved and more")
         );
+    }
+
+    #[test]
+    fn choosing_the_saved_text_ends_the_failure_and_later_edits_are_saved() {
+        let mut e = DraftEditor::from_durable(&durable("saved", 3));
+        e.edit("mine", 0);
+        e.poll(300, true).unwrap();
+        e.fail("the draft changed");
+        e.edit("mine, longer", 400);
+        e.acknowledge(&durable("theirs", 4));
+        e.resolve_conflict(false, 5_000);
+        assert_eq!(e.body, "theirs");
+        assert_eq!(e.status(true), SaveStatus::Saved { revision: 4 });
+        e.edit("theirs, edited", 6_000);
+        assert_eq!(e.next_deadline(), Some(6_300));
+    }
+
+    #[test]
+    fn a_saved_revision_with_the_same_text_ends_the_failure() {
+        let mut e = DraftEditor::from_durable(&durable("saved", 3));
+        e.edit("mine", 0);
+        e.poll(300, true).unwrap();
+        e.fail("the draft changed");
+        e.acknowledge(&durable("mine", 4));
+        assert_eq!(e.status(true), SaveStatus::Saved { revision: 4 });
     }
 
     #[test]
