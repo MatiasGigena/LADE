@@ -19,11 +19,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use lade_protocol::client::{
-    Basis, DiffGetQuery, DraftSaveCommand, Empty, Event, ExecutionState, FileReadQuery,
-    MessageSendCommand, ObjectiveSelector, Reference, ReferenceVersion, ReplyData, Request,
-    ServiceStopCommand, Side, StopReason,
+    Basis, DiffGetQuery, DraftSaveCommand, Empty, Event, ExecutionState, MessageSendCommand,
+    ObjectiveSelector, Reference, ReferenceVersion, ReplyData, Request, ServiceStopCommand, Side,
+    StopReason,
 };
-use lade_protocol::types::{Counter, DeliveryMode, Id, ReadLimit, WirePath};
+use lade_protocol::types::{Counter, DeliveryMode, Id, WirePath};
 use lade_system::adapters::sandbox::FIXTURE_SWITCH;
 use service_support::*;
 
@@ -484,8 +484,6 @@ impl Laded {
             }
             thread::sleep(Duration::from_millis(20));
         }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
     }
 }
 
@@ -549,24 +547,6 @@ fn build_world(tag: &str) -> World {
         env,
         objectives,
         probe,
-    }
-}
-
-fn file_read(
-    client: &mut Client,
-    objective: &Id,
-    path: &str,
-) -> lade_protocol::client::FileContent {
-    match client.call(Request::FileRead(FileReadQuery {
-        objective_id: objective.clone(),
-        basis: Basis::Working,
-        path: WirePath::from_bytes(path.as_bytes().to_vec()).unwrap(),
-        side: Side::New,
-        offset: Counter::new(0),
-        limit: ReadLimit::parse("262144").unwrap(),
-    })) {
-        Ok(ReplyData::FileRead(content)) => content,
-        other => panic!("file.read: {other:?}"),
     }
 }
 
@@ -640,6 +620,16 @@ fn ensure_running(client: &mut Client, objective: &Id) {
     }
 }
 
+/// Starts every objective's execution, then waits until all of them are idle.
+fn ensure_all_idle(client: &mut Client, objectives: &[Id]) {
+    for objective in objectives {
+        ensure_running(client, objective);
+    }
+    for objective in objectives {
+        wait_state(client, objective, ExecutionState::Idle);
+    }
+}
+
 #[derive(Default)]
 struct RunResult {
     input: Dist,
@@ -674,16 +664,8 @@ impl RunResult {
 
 /// A reference to the probe Objective's first six characters of `ref.txt` in its working capture.
 fn probe_reference(client: &mut Client, probe: &Id) -> Reference {
-    let content = file_read(client, probe, "ref.txt");
-    let capture = match client.call(Request::ChangesList(
-        lade_protocol::client::ChangesListQuery {
-            objective_id: probe.clone(),
-            basis: Basis::Working,
-        },
-    )) {
-        Ok(ReplyData::ChangesList(list)) => list.capture_id.unwrap(),
-        other => panic!("changes.list: {other:?}"),
-    };
+    let content = read_file(client, probe, Basis::Working, "ref.txt");
+    let capture = changes(client, probe, Basis::Working).capture_id.unwrap();
     let text = content.text.clone().unwrap();
     let selected: String = text.chars().take(6).collect();
     Reference {
@@ -722,12 +704,7 @@ fn nominal_run(
 
     let streaming: Vec<Id> = world.objectives[..workers].to_vec();
     sampler.phase("starting");
-    for objective in &streaming {
-        ensure_running(&mut client, objective);
-    }
-    for objective in &streaming {
-        wait_state(&mut client, objective, ExecutionState::Idle);
-    }
+    ensure_all_idle(&mut client, &streaming);
     thread::sleep(Duration::from_secs(5));
     sampler.phase(&format!("idleworkers-{workers}w-run{run}"));
     thread::sleep(Duration::from_secs(idle_secs / 2));
@@ -757,7 +734,7 @@ fn nominal_run(
             {
                 let started = Instant::now();
                 if result.open_file.ms.len() <= result.open_diff.ms.len() {
-                    file_read(&mut client, &world.probe, "ref.txt");
+                    read_file(&mut client, &world.probe, Basis::Working, "ref.txt");
                     result.open_file.push(started.elapsed());
                 } else {
                     result.diff_truncated |= diff_get(&mut client, &world.probe);
@@ -915,12 +892,7 @@ fn client_phases(world: &World, report: &mut String, samples_out: &mut Vec<Sampl
     kill_client(child);
     let mut client = world.env.connect();
     let streaming: Vec<Id> = world.objectives[..4].to_vec();
-    for objective in &streaming {
-        ensure_running(&mut client, objective);
-    }
-    for objective in &streaming {
-        wait_state(&mut client, objective, ExecutionState::Idle);
-    }
+    ensure_all_idle(&mut client, &streaming);
     for (n, objective) in streaming.iter().enumerate() {
         for turn in 0..40u64 {
             let mut text =
@@ -1035,12 +1007,7 @@ fn soak() {
     let sampler = Sampler::start(laded.pid(), Duration::from_secs(5));
     let mut client = world.env.connect();
     let streaming: Vec<Id> = world.objectives[..4].to_vec();
-    for objective in &streaming {
-        ensure_running(&mut client, objective);
-    }
-    for objective in &streaming {
-        wait_state(&mut client, objective, ExecutionState::Idle);
-    }
+    ensure_all_idle(&mut client, &streaming);
     let mut streams = Streams {
         objectives: streaming.clone(),
         turns: 0,
@@ -1140,7 +1107,7 @@ fn switch_views(client: &mut Client, world: &World, views: &mut usize, budget: D
             },
         ));
         if views.is_multiple_of(5) {
-            file_read(client, &world.probe, "ref.txt");
+            read_file(client, &world.probe, Basis::Working, "ref.txt");
             diff_get(client, &world.probe);
         }
         client.events.clear();
