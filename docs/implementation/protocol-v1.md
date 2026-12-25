@@ -100,7 +100,7 @@ Bodies (`ClientBody`): `hello` (both; version declaration, never authentication)
 | `settings.update` | command | `SettingsUpdateCommand` | `Settings` |
 | `models.list` | query | `ModelsListQuery {provider?}` | `ModelCatalog {sdk_version, providers: ProviderInfo[], models: ModelInfo[], truncated, error?}` |
 | `session.tree` | query | `ObjectiveSelector` | `SessionTree {entries: TreeEntry[], leaf_id?, truncated}` |
-| `resources.list` | query | `Empty` | `ResourceInventory` (profile entries with hash and approval state, the trust rules and restrictions) |
+| `resources.list` | query | `Empty` | `ResourceInventory` (at most 200 profile entries, extensions first when there are more, with hash and approval state; the trust rules and restrictions, and how many entries are not listed) |
 | `session.navigate` | command | `SessionNavigateCommand {objective_id, entry_id}` | `SessionState` |
 | `session.fork` | command | `SessionForkCommand {objective_id, entry_id, position: before\|at}` | `SessionState` |
 | `session.import` | command | `SessionImportCommand {objective_id, path}` | `SessionState` |
