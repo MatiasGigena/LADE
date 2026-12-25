@@ -286,13 +286,7 @@ fn draft_saves_wait_for_drafts_list_on_each_connection() {
         "save deferred until reconciled"
     );
     let list = step.frames[0].clone();
-    let step = core.on_reply(ok(
-        &list,
-        ReplyData::DraftsList(wire::DraftList {
-            drafts: Vec::new(),
-            next_after: None,
-        }),
-    ));
+    let step = core.on_reply(ok(&list, draft_list(Vec::new(), false)));
     assert_eq!(names(&step), ["draft.save"]);
     assert!(step.frames[0].operation_id.is_some());
     assert_eq!(names(&core.submit(save.clone())), ["draft.save"]);
@@ -336,13 +330,7 @@ fn rejected_draft_reconciliation_blocks_saves_and_allows_an_explicit_retry() {
     );
     let retried = core.submit(save);
     assert_eq!(names(&retried), ["drafts.list"]);
-    let reconciled = core.on_reply(ok(
-        &retried.frames[0],
-        ReplyData::DraftsList(wire::DraftList {
-            drafts: Vec::new(),
-            next_after: None,
-        }),
-    ));
+    let reconciled = core.on_reply(ok(&retried.frames[0], draft_list(Vec::new(), false)));
     assert_eq!(names(&reconciled), ["draft.save"]);
 }
 

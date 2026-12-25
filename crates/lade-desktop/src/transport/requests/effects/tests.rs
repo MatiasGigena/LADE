@@ -85,8 +85,6 @@ fn objective_create_selects_and_loads_the_new_objective() {
     }));
 }
 
-/// The context `request` builds for `intent`.
-
 #[test]
 fn settings_offer_known_models_with_the_default_selected() {
     let settings = convert::settings(&wire::Settings {
@@ -189,19 +187,7 @@ fn agent_session_replies_and_events_reach_the_store() {
         opened,
         StoreUpdate::AgentSession(AgentSessionUpdate::DialogOpened(d)) if d.generation == 2
     ));
-    let snapshot = reply_effects(
-        &Context::Snapshot,
-        &ReplyData::Snapshot(wire::SnapshotData {
-            service_epoch: Id::parse(O).unwrap(),
-            sequence: Counter::new(0),
-            workspaces: Vec::new(),
-            objectives: Vec::new(),
-            settings: wire::Settings {
-                verification_commands: Vec::new(),
-                default_model: None,
-            },
-        }),
-    );
+    let snapshot = reply_effects(&Context::Snapshot, &snapshot_data(0));
     assert!(
         snapshot
             .follow_ups
