@@ -104,7 +104,7 @@ impl ArtifactError {
 impl fmt::Display for ArtifactError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Io { stage, .. } => write!(f, "{} ({stage})", self.code()),
+            Self::Io { stage, kind } => write!(f, "{} ({stage}): {kind}", self.code()),
             _ => f.write_str(self.code()),
         }
     }

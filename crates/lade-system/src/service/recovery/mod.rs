@@ -38,11 +38,7 @@ impl Service {
                         },
                     );
                 }
-                Err(e) => eprintln!(
-                    "laded: workspace unavailable workspace={} code={}",
-                    row.id,
-                    e.code()
-                ),
+                Err(e) => eprintln!("laded: workspace unavailable workspace={} code={e}", row.id),
             }
         }
         let mut drafts: HashMap<ObjectiveId, Vec<_>> = HashMap::new();
@@ -191,9 +187,8 @@ impl Service {
             Ok(found) => found,
             Err(e) => {
                 eprintln!(
-                    "laded: integration journal left pending objective={} code={}",
-                    row.objective_id,
-                    e.code()
+                    "laded: integration journal left pending objective={} code={e}",
+                    row.objective_id
                 );
                 self.recovery_notes.push(format!(
                     "LADE could not check whether the interrupted integration into {} completed ({}); it will check again on the next start.",
@@ -287,9 +282,8 @@ impl Service {
                 .finish_integration_checkout(&row.target_branch, &row.expected_target, commit);
         if let Err(e) = finished {
             eprintln!(
-                "laded: integrated target checkout not updated objective={} code={}",
-                row.objective_id,
-                e.code()
+                "laded: integrated target checkout not updated objective={} code={e}",
+                row.objective_id
             );
             self.recovery_notes.push(format!(
                 "The integration into {} completed before the restart, but its checked-out files could not be updated ({}); run `git status` there before continuing.",

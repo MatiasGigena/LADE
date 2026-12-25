@@ -12,6 +12,14 @@ pub enum TargetBusyReason {
     MultipleCheckouts,
 }
 
+/// The system errors looked for in Git's output, as the C locale words them.
+const SYSTEM_ERRORS: [(&str, io::ErrorKind); 4] = [
+    ("No space left on device", io::ErrorKind::StorageFull),
+    ("Disk quota exceeded", io::ErrorKind::QuotaExceeded),
+    ("Permission denied", io::ErrorKind::PermissionDenied),
+    ("Read-only file system", io::ErrorKind::ReadOnlyFilesystem),
+];
+
 #[derive(Debug)]
 pub enum GitError {
     Spawn {
@@ -125,6 +133,20 @@ impl GitError {
             _ => None,
         }
     }
+
+    /// The system error behind the failure, if it is known. For a failed command it is the one
+    /// Git printed.
+    #[must_use]
+    pub fn cause(&self) -> Option<io::ErrorKind> {
+        if let Self::Spawn { kind, .. } | Self::Io { kind, .. } = self {
+            return Some(*kind);
+        }
+        let stderr = self.stderr()?;
+        SYSTEM_ERRORS
+            .iter()
+            .find(|(text, _)| stderr.contains(text))
+            .map(|(_, kind)| *kind)
+    }
 }
 
 impl fmt::Display for GitError {
@@ -134,16 +156,20 @@ impl fmt::Display for GitError {
             Self::Spawn { op, .. }
             | Self::Io { op, .. }
             | Self::OutputLimit { op, .. }
-            | Self::Parse { op, .. } => write!(f, " ({op})"),
+            | Self::Parse { op, .. } => write!(f, " ({op})")?,
             Self::Failed { op, exit_code, .. } => match exit_code {
-                Some(code) => write!(f, " ({op}, exit {code})"),
-                None => write!(f, " ({op}, signal)"),
+                Some(code) => write!(f, " ({op}, exit {code})")?,
+                None => write!(f, " ({op}, signal)")?,
             },
             Self::UnsupportedVersion { found, required } => {
-                write!(f, " (found {found}, requires {required})")
+                write!(f, " (found {found}, requires {required})")?;
             }
-            Self::InvalidArgument { what } | Self::NotFound { what } => write!(f, " ({what})"),
-            _ => Ok(()),
+            Self::InvalidArgument { what } | Self::NotFound { what } => write!(f, " ({what})")?,
+            _ => {}
+        }
+        match self.cause() {
+            Some(kind) => write!(f, ": {kind}"),
+            None => Ok(()),
         }
     }
 }
@@ -267,6 +293,30 @@ mod tests {
             "not_found (branch)"
         );
         assert_eq!(GitError::WorktreeDirty.to_string(), "worktree_dirty");
+    }
+
+    #[test]
+    fn messages_name_the_system_error_behind_a_failure() {
+        let failed = GitError::Failed {
+            op: "add",
+            exit_code: Some(128),
+            stderr: Diagnostics::read(
+                &b"error: unable to create temporary file: No space left on device\n\
+                   error: notes.txt: failed to insert into database\n"[..],
+            ),
+        };
+        assert_eq!(
+            failed.to_string(),
+            "git_failed (add, exit 128): no storage space"
+        );
+        let spawn = GitError::Spawn {
+            op: "status",
+            kind: io::ErrorKind::NotFound,
+        };
+        assert_eq!(
+            spawn.to_string(),
+            "git_spawn_failed (status): entity not found"
+        );
     }
 
     #[test]

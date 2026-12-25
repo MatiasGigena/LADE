@@ -199,10 +199,7 @@ pub fn freeze(input: &FreezeInput) -> Result<FreezeOut, Rejection> {
     repo.retain(&input.candidate_ref, &commit)
         .map_err(git_rejection)?;
     if let Err(e) = repo.sync_worktree_index(&worktree, &input.git_branch, &commit) {
-        eprintln!(
-            "laded: worktree index not refreshed after freeze: {}",
-            e.code()
-        );
+        eprintln!("laded: worktree index not refreshed after freeze: {e}");
     }
     if tree != captured {
         repo.retain(&format!("{}-tree", input.candidate_ref), &tree)

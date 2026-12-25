@@ -92,8 +92,8 @@ pub fn durability_failure(detail: &str) -> Rejection {
 }
 
 /// The rejection for an artifact store failure, logged with its cause; `detail` says what could
-/// not be done. Content over the store's limit is `limit_reached` and missing content is
-/// `not_found`, so neither asks the user to retry an operation that cannot succeed.
+/// not be done. Content over the store's limit or a full disk is `limit_reached` and missing
+/// content is `not_found`, so neither asks the user to retry an operation that cannot succeed.
 pub fn artifact_rejection(detail: &'static str) -> impl Fn(ArtifactError) -> Rejection {
     move |error| {
         eprintln!("laded: artifact store failed: {error}");
@@ -108,11 +108,23 @@ pub fn artifact_rejection(detail: &'static str) -> impl Fn(ArtifactError) -> Rej
                 SafeAction::Refresh,
                 &format!("{detail}: the retained content is missing"),
             ),
+            ArtifactError::Io { kind, .. } if storage_full(kind) => Rejection::new(
+                ErrorCode::LimitReached,
+                SafeAction::None,
+                &format!("{detail} ({kind})"),
+            ),
             ArtifactError::Io { .. } | ArtifactError::InvalidDigest | ArtifactError::Corrupt => {
                 durability_failure(detail)
             }
         }
     }
+}
+
+fn storage_full(kind: io::ErrorKind) -> bool {
+    matches!(
+        kind,
+        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded
+    )
 }
 
 /// The rejection for a filesystem failure: `detail` with the error's kind, under the code that
@@ -125,9 +137,7 @@ pub fn io_rejection(detail: &'static str) -> impl Fn(io::Error) -> Rejection {
         let (code, action) = match kind {
             io::ErrorKind::NotFound => (ErrorCode::NotFound, SafeAction::Refresh),
             io::ErrorKind::PermissionDenied => (ErrorCode::PermissionDenied, SafeAction::None),
-            io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => {
-                (ErrorCode::LimitReached, SafeAction::None)
-            }
+            kind if storage_full(kind) => (ErrorCode::LimitReached, SafeAction::None),
             _ => return durability_failure(&detail),
         };
         Rejection::new(code, action, &detail)
@@ -234,11 +244,21 @@ pub fn git_rejection(error: GitError) -> Rejection {
         ),
         GitError::StaleRef { .. } => conflict("reference changed concurrently"),
         GitError::WorktreeDirty => conflict("worktree has uncaptured changes"),
-        other => Rejection::new(
-            ErrorCode::DurabilityFailure,
-            SafeAction::Refresh,
-            &format!("git operation failed: {}", other.code()),
-        ),
+        other => {
+            eprintln!("laded: git operation failed: {other}");
+            match other.cause() {
+                Some(kind) if storage_full(kind) => Rejection::new(
+                    ErrorCode::LimitReached,
+                    SafeAction::None,
+                    &format!("git operation failed ({kind})"),
+                ),
+                _ => Rejection::new(
+                    ErrorCode::DurabilityFailure,
+                    SafeAction::Refresh,
+                    &format!("git operation failed: {}", other.code()),
+                ),
+            }
+        }
     }
 }
 
@@ -621,6 +641,21 @@ mod tests {
         assert_eq!(artifact(ArtifactError::NotFound), ErrorCode::NotFound);
         assert_eq!(
             artifact(ArtifactError::Corrupt),
+            ErrorCode::DurabilityFailure
+        );
+        let kind = io::ErrorKind::StorageFull;
+        let full = ArtifactError::Io {
+            stage: "write",
+            kind,
+        };
+        assert_eq!(full.to_string(), "artifact_io (write): no storage space");
+        assert_eq!(artifact(full), ErrorCode::LimitReached);
+        let full = git_rejection(GitError::Io { op: "add", kind });
+        assert_eq!(full.code, ErrorCode::LimitReached);
+        assert_eq!(full.detail, "git operation failed (no storage space)");
+        let kind = io::ErrorKind::BrokenPipe;
+        assert_eq!(
+            git_rejection(GitError::Io { op: "add", kind }).code,
             ErrorCode::DurabilityFailure
         );
     }

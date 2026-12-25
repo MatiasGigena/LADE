@@ -101,11 +101,11 @@ pub fn verify(input: &VerifyInput) -> VerifyOut {
         timestamp: Some(0),
     }) {
         Ok(commit) => commit,
-        Err(e) => return error(&format!("verification copy failed: {}", e.code())),
+        Err(e) => return error(&format!("verification copy failed: {e}")),
     };
     let worktree = match repo.worktree_add(&input.branch, &commit, &input.copy_dir) {
         Ok(worktree) => worktree,
-        Err(e) => return error(&format!("verification copy failed: {}", e.code())),
+        Err(e) => return error(&format!("verification copy failed: {e}")),
     };
     fault::point("verify.copy");
     let result = run_verification(input, tools);

@@ -9,7 +9,7 @@ use std::sync::mpsc;
 
 use lade_core::domain::ids::GitId;
 
-use crate::adapters::git::Repository;
+use crate::adapters::git::{GitError, Repository};
 use crate::supervision::{
     LaunchError, LaunchRequest, SupervisorEvent, WorkerControl, WorkerLauncher,
 };
@@ -47,7 +47,7 @@ pub struct LaunchOut {
 
 #[derive(Debug)]
 pub enum LaunchFailure {
-    Provision(&'static str),
+    Provision(GitError),
     WorktreeOccupied,
     WorktreeMissing,
     SessionDir(io::ErrorKind),
@@ -58,7 +58,7 @@ pub enum LaunchFailure {
 impl fmt::Display for LaunchFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Provision(code) => write!(f, "provision: {code}"),
+            Self::Provision(e) => write!(f, "provision: {e}"),
             Self::WorktreeOccupied => f.write_str("worktree_path_occupied"),
             Self::WorktreeMissing => f.write_str("worktree_missing"),
             Self::SessionDir(kind) => write!(f, "session_dir: {kind}"),
@@ -140,11 +140,11 @@ fn provision(repo: &Repository, wanted: &Provision, path: &Path) -> Result<Strin
         match repo.resolve_ref(&format!("refs/heads/{branch}")) {
             Ok(None) => break,
             Ok(Some(_)) => branch = format!("{base}-{attempt}"),
-            Err(e) => return Err(LaunchFailure::Provision(e.code())),
+            Err(e) => return Err(LaunchFailure::Provision(e)),
         }
     }
     repo.worktree_add(&branch, start, path)
-        .map_err(|e| LaunchFailure::Provision(e.code()))?;
+        .map_err(LaunchFailure::Provision)?;
     Ok(branch)
 }
 

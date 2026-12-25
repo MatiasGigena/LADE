@@ -241,10 +241,7 @@ impl Service {
             )
         });
         Self::persisted("the failed integration journal", oid, journaled);
-        eprintln!(
-            "laded: integration refused objective={oid} code={}",
-            error.code()
-        );
+        eprintln!("laded: integration refused objective={oid} code={error}");
         if let Ok(mut st) = self.obj(oid).cloned() {
             match &error {
                 GitError::TargetMoved { .. } => {
