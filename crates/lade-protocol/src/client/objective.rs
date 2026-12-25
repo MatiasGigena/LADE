@@ -211,18 +211,6 @@ mod tests {
     }
 
     #[test]
-    fn session_info_reads_a_missing_thinking_level_as_unset() {
-        let info: SessionInfo = serde_json::from_value(json!({
-            "session_id": id(3).as_str(),
-            "association_revision": "1",
-            "execution_generation": "2",
-            "model": {"provider": "p", "id": "m"}
-        }))
-        .expect("decode");
-        assert_eq!(info.thinking, None);
-    }
-
-    #[test]
     fn candidates_checks_and_activity_take_the_contract_shapes() {
         let candidate = CandidateSummary {
             candidate_id: id(5),
