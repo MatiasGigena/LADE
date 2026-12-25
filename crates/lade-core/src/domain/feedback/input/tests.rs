@@ -1,18 +1,16 @@
 use super::*;
 use crate::domain::execution::ModelRef;
 use crate::domain::feedback::BlockedReason;
-use crate::domain::feedback::fixtures::{FILE, acceptance, present, reference_for, save_new};
-use crate::domain::inspection::ArtifactDigest;
+use crate::domain::feedback::fixtures::{FILE, acceptance, reference_for, save_new};
 use crate::testing::{
-    active_objective, defined_objective, digest, draft_id, objective_id, session_id,
-    stopped_objective, ts,
+    active_objective, defined_objective, draft_id, objective_id, session_id, stopped_objective, ts,
 };
 
-fn entry<'a>(draft: &'a mut Draft, current: &'a ArtifactDigest) -> BatchEntry<'a> {
+fn entry(draft: &mut Draft) -> BatchEntry<'_> {
     BatchEntry {
         revision: draft.revision(),
         draft,
-        current: present(current, b""),
+        stale: false,
     }
 }
 
@@ -26,20 +24,7 @@ fn accepted_feedback_renders_byte_exact_references() {
         "\tprintln!(\"{é}\");\r\n}",
         "Drop the debug print.",
     );
-    let changed = digest(9);
-    let edited = format!("{FILE}// appended later\n");
-    let mut batch = [
-        BatchEntry {
-            draft: &mut first,
-            revision: Revision::INITIAL,
-            current: present(&changed, edited.as_bytes()),
-        },
-        BatchEntry {
-            draft: &mut second,
-            revision: Revision::INITIAL,
-            current: present(&changed, edited.as_bytes()),
-        },
-    ];
+    let mut batch = [entry(&mut first), entry(&mut second)];
     let input = accept_feedback(
         &objective,
         acceptance(&objective),
@@ -75,24 +60,22 @@ fn any_stale_item_blocks_the_whole_batch() {
     let mut d1 = save_new(&objective, 1, "fn main()", "a");
     let mut d2 = save_new(&objective, 2, "\tlet é", "b");
     let mut d3 = save_new(&objective, 3, "}\r\n", "c");
-    let other = digest(5);
-    let shifted = FILE.replacen("é", "e", 1);
     let before = (d1.clone(), d2.clone(), d3.clone());
     let mut batch = [
         BatchEntry {
             draft: &mut d1,
             revision: Revision::INITIAL,
-            current: present(&other, shifted.as_bytes()),
+            stale: false,
         },
         BatchEntry {
             draft: &mut d2,
             revision: Revision::INITIAL,
-            current: present(&other, shifted.as_bytes()),
+            stale: true,
         },
         BatchEntry {
             draft: &mut d3,
             revision: Revision::INITIAL,
-            current: CurrentContent::Missing,
+            stale: true,
         },
     ];
     let result = accept_feedback(&objective, acceptance(&objective), &mut batch, None, ts(5));
@@ -109,11 +92,10 @@ fn any_stale_item_blocks_the_whole_batch() {
 fn batch_rejects_mismatched_revisions_duplicates_and_foreign_drafts() {
     let (objective, _) = active_objective();
     let mut d1 = save_new(&objective, 1, "fn main()", "a");
-    let same = digest(1);
     let mut batch = [BatchEntry {
         draft: &mut d1,
         revision: Revision::new(2),
-        current: present(&same, b""),
+        stale: false,
     }];
     assert_eq!(
         accept_feedback(&objective, acceptance(&objective), &mut batch, None, ts(5)),
@@ -128,7 +110,7 @@ fn batch_rejects_mismatched_revisions_duplicates_and_foreign_drafts() {
         ))
     );
     let mut empty_body = save_new(&objective, 2, "fn main()", "  ");
-    let mut batch = [entry(&mut empty_body, &same)];
+    let mut batch = [entry(&mut empty_body)];
     assert!(matches!(
         accept_feedback(&objective, acceptance(&objective), &mut batch, None, ts(5)),
         Err(DomainError::InvalidRequest(_))
@@ -136,7 +118,7 @@ fn batch_rejects_mismatched_revisions_duplicates_and_foreign_drafts() {
     let mut record = save_new(&objective, 3, "fn main()", "x").record().clone();
     record.objective_id = objective_id(99);
     let mut foreign = Draft::restore(record).expect("restore");
-    let mut batch = [entry(&mut foreign, &same)];
+    let mut batch = [entry(&mut foreign)];
     assert_eq!(
         accept_feedback(&objective, acceptance(&objective), &mut batch, None, ts(5)),
         Err(DomainError::NotFound("draft"))
@@ -145,11 +127,10 @@ fn batch_rejects_mismatched_revisions_duplicates_and_foreign_drafts() {
 
 #[test]
 fn batch_size_matches_the_wire_contract() {
-    fn entries<'a>(drafts: &'a mut [Draft], same: &'a ArtifactDigest) -> Vec<BatchEntry<'a>> {
-        drafts.iter_mut().map(|draft| entry(draft, same)).collect()
+    fn entries(drafts: &mut [Draft]) -> Vec<BatchEntry<'_>> {
+        drafts.iter_mut().map(entry).collect()
     }
     let (objective, _) = active_objective();
-    let same = digest(1);
     let mut drafts: Vec<Draft> = (0..=256)
         .map(|n| save_new(&objective, 1000 + n, "fn main()", "fix"))
         .collect();
@@ -157,7 +138,7 @@ fn batch_size_matches_the_wire_contract() {
         accept_feedback(
             &objective,
             acceptance(&objective),
-            &mut entries(&mut drafts, &same),
+            &mut entries(&mut drafts),
             None,
             ts(5)
         ),
@@ -165,7 +146,7 @@ fn batch_size_matches_the_wire_contract() {
             "Too many drafts for one submission. Submit fewer at once."
         ))
     );
-    let mut full = entries(&mut drafts[..256], &same);
+    let mut full = entries(&mut drafts[..256]);
     let input = accept_feedback(&objective, acceptance(&objective), &mut full, None, ts(5))
         .expect("a full wire batch is accepted");
     assert_eq!(input.items.len(), 256);
@@ -187,8 +168,7 @@ fn destination_must_match_current_association() {
             ts(4),
         )
         .expect("replace");
-    let same = digest(1);
-    let mut batch = [entry(&mut draft, &same)];
+    let mut batch = [entry(&mut draft)];
     assert_eq!(
         accept_feedback(&objective, old, &mut batch, None, ts(5)),
         Err(DomainError::StaleAssociation)
@@ -308,16 +288,15 @@ fn refusals_name_what_the_lifecycle_needs() {
 #[test]
 fn batch_checks_run_before_anything_is_submitted() {
     let (objective, _) = active_objective();
-    let same = digest(1);
     let mut first = save_new(&objective, 1, "fn main()", "a");
     let mut twin = first.clone();
-    let mut batch = [entry(&mut first, &same), entry(&mut twin, &same)];
+    let mut batch = [entry(&mut first), entry(&mut twin)];
     assert_eq!(
         accept_feedback(&objective, acceptance(&objective), &mut batch, None, ts(5)),
         Err(DomainError::InvalidRequest("draft listed twice"))
     );
     let mut draft = save_new(&objective, 2, "fn main()", "a");
-    let mut batch = [entry(&mut draft, &same)];
+    let mut batch = [entry(&mut draft)];
     assert_eq!(
         accept_feedback(
             &objective,
@@ -334,13 +313,11 @@ fn batch_checks_run_before_anything_is_submitted() {
 #[test]
 fn rendered_feedback_that_outgrows_one_input_is_refused() {
     let (objective, _) = active_objective();
-    let same = digest(1);
     let body = "b".repeat(MAX_TEXT_BYTES / 2);
     let mut drafts: Vec<Draft> = (1..=2)
         .map(|n| save_new(&objective, n, "fn main()", &body))
         .collect();
-    let mut batch: Vec<BatchEntry<'_>> =
-        drafts.iter_mut().map(|draft| entry(draft, &same)).collect();
+    let mut batch: Vec<BatchEntry<'_>> = drafts.iter_mut().map(entry).collect();
     assert_eq!(
         accept_feedback(&objective, acceptance(&objective), &mut batch, None, ts(5)),
         Err(DomainError::LimitReached(

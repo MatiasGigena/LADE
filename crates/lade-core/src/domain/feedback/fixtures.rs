@@ -3,7 +3,7 @@
 
 use super::{Acceptance, Draft, InputMode, SaveDraft, save_draft};
 use crate::domain::ids::Revision;
-use crate::domain::inspection::{ArtifactDigest, CurrentContent, Reference};
+use crate::domain::inspection::Reference;
 use crate::domain::objectives::Objective;
 use crate::testing::{draft_id, input_id, operation_id, reference_at, ts};
 
@@ -46,8 +46,4 @@ pub(super) fn acceptance(objective: &Objective) -> Acceptance {
         association_revision: session.association_revision,
         mode: InputMode::Steer,
     }
-}
-
-pub(super) fn present<'a>(digest: &'a ArtifactDigest, bytes: &'a [u8]) -> CurrentContent<'a> {
-    CurrentContent::Present { digest, bytes }
 }

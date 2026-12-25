@@ -9,9 +9,7 @@ use lade_core::domain::feedback::{
     save_draft,
 };
 use lade_core::domain::ids::{DraftId, InputId, ObjectiveId, OperationId, SessionId};
-use lade_core::domain::inspection::{
-    ArtifactDigest as CoreDigest, CurrentContent, InspectedVersion, Reference,
-};
+use lade_core::domain::inspection::{InspectedVersion, Reference};
 use lade_protocol::client::{
     ClientBody, ClientEnvelope, Draft as WireDraft, DraftCursor, DraftDeleteCommand, DraftList,
     DraftRetargetCommand, DraftSaveCommand, DraftState as WireDraftState, DraftsListQuery, Empty,
@@ -542,25 +540,13 @@ impl Service {
                 drafts.push(st.draft(id).ok_or_else(|| not_found("draft"))?.clone());
                 revisions.push(Revision::new(entry.revision.value()));
             }
-            let digests: Vec<CoreDigest> = drafts
-                .iter()
-                .map(|d| d.record().reference.artifact_digest().clone())
-                .collect();
             let mut batch: Vec<BatchEntry<'_>> = drafts
                 .iter_mut()
                 .zip(revisions)
-                .zip(&digests)
-                .map(|((draft, revision), digest)| {
-                    let current = if stale.get(&draft.id()).copied().unwrap_or(true) {
-                        CurrentContent::Missing
-                    } else {
-                        CurrentContent::Present { digest, bytes: &[] }
-                    };
-                    BatchEntry {
-                        draft,
-                        revision,
-                        current,
-                    }
+                .map(|(draft, revision)| BatchEntry {
+                    stale: stale.get(&draft.id()).copied().unwrap_or(true),
+                    draft,
+                    revision,
                 })
                 .collect();
             let input = accept_feedback(

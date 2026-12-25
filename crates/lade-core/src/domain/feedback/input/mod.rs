@@ -5,7 +5,7 @@ use super::draft::Draft;
 use crate::domain::ids::{
     DraftId, InputId, ObjectiveId, OperationId, Revision, SessionId, Timestamp,
 };
-use crate::domain::inspection::{CurrentContent, MAX_TEXT_BYTES, Reference, Side};
+use crate::domain::inspection::{MAX_TEXT_BYTES, Reference, Side};
 use crate::domain::objectives::{CLOSED, Lifecycle, Objective};
 use crate::error::DomainError;
 
@@ -65,7 +65,8 @@ pub struct Acceptance {
 pub struct BatchEntry<'a> {
     pub draft: &'a mut Draft,
     pub revision: Revision,
-    pub current: CurrentContent<'a>,
+    /// Whether the referenced content changed since the draft was anchored to it.
+    pub stale: bool,
 }
 
 /// Why input (a message or feedback) is refused for an Objective in `lifecycle` (not active).
@@ -198,7 +199,7 @@ pub fn accept_feedback(
     }
     let stale: Vec<DraftId> = batch
         .iter()
-        .filter(|entry| entry.draft.is_stale(entry.current))
+        .filter(|entry| entry.stale)
         .map(|entry| entry.draft.id())
         .collect();
     if !stale.is_empty() {

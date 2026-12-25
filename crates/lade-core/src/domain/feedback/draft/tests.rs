@@ -1,11 +1,9 @@
 use super::*;
-use crate::domain::feedback::fixtures::{
-    FILE, acceptance, present, reference_for, save_new, save_request,
-};
+use crate::domain::feedback::fixtures::{acceptance, reference_for, save_new, save_request};
 use crate::domain::feedback::{BatchEntry, accept_feedback};
 use crate::domain::objectives::Lifecycle;
 use crate::testing::{
-    active_objective, defined_objective, digest, draft_id, input_id, objective_id, session_id,
+    active_objective, defined_objective, draft_id, input_id, objective_id, session_id,
     stopped_objective, ts,
 };
 
@@ -76,11 +74,10 @@ fn draft_cas_save_conflicts_and_never_wraps() {
 fn submitted_drafts_cannot_be_edited_or_deleted() {
     let (objective, _) = active_objective();
     let mut draft = save_new(&objective, 1, "\tlet é", "fix");
-    let current_digest = digest(1);
     let mut batch = [BatchEntry {
         draft: &mut draft,
         revision: Revision::INITIAL,
-        current: present(&current_digest, b""),
+        stale: false,
     }];
     accept_feedback(&objective, acceptance(&objective), &mut batch, None, ts(5)).expect("accepted");
     assert_eq!(
@@ -214,12 +211,11 @@ fn retargeting_readdresses_an_unsent_draft_under_its_revision() {
     assert_eq!(draft.record().destination_session_id, session_id(2));
     assert_eq!(draft.record().body, "fix", "only the destination moves");
 
-    let current = digest(1);
     let mut submitted = save_new(&objective, 2, "\tlet é", "fix");
     let mut batch = [BatchEntry {
         draft: &mut submitted,
         revision: Revision::INITIAL,
-        current: present(&current, b""),
+        stale: false,
     }];
     accept_feedback(&objective, acceptance(&objective), &mut batch, None, ts(5)).expect("accepted");
     assert!(matches!(
@@ -228,22 +224,6 @@ fn retargeting_readdresses_an_unsent_draft_under_its_revision() {
     ));
     assert!(!submitted.is_unsent());
     assert_eq!(submitted.record().updated_at, ts(5));
-}
-
-#[test]
-fn staleness_follows_the_anchored_bytes_not_the_digest_alone() {
-    let (objective, _) = active_objective();
-    let draft = save_new(&objective, 1, "\tlet é", "fix");
-    let same = digest(1);
-    let other = digest(2);
-    assert!(!draft.is_stale(present(&same, b"")), "same artifact");
-    assert!(
-        !draft.is_stale(present(&other, FILE.as_bytes())),
-        "unchanged bytes"
-    );
-    let edited = FILE.replacen('é', "e", 1);
-    assert!(draft.is_stale(present(&other, edited.as_bytes())));
-    assert!(draft.is_stale(CurrentContent::Missing));
 }
 
 #[test]
