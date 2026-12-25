@@ -18,8 +18,8 @@ use adapters_support::{TempDir, commit_all, git, git_os, init_repo, status};
 use lade_core::domain::ids::{GitAlgorithm, GitId};
 use lade_system::adapters::git::{
     ChangeStatus, CommitSpec, FileDiff, GitError, GrepQuery, LineKind, MAX_DIFF_LINES,
-    MergeOutcome, RepoPath, Repository, SquashRequest, Worktree, empty_tree, escape_branch_name,
-    parse_id, unescape_branch_name, validate_branch_name, validate_refname,
+    MergeOutcome, RepoPath, Repository, SquashRequest, Worktree, escape_branch_name, parse_id,
+    unescape_branch_name, validate_branch_name, validate_refname,
 };
 
 fn path(bytes: &[u8]) -> RepoPath {
@@ -227,7 +227,7 @@ fn commit_tree_and_compare_and_swap_refs() {
     ));
     repo.delete_ref_cas(refname, &main).unwrap();
     assert_eq!(repo.resolve_ref(refname).unwrap(), None);
-    let other_format = empty_tree(GitAlgorithm::Sha256);
+    let other_format = parse_id(GitAlgorithm::Sha256, &"1".repeat(64)).unwrap();
     assert!(matches!(
         repo.update_ref_cas(refname, &other_format, None),
         Err(GitError::InvalidId)

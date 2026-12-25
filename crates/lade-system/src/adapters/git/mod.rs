@@ -20,13 +20,13 @@ use command::GitCommand;
 use lade_core::domain::ids::{GitAlgorithm, GitId};
 
 pub use capture::{MAX_SKIPPED_NESTED, WorkingCapture, user_excludes_file};
-pub use command::{Diagnostics, LADE_IDENTITY_EMAIL, LADE_IDENTITY_NAME, STDERR_LIMIT};
+pub use command::{Diagnostics, LADE_IDENTITY_EMAIL, LADE_IDENTITY_NAME};
 pub use diff::{
     ChangeStatus, ChangedFile, DiffLine, FileDiff, Hunk, LineKind, MAX_DIFF_BLOB_BYTES,
     MAX_DIFF_LINES,
 };
 pub use error::{GitError, TargetBusyReason};
-pub use ids::{GitVersion, RepoPath, empty_tree, parse_id};
+pub use ids::{GitVersion, RepoPath, parse_id};
 pub use integrate::{CheckoutInfo, MergeOutcome, SquashOutcome, SquashRequest, TargetCheckout};
 pub use refs::{
     Branch, CommitSpec, escape_branch_name, unescape_branch_name, validate_branch_name,

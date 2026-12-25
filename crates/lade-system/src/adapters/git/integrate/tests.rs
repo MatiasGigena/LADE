@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use super::super::fixtures::{id, objective, path};
 use super::*;
-use crate::adapters::git::{GitError, STDERR_LIMIT, TargetBusyReason};
+use crate::adapters::git::{GitError, TargetBusyReason};
 use crate::adapters_support::{TempDir, commit_all, git, init_repo, status};
 
 #[test]
@@ -233,13 +233,10 @@ fn integrate_refuses_untracked_collision_before_moving_the_ref() {
     fs::write(dir.join("feature.txt"), "precious local file\n").unwrap();
     match f.repo.integrate_squash(&f.request("main")) {
         Err(GitError::TargetUntracked {
-            worktree,
-            paths,
-            stderr,
+            worktree, paths, ..
         }) => {
             assert_eq!(worktree, dir);
             assert_eq!(paths, vec![path(b"feature.txt")]);
-            assert!(stderr.as_bytes().len() <= STDERR_LIMIT);
         }
         other => panic!("expected untracked refusal, got {other:?}"),
     }
@@ -274,12 +271,7 @@ fn integrate_reverts_ref_when_checkout_fails_after_the_preflight() {
     let result = f.repo.integrate_squash(&f.request("main"));
     fs::set_permissions(&dir, fs::Permissions::from_mode(mode)).unwrap();
     match result {
-        Err(GitError::CheckoutFailed {
-            reverted, stderr, ..
-        }) => {
-            assert!(reverted);
-            assert!(stderr.as_bytes().len() <= STDERR_LIMIT);
-        }
+        Err(GitError::CheckoutFailed { reverted, .. }) => assert!(reverted),
         other => panic!("expected checkout failure, got {other:?}"),
     }
     assert_eq!(

@@ -9,7 +9,7 @@ use std::thread::{self, JoinHandle};
 
 use super::GitError;
 
-pub const STDERR_LIMIT: usize = 2048;
+const STDERR_LIMIT: usize = 2048;
 const DEFAULT_STDOUT_LIMIT: usize = 64 << 20;
 const CONFIG_SCAN_LIMIT: usize = 4 << 20;
 const GIT_PROGRAM: &str = "git";
