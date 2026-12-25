@@ -69,6 +69,7 @@ fn variables_need_the_custom_prefix() {
     assert_eq!(variable("${LADE_PROVIDER_KEY}"), Some("LADE_PROVIDER_KEY"));
     assert_eq!(variable("$OPENAI_API_KEY"), None);
     assert_eq!(variable("$LADE_PROVIDER_key"), None);
+    assert_eq!(variable("$LADE_PROVIDER_"), None);
 }
 
 #[test]

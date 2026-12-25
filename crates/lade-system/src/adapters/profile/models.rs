@@ -27,17 +27,23 @@ pub struct CustomProvider {
     pub vars: Vec<String>,
 }
 
+#[must_use]
+pub fn custom_var(name: &str) -> bool {
+    name.strip_prefix(CUSTOM_VAR_PREFIX).is_some_and(|rest| {
+        !rest.is_empty()
+            && name.len() <= 128
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+    })
+}
+
 pub(super) fn variable(value: &str) -> Option<&str> {
     let name = value
         .strip_prefix("${")
         .and_then(|v| v.strip_suffix('}'))
         .or_else(|| value.strip_prefix('$'))?;
-    let valid = name.starts_with(CUSTOM_VAR_PREFIX)
-        && name.len() <= 128
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_');
-    valid.then_some(name)
+    custom_var(name).then_some(name)
 }
 
 pub(super) fn endpoint(url: &str) -> Result<(bool, String, u16), String> {

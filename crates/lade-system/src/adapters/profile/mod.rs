@@ -15,7 +15,7 @@ mod tests;
 
 pub use copy::{ImportReport, Materialized, import, materialize};
 use models::read_models;
-pub use models::{CustomProvider, custom_providers, profile_providers};
+pub use models::{CustomProvider, custom_providers, custom_var, profile_providers};
 
 pub const MAX_EXTENSION_FILES: usize = 256;
 pub const MAX_EXTENSION_BYTES: u64 = 8 << 20;
@@ -23,7 +23,7 @@ const MAX_DEPTH: usize = 8;
 const MAX_COPY_FILES: usize = 2048;
 const MAX_COPY_BYTES: u64 = 32 << 20;
 const MAX_MODELS_JSON: u64 = 1 << 20;
-pub const CUSTOM_VAR_PREFIX: &str = "LADE_PROVIDER_";
+const CUSTOM_VAR_PREFIX: &str = "LADE_PROVIDER_";
 
 const EXTENSION_SUFFIXES: &[&str] = &[".ts", ".js", ".mjs", ".cjs", ".mts", ".cts"];
 
