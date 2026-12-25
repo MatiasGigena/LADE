@@ -46,7 +46,7 @@ function messageText(message: SessionMessage): string {
   return message.content.map(part => part.type === "text" ? part.text : `[${part.type}]`).join("\n");
 }
 
-interface Block { itemId: Id; role: ActivityRole; title: string; sent: number; carry: string; capped: boolean }
+interface Block { itemId: Id; sent: number; carry: string; capped: boolean }
 
 interface Tool { itemId: Id; name: string; title: string; args: string }
 
@@ -116,9 +116,9 @@ export class ActivityMapper {
     const existing = this.blocks.get(index);
 
     if (existing) return existing;
-    const created: Block = { itemId: newId(), role, title: role === "thinking" ? "Thinking" : "Assistant", sent: 0, carry: "", capped: false };
+    const created: Block = { itemId: newId(), sent: 0, carry: "", capped: false };
     this.blocks.set(index, created);
-    this.item(created.itemId, role, created.title, "", false);
+    this.item(created.itemId, role, role === "thinking" ? "Thinking" : "Assistant", "", false);
 
     return created;
   }

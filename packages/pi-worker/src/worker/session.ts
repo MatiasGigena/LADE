@@ -233,7 +233,6 @@ export class SessionHost {
 
     if (this.thinking !== undefined && session.thinkingLevel !== this.thinking) session.setThinkingLevel(this.thinking);
     this.announceChange(this.reason);
-    this.reason = "start";
   }
 
   /** Sends `worker.ready`, then the first `session.changed` and `resources.loaded`. */
@@ -452,9 +451,7 @@ export class SessionHost {
     this.reason = reason;
     const outcome = await replace();
 
-    if (!outcome.cancelled) return;
-    this.reason = "start";
-    throw new Error(`${reason} was cancelled by an extension`);
+    if (outcome.cancelled) throw new Error(`${reason} was cancelled by an extension`);
   }
 
   private async configure(runtime: AgentSessionRuntime, model: Model, thinking: ThinkingLevel): Promise<void> {

@@ -18,8 +18,7 @@ const DELTA_OVERHEAD = 128;
 /** A service frame the decoder rejected: a protocol violation, unlike a `WireError` raised for the worker's own frames. */
 export class InboundError extends Error {
   readonly name = "InboundError";
-  readonly code: WireCode;
-  constructor(code: WireCode) { super(`rejected inbound frame (${code})`); this.code = code; }
+  constructor(code: WireCode) { super(`rejected inbound frame (${code})`); }
 }
 
 /** Runs one decoder step; a `WireError` it throws becomes an `InboundError`, a protocol violation of the service's frame. */
