@@ -8,7 +8,6 @@ use super::model::{Attention, ObjectiveId, ObjectiveSummary};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AttentionRequest {
     pub objective_id: ObjectiveId,
-    pub attention: Attention,
     pub title: String,
     pub body: String,
 }
@@ -68,7 +67,6 @@ fn request_for(objective: &ObjectiveSummary) -> AttentionRequest {
     };
     AttentionRequest {
         objective_id: objective.objective_id.clone(),
-        attention: objective.attention,
         title,
         body,
     }
