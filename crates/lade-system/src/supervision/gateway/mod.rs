@@ -173,11 +173,6 @@ impl Gateway {
     }
 
     #[must_use]
-    pub fn socket_path(&self) -> &Path {
-        &self.socket
-    }
-
-    #[must_use]
     pub fn active_connections(&self) -> usize {
         self.shared.active.load(Ordering::SeqCst)
     }
@@ -337,9 +332,6 @@ fn open_upstream(target: &Target, shared: &Shared) -> Result<TcpStream, Refusal>
             })?
             .collect(),
     };
-    if addrs.is_empty() {
-        return Err(unreachable);
-    }
     if !rule.allow_private && addrs.iter().any(|a| is_non_public(a.ip())) {
         return Err(private);
     }
