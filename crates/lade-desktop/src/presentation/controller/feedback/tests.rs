@@ -338,6 +338,62 @@ fn a_ready_batch_is_submitted_to_its_session_in_the_chosen_mode() {
 }
 
 #[test]
+fn a_draft_for_an_earlier_session_blocks_the_batch_until_it_is_readdressed() {
+    let (controller, sink) = setup();
+    let id = submittable(&controller);
+    let draft_id = DraftId::new(test_fixture::SAVED_DRAFT);
+    let new_session = SessionId::new("forked");
+    controller.store.update(|s| {
+        if let Some(Load::Loaded(detail)) = s.details.get_mut(&id) {
+            let session = detail.session.as_mut().expect("fixture session");
+            session.session_id = new_session.clone();
+            session.association_revision += 1;
+        }
+        ((), Vec::new())
+    });
+    let batch = controller.feedback_batch().unwrap();
+    assert_eq!(
+        batch.blockers,
+        [
+            "1 draft is addressed to an earlier Agent Session. Address it to the current one or remove it."
+        ]
+    );
+    sink.intents.borrow_mut().clear();
+    controller.retarget_draft(&draft_id);
+    let destination = batch.destination.expect("session");
+    assert_eq!(
+        sink.intents.borrow().as_slice(),
+        [Intent::RetargetDraft {
+            objective_id: id.clone(),
+            draft_id: draft_id.clone(),
+            expected_revision: 3,
+            destination_session_id: new_session.clone(),
+            association_revision: destination.association_revision,
+        }]
+    );
+    let readdressed = {
+        let state = controller.store.state();
+        let editor = &state.drafts[&id][0];
+        Draft {
+            id: draft_id,
+            objective_id: id.clone(),
+            destination_session_id: new_session,
+            reference: editor.reference.clone(),
+            body: editor.body.clone(),
+            revision: 4,
+            state: DraftState::Unsent,
+            stale: false,
+            input_id: None,
+        }
+    };
+    controller
+        .store
+        .apply(StoreUpdate::DraftChanged(readdressed));
+    let batch = controller.feedback_batch().unwrap();
+    assert_eq!(batch.blockers, Vec::<String>::new());
+}
+
+#[test]
 fn a_batch_waits_for_the_connection_and_for_unsaved_text() {
     let (controller, sink) = setup();
     submittable(&controller);

@@ -86,6 +86,7 @@ Bodies (`ClientBody`): `hello` (both; version declaration, never authentication)
 | `execution.cancel` / `execution.resume` | command | `ObjectiveSelector` | `ObjectiveDetail` |
 | `message.send` | command | `MessageSendCommand` | `InputSummary` |
 | `draft.save` | command | `DraftSaveCommand` (`expected_revision` `0` creates) | `Draft` |
+| `draft.retarget` | command | `DraftRetargetCommand {draft_id, expected_revision, destination_session_id, association_revision}` | `Draft` |
 | `draft.delete` | command | `DraftDeleteCommand` | `Empty` |
 | `feedback.submit` | command | `FeedbackSubmitCommand` (1..=256 drafts) | `InputSummary` |
 | `review.freeze` | command | `ObjectiveSelector` | `CandidateSummary` |

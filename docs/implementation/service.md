@@ -289,6 +289,10 @@ a reused `request_id` with different content is `duplicate_conflict`):
   recovered `operation.get` outcome. This includes the larger future submitted shape and maximum revision/event
   counters. An unrepresentable draft is rejected `limit_reached` before changing the saved draft; its previous
   durable text remains available. The bound comes from the existing 1 MiB wire frame, not an aggregate draft quota.
+- `draft.retarget`: readdresses an unsent draft (core CAS, a new saved revision) to the session the developer
+  confirmed, which must be the current one (`stale_association` otherwise). A fork, clone or import leaves the
+  drafts of the replaced session addressed to it; nothing readdresses them implicitly. The saved revisions keep
+  text and reference but not the previous session.
 - `feedback.submit`: association/lifecycle/revisions checked, then a fresh capture recomputes the stale rule for
   every item against current content (new side: working tree; old side: target commit). Any stale item rejects the
   whole batch `stale_reference` listing the stale draft ids; otherwise acceptance, submitted drafts and outcome are

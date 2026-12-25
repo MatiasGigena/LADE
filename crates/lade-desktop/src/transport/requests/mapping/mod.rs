@@ -300,6 +300,21 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
                 surface: Some(S::Drafts),
             },
         ),
+        I::RetargetDraft {
+            objective_id,
+            draft_id,
+            expected_revision,
+            destination_session_id,
+            association_revision,
+        } => (
+            Request::DraftRetarget(wire::DraftRetargetCommand {
+                draft_id: id(draft_id.as_str(), "draft id")?,
+                expected_revision: Counter::new(*expected_revision),
+                destination_session_id: id(destination_session_id.as_str(), "session id")?,
+                association_revision: Counter::new(*association_revision),
+            }),
+            command(objective_id, S::Drafts),
+        ),
         I::DeleteDraft {
             draft_id,
             expected_revision,

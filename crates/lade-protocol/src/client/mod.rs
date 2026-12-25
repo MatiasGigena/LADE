@@ -44,12 +44,12 @@ mod vocabulary;
 
 pub use commands::{
     ActivityPageQuery, CandidateCommand, ChangesListQuery, DiffGetQuery, DraftCursor,
-    DraftDeleteCommand, DraftSaveCommand, DraftsListQuery, ExecutionStartCommand,
-    FeedbackSubmitCommand, FileReadQuery, InputsListQuery, MessageSendCommand,
-    ObjectiveCleanupCommand, ObjectiveCreateCommand, ObjectiveDeleteHistoryCommand,
-    ObjectiveSelector, ObjectiveUpdateIntentCommand, OperationGetQuery, ReviewApproveCommand,
-    ReviewIntegrateCommand, ReviewVerifyCommand, SearchQuery, ServiceStopCommand,
-    SettingsUpdateCommand, WorkspaceOpenCommand,
+    DraftDeleteCommand, DraftRetargetCommand, DraftSaveCommand, DraftsListQuery,
+    ExecutionStartCommand, FeedbackSubmitCommand, FileReadQuery, InputsListQuery,
+    MessageSendCommand, ObjectiveCleanupCommand, ObjectiveCreateCommand,
+    ObjectiveDeleteHistoryCommand, ObjectiveSelector, ObjectiveUpdateIntentCommand,
+    OperationGetQuery, ReviewApproveCommand, ReviewIntegrateCommand, ReviewVerifyCommand,
+    SearchQuery, ServiceStopCommand, SettingsUpdateCommand, WorkspaceOpenCommand,
 };
 pub use envelope::{ClientBody, ClientEnvelope, Direction, Scope};
 pub use event::{ActivityAppended, ActivityDelta, EventFrame, ServiceNotice, WorktreeChanged};
@@ -218,6 +218,7 @@ requests! {
     ExecutionResume = "execution.resume", Command, ObjectiveSelector => Box<ObjectiveDetail>;
     MessageSend = "message.send", Command, MessageSendCommand => InputSummary;
     DraftSave = "draft.save", Command, DraftSaveCommand => Draft;
+    DraftRetarget = "draft.retarget", Command, DraftRetargetCommand => Draft;
     DraftDelete = "draft.delete", Command, DraftDeleteCommand => Empty;
     FeedbackSubmit = "feedback.submit", Command, FeedbackSubmitCommand => InputSummary;
     ReviewFreeze = "review.freeze", Command, ObjectiveSelector => CandidateSummary;

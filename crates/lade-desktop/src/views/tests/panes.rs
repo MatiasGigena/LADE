@@ -8,7 +8,8 @@ use crate::presentation::state::agent_session::{
     AgentSessionUpdate, SessionTree, TreeEntryKind, TreeNode,
 };
 use crate::presentation::state::model::{
-    ActivityItem, ActivityItemId, ActivityRole, ConnectionState, ObjectiveId, Timestamp,
+    ActivityItem, ActivityItemId, ActivityRole, ConnectionState, Load, ObjectiveId, SessionId,
+    Timestamp,
 };
 use crate::presentation::state::store::{InspectorTab, MainView, PresentationState};
 use crate::presentation::test_fixture;
@@ -148,6 +149,36 @@ fn the_inspector_tabs_show_the_objective_its_checks_and_its_drafts() {
         });
         assert_eq!(app.inspector.pages.current_page(), Some(2));
         assert!(!shows(&app.inspector.root, "npm test"));
+        app.window.close();
+    });
+}
+
+#[test]
+#[ignore = "requires a graphical display"]
+fn drafts_of_a_replaced_session_offer_to_address_the_current_one() {
+    gtk::test_synced(|| {
+        let (app, sink) = connected(1440, 900);
+        app.controller.set_inspector_tab(InspectorTab::Feedback);
+        let offer = || button_named(&app.inspector.root, "Address to current session");
+        settle_until("the feedback tab is shown", || {
+            shows(&app.inspector.root, "Submit feedback")
+        });
+        assert!(offer().is_none());
+        app.store.update(|s| {
+            let id = ObjectiveId::new(test_fixture::MAIN_OBJECTIVE);
+            if let Some(Load::Loaded(detail)) = s.details.get_mut(&id) {
+                detail.session.as_mut().expect("session").session_id = SessionId::new("forked");
+            }
+            ((), vec![Change::Detail(id)])
+        });
+        settle_until("the drafts offer the new session", || offer().is_some());
+        offer().expect("offer").emit_clicked();
+        assert!(
+            sink.intents
+                .borrow()
+                .iter()
+                .any(|i| matches!(i, Intent::RetargetDraft { .. }))
+        );
         app.window.close();
     });
 }

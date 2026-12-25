@@ -295,8 +295,9 @@ commits and branch changes are LADE's (freeze and integrate). The prompt starts 
    service (each shows whether its latest edit is saved: *Saved* appears only after the service confirmed that
    edit; a refused save shows *Save failed* with *Retry*) and survive closing the window. **Submit** sends all selected drafts together to the identified
    Agent Session after you confirm the destination. If any referenced text changed since you selected it, the
-   **whole batch** is refused as stale and nothing is sent; re-select and resubmit. Feedback is guidance, never
-   approval.
+   **whole batch** is refused as stale and nothing is sent; re-select and resubmit. After a fork, clone or import,
+   drafts you already saved stay addressed to the earlier session and block the batch until you choose *Address to
+   current session* on each, or remove them. Feedback is guidance, never approval.
 3. **Freeze.** When the work looks ready, *Freeze* stops the agent and records an immutable **candidate**. *Return
    for revision* goes back to work (and invalidates an approval); comparing a later candidate with an earlier one
    shows exactly what the revision changed.

@@ -145,6 +145,7 @@ impl Service {
             Request::ObjectiveUpdateIntent(cmd) => self.objective_update_intent(&mut ctx, &cmd),
             Request::SettingsUpdate(cmd) => self.settings_update(&mut ctx, cmd),
             Request::DraftSave(cmd) => self.draft_save(&mut ctx, &cmd),
+            Request::DraftRetarget(cmd) => self.draft_retarget(&mut ctx, &cmd),
             Request::DraftDelete(cmd) => self.draft_delete(&mut ctx, &cmd),
             Request::MessageSend(cmd) => return self.message_send(ctx, &cmd),
             Request::FeedbackSubmit(cmd) => return self.feedback_submit(ctx, cmd),

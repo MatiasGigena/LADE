@@ -182,6 +182,7 @@ impl Inspector {
                 Change::Detail(id) if mine(id) => {
                     (overview, evidence, submit) = (true, true, true);
                     self.render_drafts_refusal();
+                    self.render_addresses();
                 }
                 Change::Drafts(id) if mine(id) => {
                     drafts = true;
@@ -189,6 +190,7 @@ impl Inspector {
                 }
                 Change::DraftStatus(id) => {
                     self.render_draft_status(id);
+                    self.render_addresses();
                     submit = true;
                 }
                 Change::InspectorTab => self.sync_tab(),

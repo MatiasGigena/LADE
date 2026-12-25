@@ -173,6 +173,16 @@ fn review_intents() -> Vec<(Intent, Option<RequestName>)> {
             Some(N::DraftSave),
         ),
         (
+            I::RetargetDraft {
+                objective_id: oid(),
+                draft_id: DraftId::new(D),
+                expected_revision: 2,
+                destination_session_id: SessionId::new(S),
+                association_revision: 2,
+            },
+            Some(N::DraftRetarget),
+        ),
+        (
             I::DeleteDraft {
                 draft_id: DraftId::new(D),
                 expected_revision: 2,
@@ -438,6 +448,7 @@ fn every_intent() -> Vec<(Intent, Option<RequestName>)> {
             | I::Resume { .. }
             | I::SendMessage { .. }
             | I::SaveDraft { .. }
+            | I::RetargetDraft { .. }
             | I::DeleteDraft { .. }
             | I::SubmitFeedback { .. }
             | I::Freeze { .. }

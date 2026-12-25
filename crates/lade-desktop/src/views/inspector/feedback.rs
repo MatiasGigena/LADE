@@ -26,6 +26,9 @@ pub(super) struct DraftWidgets {
     reference: gtk::Label,
     excerpt: gtk::Label,
     stale: gtk::Box,
+    /// Shown while the draft is addressed to an earlier session, with the way to readdress it.
+    misaddressed: gtk::Box,
+    retarget: gtk::Button,
     view: gtk::TextView,
     input: Rc<widgets::LimitedInput>,
     /// The save state beside the draft's actions, or above them when it needs the width.
@@ -117,6 +120,7 @@ impl Inspector {
         for editor in &editors {
             self.render_draft_status(&editor.draft_id);
         }
+        self.render_addresses();
     }
 
     fn draft_widgets(self: &Rc<Self>, draft_id: &DraftId) -> DraftWidgets {
@@ -130,6 +134,8 @@ impl Inspector {
         let stale = vbox(0);
         root.append(&stale);
         let view = gtk::TextView::new();
+        let (misaddressed, retarget) = self.misaddressed_notice(draft_id, &view);
+        root.append(&misaddressed);
         set_focus_key(&view, &format!("draft:{}", draft_id.as_str()));
         let input = widgets::LimitedInput::new(&view, TEXT_LIMIT, "this feedback draft");
         root.append(&input.field(&widgets::bounded_text(&view, 88, 200)));
@@ -158,11 +164,55 @@ impl Inspector {
             reference,
             excerpt,
             stale,
+            misaddressed,
+            retarget,
             view,
             input,
             footer,
             status,
             actions,
+        }
+    }
+
+    fn misaddressed_notice(
+        &self,
+        draft_id: &DraftId,
+        view: &gtk::TextView,
+    ) -> (gtk::Box, gtk::Button) {
+        let notice = vbox(space::TIGHT);
+        notice.append(&inline_message(
+            MessageKind::Warning,
+            "This draft is addressed to an earlier Agent Session.",
+            None,
+        ));
+        let retarget = widgets::button("Address to current session", &["quiet"]);
+        retarget.set_halign(gtk::Align::Start);
+        set_focus_key(&retarget, &format!("retarget:{}", draft_id.as_str()));
+        let controller = self.controller.clone();
+        let id = draft_id.clone();
+        let view = view.clone();
+        retarget.connect_clicked(move |_| {
+            // The notice disappears once the service confirms, so focus moves off it first.
+            view.grab_focus();
+            controller.retarget_draft(&id);
+        });
+        notice.append(&retarget);
+        (notice, retarget)
+    }
+
+    /// Shows which drafts the Objective's current session no longer matches.
+    pub(super) fn render_addresses(&self) {
+        let state = self.controller.store.state();
+        for editor in state.drafts.values().flatten() {
+            if let Some(w) = self.drafts.borrow().get(&editor.draft_id) {
+                w.misaddressed.set_visible(
+                    state
+                        .detail(&editor.objective_id)
+                        .and_then(|d| d.session.as_ref())
+                        .is_some_and(|s| editor.is_misaddressed(&s.session_id)),
+                );
+                w.retarget.set_sensitive(editor.is_saved());
+            }
         }
     }
 

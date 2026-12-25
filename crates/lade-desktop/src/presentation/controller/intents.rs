@@ -103,6 +103,13 @@ pub enum Intent {
         reference: Reference,
         body: String,
     },
+    RetargetDraft {
+        objective_id: ObjectiveId,
+        draft_id: DraftId,
+        expected_revision: u64,
+        destination_session_id: SessionId,
+        association_revision: u64,
+    },
     DeleteDraft {
         draft_id: DraftId,
         expected_revision: u64,
@@ -250,6 +257,7 @@ impl Intent {
             Self::Resume { .. } => "Resume",
             Self::SendMessage { .. } => "Send message",
             Self::SaveDraft { .. } => "Save draft",
+            Self::RetargetDraft { .. } => "Address draft to current session",
             Self::DeleteDraft { .. } => "Delete draft",
             Self::SubmitFeedback { .. } => "Submit feedback",
             Self::Freeze { .. } => "Freeze for review",

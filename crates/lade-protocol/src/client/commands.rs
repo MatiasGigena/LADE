@@ -89,6 +89,12 @@ wire_struct!(DraftSaveCommand {
     reference: Reference,
     body: String,
 });
+wire_struct!(DraftRetargetCommand {
+    draft_id: Id,
+    expected_revision: Counter,
+    destination_session_id: Id,
+    association_revision: Counter,
+});
 wire_struct!(DraftDeleteCommand {
     draft_id: Id,
     expected_revision: Counter,

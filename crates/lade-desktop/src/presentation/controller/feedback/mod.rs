@@ -20,6 +20,8 @@ pub struct BatchItem {
     pub reference_details: String,
     pub body: String,
     pub stale: bool,
+    /// Addressed to a session the Objective no longer uses.
+    pub misaddressed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -198,6 +200,35 @@ impl Controller {
         Ok(())
     }
 
+    /// Readdresses a saved draft to the Objective's current Agent Session.
+    pub fn retarget_draft(&self, draft_id: &DraftId) {
+        let intent = {
+            let state = self.store.state();
+            let Some(editor) = state
+                .drafts
+                .values()
+                .flatten()
+                .find(|d| &d.draft_id == draft_id)
+            else {
+                return;
+            };
+            let Some(session) = state
+                .detail(&editor.objective_id)
+                .and_then(|d| d.session.as_ref())
+            else {
+                return;
+            };
+            Intent::RetargetDraft {
+                objective_id: editor.objective_id.clone(),
+                draft_id: draft_id.clone(),
+                expected_revision: editor.durable_revision(),
+                destination_session_id: session.session_id.clone(),
+                association_revision: session.association_revision,
+            }
+        };
+        self.emit(intent);
+    }
+
     pub fn set_feedback_mode(&self, mode: DeliveryMode) {
         let Some(id) = self.selected() else { return };
         self.store.update(|s| {
@@ -216,6 +247,7 @@ impl Controller {
             .get(id)
             .map_or(DeliveryMode::Steer, |u| u.feedback_mode);
         let connected = state.connection.is_connected();
+        let destination = detail.and_then(|d| d.session.clone());
         let mut items: Vec<BatchItem> = state
             .unsent_drafts(id)
             .filter(|d| d.durable_revision() > 0 || !d.body.is_empty())
@@ -226,11 +258,13 @@ impl Controller {
                 reference_details: format::reference_details(&d.reference, detail),
                 body: d.body.clone(),
                 stale: d.stale,
+                misaddressed: destination
+                    .as_ref()
+                    .is_some_and(|s| d.is_misaddressed(&s.session_id)),
             })
             .collect();
         let deferred = items.len().saturating_sub(MAX_FEEDBACK_BATCH);
         items.truncate(MAX_FEEDBACK_BATCH);
-        let destination = detail.and_then(|d| d.session.clone());
         let mut blockers = Vec::new();
         let explained = !connected || destination.is_none() || items.is_empty();
         if !connected {
@@ -264,6 +298,16 @@ impl Controller {
             }
             n => blockers.push(format!(
                 "{n} drafts are out of date. Remove them to submit feedback."
+            )),
+        }
+        match items.iter().filter(|i| i.misaddressed).count() {
+            0 => {}
+            1 => blockers.push(
+                "1 draft is addressed to an earlier Agent Session. Address it to the current one or remove it."
+                    .to_owned(),
+            ),
+            n => blockers.push(format!(
+                "{n} drafts are addressed to an earlier Agent Session. Address them to the current one or remove them."
             )),
         }
         if state

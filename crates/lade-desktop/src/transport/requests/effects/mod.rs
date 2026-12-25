@@ -114,7 +114,9 @@ pub fn reply_effects(context: &Context, data: &ReplyData) -> Effects {
                 input,
             });
         }
-        ReplyData::DraftSave(d) => updates.push(StoreUpdate::DraftChanged(convert::draft(d))),
+        ReplyData::DraftSave(d) | ReplyData::DraftRetarget(d) => {
+            updates.push(StoreUpdate::DraftChanged(convert::draft(d)))
+        }
         ReplyData::DraftDelete(_) => match context {
             Context::DraftDelete { draft_id, .. } => updates.push(StoreUpdate::DraftDeleted {
                 draft_id: draft_id.clone(),
@@ -186,17 +188,19 @@ pub fn reply_effects(context: &Context, data: &ReplyData) -> Effects {
 /// The effects of a command outcome recovered after the connection dropped, when they differ
 /// from [`reply_effects`]; this is the one place that decides which recovered replies are stale.
 ///
-/// A draft save or an accepted input carries its record as it was when the command completed,
-/// while pages and events loaded since may already hold a later state of it, even at the same
-/// draft revision. That record is left out and reloaded from current service state instead.
+/// A saved or readdressed draft or an accepted input carries its record as it was when the
+/// command completed, while pages and events loaded since may already hold a later state of it,
+/// even at the same draft revision. That record is left out and reloaded from current service state instead.
 /// Every other outcome (`None`) is applied like a current reply: a deletion is final, and the
 /// store drops an Objective older than the one it already holds.
 pub fn recovered_effects(context: &Context, data: &ReplyData) -> Option<Effects> {
     let mut effects = command_settled(context);
     match data {
-        ReplyData::DraftSave(draft) => effects.follow_ups.push(Intent::LoadDrafts {
-            objective_id: ObjectiveId::new(draft.objective_id.as_str()),
-        }),
+        ReplyData::DraftSave(draft) | ReplyData::DraftRetarget(draft) => {
+            effects.follow_ups.push(Intent::LoadDrafts {
+                objective_id: ObjectiveId::new(draft.objective_id.as_str()),
+            })
+        }
         ReplyData::MessageSend(input) | ReplyData::FeedbackSubmit(input) => {
             let objective_id = ObjectiveId::new(input.objective_id.as_str());
             consumed_drafts(context, &objective_id, &mut effects);

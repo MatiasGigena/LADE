@@ -489,7 +489,9 @@ impl Core {
     /// record this reply changed.
     fn observe_reply(&mut self, context: &Context, data: &ReplyData) {
         match data {
-            ReplyData::DraftSave(draft) => self.draft_changed(convert::draft(draft)),
+            ReplyData::DraftSave(draft) | ReplyData::DraftRetarget(draft) => {
+                self.draft_changed(convert::draft(draft))
+            }
             ReplyData::DraftDelete(_) => {
                 if let Context::DraftDelete { draft_id, .. } = context {
                     for pages in self.draft_pages.values_mut() {
