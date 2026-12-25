@@ -290,18 +290,8 @@ impl Drop for ExtraThreads {
 #[test]
 fn probe_succeeds_while_the_user_runs_more_processes_than_the_limit() {
     let Some(tools) = sandbox_tools() else { return };
-    let busy = ExtraThreads::spawn(usize::try_from(Limits::WORKER.processes).unwrap() + 64);
+    let _busy = ExtraThreads::spawn(usize::try_from(Limits::WORKER.processes).unwrap() + 64);
     sandbox_available(&tools).expect("sandbox available");
-    drop(busy);
-    let spec = SandboxSpec::new(vec!["/bin/true".into()], Path::new("/"), Limits::WORKER).unwrap();
-    let command = spec.command(&tools).unwrap();
-    let args: Vec<_> = command.command().get_args().collect();
-    assert!(
-        !args
-            .iter()
-            .any(|a| a.to_string_lossy().starts_with("--nproc")),
-        "{args:?}"
-    );
 }
 
 /// Prints the process limit (soft/hard), forks until refused, then tries to raise the limit.
@@ -413,9 +403,8 @@ fn network_is_unreachable() {
     let outcome = run(
         &tools,
         &sh_spec(
-            "if command -v bash >/dev/null; then \
-               bash -c 'exec 3<>/dev/tcp/1.1.1.1/80' && echo CONNECTED; \
-             fi; cat /proc/net/route | wc -l",
+            "bash -c 'exec 3<>/dev/tcp/1.1.1.1/80' && echo CONNECTED; \
+             cat /proc/net/route | wc -l",
             tmp.path(),
         ),
     );

@@ -133,9 +133,9 @@ namespace (all capabilities are dropped in any case), every descendant inherits 
 bwrap from `prlimit`, and nested user namespaces are disabled (`--disable-userns`, seccomp). Each sandbox gets its
 own 512; the Objective-wide cap is `pids.max`, applied only with a delegated cgroup. Evidence:
 `adapters_sandbox.rs::probe_succeeds_while_the_user_runs_more_processes_than_the_limit` (the probe runs while the test
-process holds 576 extra threads; no `--nproc` reaches `prlimit`) and
-`process_limit_is_enforced_inside_the_sandbox_and_cannot_be_raised` (limit 32 with 64 extra host threads: soft and
-hard are 32, forks stop with `EAGAIN` below 32, raising it fails).
+process holds 576 extra threads), `limits.rs::prlimit_arguments_name_each_limit_and_cpu_only_when_set` (no `--nproc`)
+and `process_limit_is_enforced_inside_the_sandbox_and_cannot_be_raised` (limit 32 with 64 extra host threads: soft
+and hard are 32, forks stop with `EAGAIN` below 32, raising it fails).
 
 ### cgroup v2 placement
 
