@@ -189,17 +189,9 @@ pub fn inputs_page(objective_id: &ObjectiveId, after: Option<Counter>) -> Result
 pub fn start_point(start: &StartPoint) -> Result<wire::Start, Invalid> {
     match start {
         StartPoint::Target => Ok(wire::Start::Target),
-        StartPoint::Commit(hex) => {
-            let hex = hex.trim().to_ascii_lowercase();
-            if !matches!(hex.len(), 40 | 64) {
-                return Err(Invalid(
-                    "start commit must be 40 or 64 hex characters".into(),
-                ));
-            }
-            GitId::from_hex(&hex)
-                .map(|commit| wire::Start::Commit { commit })
-                .map_err(|_| Invalid("start commit is not hexadecimal".into()))
-        }
+        StartPoint::Commit(hex) => GitId::from_hex(hex)
+            .map(|commit| wire::Start::Commit { commit })
+            .map_err(|_| Invalid::new("start commit")),
     }
 }
 

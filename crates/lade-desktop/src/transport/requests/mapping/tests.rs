@@ -102,7 +102,7 @@ fn workspace_and_load_intents() -> Vec<(Intent, Option<RequestName>)> {
                     acceptance: String::new(),
                 },
                 integration_target: "main".into(),
-                start: StartPoint::Commit("A".repeat(40)),
+                start: StartPoint::Commit("a".repeat(40)),
             },
             Some(N::ObjectiveCreate),
         ),
