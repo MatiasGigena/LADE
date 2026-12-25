@@ -490,8 +490,7 @@ process.stdin.once('data', () => {
 });
 ";
 
-fn violation(frame: &str) -> (Vec<WorkerEvent>, Vec<u32>, Fixture) {
-    let node = prerequisites().expect("checked by caller");
+fn violation(node: PathBuf, frame: &str) -> (Vec<WorkerEvent>, Vec<u32>, Fixture) {
     let fx = Fixture::new("violation");
     let launcher =
         default_launcher(fx.probe_config(node, &VIOLATOR.replace("__FRAME__", frame))).unwrap();
@@ -511,12 +510,10 @@ fn violation(frame: &str) -> (Vec<WorkerEvent>, Vec<u32>, Fixture) {
 
 #[test]
 fn service_body_from_worker_is_a_violation_and_kills_the_sandbox() {
-    if prerequisites().is_none() {
-        return;
-    }
+    let Some(node) = prerequisites() else { return };
     let frame =
         r"JSON.stringify({ protocol: 1, bundle: '0.2.0', body: { kind: 'worker.shutdown' } })";
-    let (seen, pids, fx) = violation(frame);
+    let (seen, pids, fx) = violation(node, frame);
     assert!(
         matches!(seen[0], WorkerEvent::Body(WorkerBody::Ready { .. })),
         "{seen:?}"
@@ -546,10 +543,9 @@ fn service_body_from_worker_is_a_violation_and_kills_the_sandbox() {
 
 #[test]
 fn malformed_frame_is_a_violation() {
-    if prerequisites().is_none() {
-        return;
-    }
+    let Some(node) = prerequisites() else { return };
     let (seen, _, _) = violation(
+        node,
         r#"'{"protocol":1,"bundle":"0.2.0","body":{"kind":"turn.state","state":"busy"}}'"#,
     );
     assert!(
