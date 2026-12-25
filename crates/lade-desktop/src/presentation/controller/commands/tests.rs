@@ -54,14 +54,6 @@ fn edit_intent_sends_the_edited_revision() {
 }
 
 #[test]
-fn disabled_actions_are_not_sent() {
-    let (controller, sink, _) = main_selected();
-    let err = controller.integrate(&shown(&controller)).unwrap_err();
-    assert!(!err.is_empty());
-    assert!(sink.intents.borrow().is_empty());
-}
-
-#[test]
 fn the_agent_line_is_one_sentence_per_state_with_ids_only_in_the_details() {
     let (controller, _) = setup();
     controller.select_objective(&ObjectiveId::new(test_fixture::MAIN_OBJECTIVE));

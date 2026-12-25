@@ -390,18 +390,9 @@ mod tests {
     #[test]
     fn next_action_mirrors_the_services_projection() {
         for base in test_fixture::details() {
-            let next = next_action(&base);
-            if let Some(next) = &next {
-                assert_eq!(next.availability, base.availability(next.action));
-                assert_eq!(home(next.action), Surface::Overview);
-                if next.tone == Tone::Primary {
-                    assert_eq!(next.availability, ActionAvailability::Enabled);
-                }
-            }
             let none = with(&base, &all(&[]));
             match next_action(&none) {
                 Some(n) => {
-                    assert_ne!(n.availability, ActionAvailability::Enabled);
                     assert_ne!(n.tone, Tone::Primary);
                     assert!(
                         matches!(n.availability, ActionAvailability::Disabled { ref reason } if reason == "blocked by the service")

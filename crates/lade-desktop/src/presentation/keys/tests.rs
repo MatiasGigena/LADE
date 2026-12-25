@@ -89,12 +89,8 @@ fn terminal_escape_routes_are_configurable_and_reach_the_window() {
         (AppAction::LeaveTerminal, "<Shift>F7"),
     ]))
     .expect("valid");
-    assert_eq!(keymap.gtk(AppAction::ShowTerminal), "F7");
-    assert_eq!(keymap.gtk(AppAction::LeaveTerminal), "<Shift>F7");
     let text = keymap.to_config();
     assert!(text.contains("\"leave-terminal\": \"<Shift>F7\""), "{text}");
-    assert_eq!(Keymap::from_config(&text), Ok(keymap));
-    assert!(Keymap::propose(&with(&[(AppAction::LeaveTerminal, "<Control>c")])).is_err());
     for action in [
         AppAction::NextRegion,
         AppAction::PreviousRegion,

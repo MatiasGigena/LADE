@@ -12,7 +12,6 @@ pub(super) fn setup() -> (Rc<Controller>, Rc<RecordingSink>) {
     for update in test_fixture::fixture_updates() {
         state.apply(update);
     }
-    state.connection = ConnectionState::Connected;
     let store = Store::new(state);
     let sink = Rc::new(RecordingSink::default());
     (Controller::new(store, sink.clone()), sink)

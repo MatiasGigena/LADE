@@ -146,10 +146,6 @@ mod tests {
             encode_key(TermKey::Char('D'), ctrl, false).as_deref(),
             Some("\x04")
         );
-        assert_eq!(
-            encode_key(TermKey::Char('['), ctrl, false).as_deref(),
-            Some("\x1b")
-        );
         assert_eq!(encode_key(TermKey::Char(' '), ctrl, false), None);
         assert_eq!(encode_key(TermKey::Char('1'), ctrl, false), None);
         assert_eq!(
@@ -172,23 +168,6 @@ mod tests {
             encode_key(TermKey::Up, none, true).as_deref(),
             Some("\x1bOA")
         );
-        assert_eq!(
-            encode_key(TermKey::Function(1), none, false).as_deref(),
-            Some("\x1bOP")
-        );
-        assert_eq!(
-            encode_key(TermKey::Function(5), none, false).as_deref(),
-            Some("\x1b[15~")
-        );
-        assert_eq!(
-            encode_key(TermKey::Function(10), none, false).as_deref(),
-            Some("\x1b[21~")
-        );
-        assert_eq!(
-            encode_key(TermKey::Function(12), none, false).as_deref(),
-            Some("\x1b[24~")
-        );
-        assert_eq!(encode_key(TermKey::Function(13), none, false), None);
     }
 
     #[test]
@@ -279,6 +258,7 @@ mod tests {
             ]
         );
         assert_eq!(encode_key(TermKey::Function(0), none, false), None);
+        assert_eq!(encode_key(TermKey::Function(13), none, false), None);
     }
 
     #[test]

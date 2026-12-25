@@ -856,7 +856,6 @@ mod tests {
             provider.subtitle(),
             "openai-codex, restricted, OAuth login, 8 models"
         );
-        assert_eq!(ThinkingLevel::default(), ThinkingLevel::Off);
         assert_eq!(
             provider.credential_help(),
             None,

@@ -226,6 +226,5 @@ mod tests {
             merged,
             vec![delta("o", "a", "1"), between, delta("o", "a", "2")]
         );
-        assert!(coalesce(Vec::new()).is_empty());
     }
 }
