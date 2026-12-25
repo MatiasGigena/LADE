@@ -34,35 +34,23 @@ fn offer(detail: &mut ObjectiveDetail, action: ActionName) {
 #[test]
 fn edit_intent_sends_the_edited_revision() {
     let (controller, sink, _) = main_selected();
-    let (revision, mut intent, enabled) = {
-        let state = controller.store.state();
-        let d = state.selected_detail().unwrap();
-        (
-            d.intent_revision,
-            d.intent.clone(),
-            d.availability(ActionName::ObjectiveUpdateIntent) == ActionAvailability::Enabled,
-        )
-    };
+    edit_detail(&controller, |d| offer(d, ActionName::ObjectiveUpdateIntent));
+    let detail = shown(&controller);
+    let mut intent = detail.intent.clone();
     assert_eq!(
-        controller.update_intent(&shown(&controller), intent.clone()),
+        controller.update_intent(&detail, intent.clone()),
         Err("Nothing changed".into())
     );
     intent.constraints = "Keep the public API".into();
-    let result = controller.update_intent(&shown(&controller), intent.clone());
-    if enabled {
-        result.unwrap();
-        assert_eq!(
-            sink.intents.borrow().as_slice(),
-            [Intent::UpdateObjective {
-                objective_id: ObjectiveId::new(test_fixture::MAIN_OBJECTIVE),
-                expected_intent_revision: revision,
-                intent,
-            }]
-        );
-    } else {
-        assert!(result.is_err());
-        assert!(sink.intents.borrow().is_empty());
-    }
+    controller.update_intent(&detail, intent.clone()).unwrap();
+    assert_eq!(
+        sink.intents.borrow().as_slice(),
+        [Intent::UpdateObjective {
+            objective_id: ObjectiveId::new(test_fixture::MAIN_OBJECTIVE),
+            expected_intent_revision: detail.intent_revision,
+            intent,
+        }]
+    );
 }
 
 #[test]
