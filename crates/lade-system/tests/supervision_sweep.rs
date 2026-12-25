@@ -12,7 +12,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use adapters_support::{TempDir, sandbox_tools, sleepers, wait_until};
+use adapters_support::{TempDir, sandbox_tools, shell_line, sleepers, wait_until};
 use lade_system::adapters::sandbox::{VerificationLaunch, verification_spec};
 use lade_system::supervision::sweep::{
     PidRecord, SweepReport, kill_marked, read_pidfile, sandbox_marker, sweep_stale, write_pidfile,
@@ -91,19 +91,6 @@ fn sweep_kills_recorded_sandbox_and_ignores_recycled_pid() {
         sweep_stale(Path::new("/nonexistent/lade-run")).unwrap(),
         SweepReport::default()
     );
-}
-
-fn shell_line(cmd: &Command) -> String {
-    let quote = |arg: &std::ffi::OsStr| {
-        format!(
-            "'{}'",
-            arg.to_str().expect("utf-8 argument").replace('\'', "'\\''")
-        )
-    };
-    std::iter::once(quote(cmd.get_program()))
-        .chain(cmd.get_args().map(quote))
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 #[test]

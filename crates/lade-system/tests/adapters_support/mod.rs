@@ -62,6 +62,20 @@ impl Drop for TempDir {
     }
 }
 
+/// `cmd` as a shell command line with every word quoted, for a supervisor shell to run.
+pub fn shell_line(cmd: &Command) -> String {
+    let quote = |arg: &OsStr| {
+        format!(
+            "'{}'",
+            arg.to_str().expect("utf-8 argument").replace('\'', "'\\''")
+        )
+    };
+    std::iter::once(quote(cmd.get_program()))
+        .chain(cmd.get_args().map(quote))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 pub fn git_cmd(dir: &Path) -> Command {
     let mut cmd = Command::new("git");
     cmd.env_clear()

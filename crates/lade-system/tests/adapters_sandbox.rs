@@ -16,7 +16,9 @@ use std::sync::{Arc, Barrier};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use adapters_support::{TempDir, sandbox_tools, skip_without_sandbox, sleepers, wait_until};
+use adapters_support::{
+    TempDir, sandbox_tools, shell_line, skip_without_sandbox, sleepers, wait_until,
+};
 use lade_system::adapters::sandbox::{
     Limits, RunOutcome, SandboxError, SandboxSpec, SandboxTools, VerificationLaunch, WorkerLaunch,
     run_bounded, sandbox_available, verification_spec, worker_spec,
@@ -598,20 +600,6 @@ fn killing_the_sandbox_or_its_supervisor_kills_descendants() {
         wait_until(Duration::from_secs(5), || sleepers(marker) == 0),
         "descendants survived supervisor loss"
     );
-}
-
-fn shell_line(cmd: &Command) -> String {
-    let mut line = shell_quote(cmd.get_program().as_encoded_bytes());
-    for arg in cmd.get_args() {
-        line.push(' ');
-        line.push_str(&shell_quote(arg.as_encoded_bytes()));
-    }
-    line
-}
-
-fn shell_quote(bytes: &[u8]) -> String {
-    let text = String::from_utf8(bytes.to_vec()).expect("utf-8 argument");
-    format!("'{}'", text.replace('\'', "'\\''"))
 }
 
 fn node() -> Option<PathBuf> {
