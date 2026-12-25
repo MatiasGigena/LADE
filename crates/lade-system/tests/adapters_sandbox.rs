@@ -661,8 +661,8 @@ fn worker_sandbox_runs_node_with_gateway_socket_only() {
     });
     let entry = worker.join("worker.js");
     fs::write(&entry, WORKER_PROBE).unwrap();
-    let spec = worker_spec(&WorkerLaunch {
-        node: node.clone(),
+    let launch = WorkerLaunch {
+        node,
         worker_dir: worker.clone(),
         entry,
         node_args: Vec::new(),
@@ -674,21 +674,11 @@ fn worker_sandbox_runs_node_with_gateway_socket_only() {
         credentials: vec![("FIXTURE_API_KEY".into(), "not-a-real-key".into())],
         limits: Limits::WORKER,
         test_fixture_provider: false,
-    })
-    .unwrap();
+    };
+    let spec = worker_spec(&launch).unwrap();
     let refused = worker_spec(&WorkerLaunch {
-        node,
-        worker_dir: worker.clone(),
-        entry: worker.join("worker.js"),
-        node_args: Vec::new(),
-        worktree: worktree.clone(),
-        repo_common_dir: repo_git.clone(),
-        session_dir: session.clone(),
-        gateway_socket: socket.clone(),
         pi_env: vec![("NOT_PI".into(), "x".into())],
-        credentials: Vec::new(),
-        limits: Limits::WORKER,
-        test_fixture_provider: false,
+        ..launch
     });
     assert!(
         matches!(refused, Err(SandboxError::InvalidSpec { what: "pi env" })),
