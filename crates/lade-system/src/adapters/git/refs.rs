@@ -117,6 +117,31 @@ impl Repository {
         }
     }
 
+    /// Whether `ancestor` is `commit` or in its history.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GitError::InvalidId`] when an id has another object format than the repository, or
+    /// a command error when `git merge-base` fails.
+    pub fn is_ancestor(&self, ancestor: &GitId, commit: &GitId) -> Result<bool> {
+        self.check_id(ancestor)?;
+        self.check_id(commit)?;
+        let out = self
+            .git("merge-base")
+            .read_only()
+            .args(["merge-base", "--is-ancestor", ancestor.hex(), commit.hex()])
+            .output()?;
+        match out.status.code() {
+            Some(0) => Ok(true),
+            Some(1) => Ok(false),
+            exit_code => Err(GitError::Failed {
+                op: "merge-base",
+                exit_code,
+                stderr: out.stderr,
+            }),
+        }
+    }
+
     /// The commit that `rev` (a full object id or a ref name) names.
     ///
     /// # Errors

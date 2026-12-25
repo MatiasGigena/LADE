@@ -9,7 +9,7 @@ use lade_protocol::client::{
 use lade_protocol::types::{DeliveryMode, Id, Model};
 
 use super::*;
-use crate::adapters_support::git;
+use crate::adapters_support::{commit_all, git};
 use crate::service::convert::wire_id;
 use crate::service::test_harness::Harness;
 use crate::service::{Flow, ReqCtx};
@@ -175,6 +175,35 @@ fn an_integration_whose_squash_landed_before_the_restart_is_completed() {
         "",
         "the target checkout matches the squash commit"
     );
+}
+
+#[test]
+fn a_landed_squash_is_completed_when_the_target_gained_a_commit_since() {
+    let mut harness = Harness::new("recovery-journal-behind");
+    let (oid, _) = integration_in_flight(&mut harness);
+    for (_, task) in harness.service.held.replace(Vec::new()).unwrap_or_default() {
+        task();
+    }
+    let squashed = harness.main_head();
+    fs::write(harness.repo.join("later.txt"), "later\n").expect("write");
+    let later = commit_all(&harness.repo, "later");
+    harness.restart();
+    assert_eq!(
+        journal_states(&harness),
+        [JournalState::ReconciledDone.as_str()]
+    );
+    assert_eq!(lifecycle(&harness, oid), Lifecycle::Integrated);
+    let recorded: String = harness
+        .service
+        .store
+        .conn()
+        .query_row("SELECT result_commit FROM integration_journal", [], |r| {
+            r.get(0)
+        })
+        .expect("journal");
+    assert_eq!(recorded, squashed.hex(), "the squash commit, not the tip");
+    assert_eq!(harness.main_head().hex(), later.trim());
+    assert!(harness.service.recovery_notes.is_empty());
 }
 
 #[test]

@@ -161,9 +161,9 @@ impl Service {
         Ok(())
     }
 
-    /// Resolves one integration left in the `intent` state: if the target now holds exactly
-    /// the squash commit the journal describes, the integration completed and is applied to the
-    /// Objective; otherwise it never happened and is recorded as aborted.
+    /// Resolves one integration left in the `intent` state: if the squash commit the journal
+    /// describes is the target's tip or in its history, the integration completed and is applied to
+    /// the Objective; otherwise it never happened and is recorded as aborted.
     fn reconcile_integration(&mut self, row: &JournalRow) -> Result<(), StartError> {
         let Some(st) = self.objectives.get(&row.objective_id).cloned() else {
             return Ok(());
@@ -181,9 +181,13 @@ impl Service {
                     message: row.message.clone(),
                     timestamp: Some(row.commit_time),
                 })?;
-                Ok((current, expected))
+                let landed = match &current {
+                    Some(tip) => ws.repo.is_ancestor(&expected, tip)?,
+                    None => false,
+                };
+                Ok((landed, current.as_ref() == Some(&expected), expected))
             });
-        let (current, expected_commit) = match probed {
+        let (landed, at_tip, commit) = match probed {
             Ok(found) => found,
             Err(e) => {
                 eprintln!(
@@ -198,35 +202,33 @@ impl Service {
                 return Ok(());
             }
         };
-        match current {
-            Some(commit) if commit == expected_commit => {
-                self.integration_found_done(row, st, &commit)
-            }
-            _ => {
-                storage::update_journal(
-                    self.store.conn(),
-                    row.id,
-                    JournalState::ReconciledAborted,
-                    None,
-                    Some("target does not hold the intended squash commit"),
-                    now_ms(),
-                )?;
-                eprintln!(
-                    "laded: reconciled integration objective={} not applied",
-                    row.objective_id
-                );
-                Ok(())
-            }
+        if landed {
+            return self.integration_found_done(row, st, &commit, at_tip);
         }
+        storage::update_journal(
+            self.store.conn(),
+            row.id,
+            JournalState::ReconciledAborted,
+            None,
+            Some("target does not hold the intended squash commit"),
+            now_ms(),
+        )?;
+        eprintln!(
+            "laded: reconciled integration objective={} not applied",
+            row.objective_id
+        );
+        Ok(())
     }
 
-    /// Applies an integration the target shows completed, records it in the journal, and
-    /// brings the target's checked-out files up to the squash commit.
+    /// Applies an integration the target shows completed and records it in the journal. While
+    /// the squash commit is still the target's tip, it also brings the target's checked-out files
+    /// up to it.
     fn integration_found_done(
         &mut self,
         row: &JournalRow,
         mut st: ObjState,
         commit: &GitId,
+        at_tip: bool,
     ) -> Result<(), StartError> {
         let now = now_ms();
         let candidate = st.review.candidate(row.candidate_id).cloned();
@@ -274,6 +276,9 @@ impl Service {
             "laded: reconciled integration objective={} done",
             row.objective_id
         );
+        if !at_tip {
+            return Ok(());
+        }
         let Some(ws) = self.workspaces.get(&workspace) else {
             return Ok(());
         };
