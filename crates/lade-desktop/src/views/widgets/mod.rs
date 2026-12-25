@@ -333,11 +333,9 @@ pub fn pane_tabs(name: &str, labels: &[&str]) -> PaneTabs {
             foot.add_css_class(side);
             foot.set_valign(gtk::Align::End);
             foot.set_can_target(false);
+            cell.append(&foot);
             if side == "start" {
-                cell.append(&foot);
                 cell.append(&tab);
-            } else {
-                cell.append(&foot);
             }
         }
         let current = cell.clone();
