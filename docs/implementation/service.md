@@ -308,9 +308,9 @@ different content is `duplicate_conflict`):
   one transaction, then dispatch.
 - `review.freeze`: stops a live execution first (abort + terminate, waits up to 30 s for the observed exit, else
   `interrupted`), captures the worktree, `commit_tree` with parent = start commit, merges onto a moved target
-  (`merge_tree`; conflict refuses), refuses an empty Change Set (`invalid_lifecycle`, "No changes to freeze —
-  complete without changes instead"; checked against the latest capture before stopping the execution, and again
-  on the exact content), stores a manifest artifact, CAS-moves the Objective
+  (`merge_tree`; conflict refuses), refuses an empty Change Set (`invalid_lifecycle`,
+  "There are no changes to freeze. Complete without changes instead."; checked against the latest capture before
+  stopping the execution, and again on the exact content), stores a manifest artifact, CAS-moves the Objective
   branch, re-points the worktree's `HEAD` at it and refreshes the worktree's own index (`read-tree` +
   `update-index --refresh`, best effort, so `git status` inside the worktree is clean), adds retention refs, re-captures and **invalidates** the candidate if the content changed meanwhile.
 - `review.verify`: requires a working sandbox (`execution_unavailable` otherwise); records `running`, then on the pool
