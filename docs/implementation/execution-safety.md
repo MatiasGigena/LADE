@@ -90,8 +90,8 @@ descriptor from its parent or a concurrent spawn leaked one (CI observed two for
 gate therefore needs bash, which is Essential on Debian, Ubuntu and Mint, for multi-digit redirections). Evidence:
 `adapters_sandbox.rs::only_stdio_reaches_the_sandboxed_program` and
 `concurrent_sandboxes_get_only_their_own_stdio` (16 sandboxes at once while the test process holds a descriptor
-without close-on-exec: each program sees only 0, 1, 2). A host helper (Git, `kill`) that `laded` starts in the spawn
-instant may still inherit a copy of the read ends; they hold only the public filter program and the gate byte.
+without close-on-exec: each program sees only 0, 1, 2). A host helper (Git, `secret-tool`) that `laded` starts in the
+spawn instant may still inherit a copy of the read ends; they hold only the public filter program and the gate byte.
 
 Two minimal changes to the WP-C sandbox adapter were needed:
 
