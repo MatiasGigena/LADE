@@ -113,7 +113,7 @@ fn objective_from_row(row: &Row<'_>) -> Sql<ObjectiveRow> {
     let session = match row.get::<_, Option<String>>(16)? {
         Some(id) => Some(SessionAssociation {
             session_id: SessionId::new(uuid(&id)?),
-            association_revision: rev(row.get::<_, Option<i64>>(17)?.unwrap_or(1))?,
+            association_revision: rev(row.get(17)?)?,
             model: ModelRef::new(
                 &row.get::<_, Option<String>>(18)?.unwrap_or_default(),
                 &row.get::<_, Option<String>>(19)?.unwrap_or_default(),

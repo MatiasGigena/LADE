@@ -157,9 +157,16 @@ pub(super) fn parse_items(text: &str) -> Sql<Vec<FeedbackItem>> {
             let field = |name: &str| item.get(name).cloned().ok_or_else(|| corrupt("item"));
             Ok(FeedbackItem {
                 draft_id: DraftId::new(uuid(field("draft_id")?.as_str().unwrap_or_default())?),
-                draft_revision: Revision::new(field("draft_revision")?.as_u64().unwrap_or(1)),
+                draft_revision: Revision::new(
+                    field("draft_revision")?
+                        .as_u64()
+                        .ok_or_else(|| corrupt("item"))?,
+                ),
                 reference: parse_reference(&field("reference")?)?,
-                body: field("body")?.as_str().unwrap_or_default().to_string(),
+                body: field("body")?
+                    .as_str()
+                    .ok_or_else(|| corrupt("item"))?
+                    .to_string(),
             })
         })
         .collect()

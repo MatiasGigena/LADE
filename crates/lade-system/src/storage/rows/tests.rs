@@ -25,7 +25,7 @@ use lade_core::domain::review::{
 use lade_protocol::client::{self as wire, ErrorCode, Outcome, Rejection, RequestName, SafeAction};
 use lade_protocol::types::{ActivityRole, Id};
 use rusqlite::{Connection, params};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::*;
 use crate::storage::{memory, reference};
@@ -280,6 +280,11 @@ fn objectives_with_corrupt_columns_are_reported_by_field() {
     corrupt_with(
         "UPDATE objectives SET exec_state = 'running' WHERE id = ?1",
         "execution",
+    );
+    corrupt_with(
+        "UPDATE objectives SET exec_state = 'idle', session_id = id, model_provider = 'p',
+            model_id = 'm', association_revision = NULL WHERE id = ?1",
+        "association_revision",
     );
     assert_eq!(load_objectives(&conn).expect("intact").len(), 1);
 }
@@ -867,10 +872,23 @@ fn deliveries_parse_every_state_and_reject_inconsistent_rows() {
 }
 
 #[test]
-fn feedback_items_reject_a_non_array_or_an_item_missing_a_field() {
+fn feedback_items_reject_a_non_array_or_an_item_with_a_missing_or_mistyped_field() {
     assert_corrupt(feedback::parse_items("{}"), "items");
     assert_corrupt(feedback::parse_items("not json"), "items");
     assert_corrupt(feedback::parse_items(r#"[{"body": "x"}]"#), "item");
+    let item = json!({
+        "draft_id": id(1).to_string(),
+        "draft_revision": 2,
+        "reference": reference::encode(&reference_to(id(2))),
+        "body": "x",
+    });
+    let parse = |item: &Value| feedback::parse_items(&json!([item]).to_string());
+    assert_eq!(parse(&item).expect("intact").len(), 1);
+    for (field, mistyped) in [("draft_revision", json!("2")), ("body", json!(7))] {
+        let mut item = item.clone();
+        item[field] = mistyped;
+        assert_corrupt(parse(&item), "item");
+    }
     assert!(feedback::parse_items("[]").expect("empty").is_empty());
     for mode in [InputMode::Prompt, InputMode::Steer, InputMode::FollowUp] {
         assert_eq!(feedback::parse_mode(mode.code()).expect("mode"), mode);
