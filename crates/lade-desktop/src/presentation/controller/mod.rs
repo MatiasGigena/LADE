@@ -159,18 +159,10 @@ impl Controller {
 
     pub fn select_objective(&self, id: &ObjectiveId) {
         let changed = self.store.update(|s| {
-            let changed = s.ui.selected.as_ref() != Some(id);
-            s.ui.selected = Some(id.clone());
+            let changes = s.select(id);
             // From now on the Objective keeps its own basis and file selection.
             s.objective_ui_mut(id);
-            (
-                changed,
-                if changed {
-                    vec![Change::Selection]
-                } else {
-                    Vec::new()
-                },
-            )
+            (!changes.is_empty(), changes)
         });
         if !changed {
             return;

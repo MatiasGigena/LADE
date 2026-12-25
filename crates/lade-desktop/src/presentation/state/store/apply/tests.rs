@@ -720,6 +720,24 @@ fn selecting_another_objective_clears_the_viewer_once() {
 }
 
 #[test]
+fn selecting_an_objective_of_another_repository_opens_that_repository() {
+    let mut state = PresentationState::default();
+    state.apply(StoreUpdate::Snapshot {
+        workspaces: vec![workspace("other"), workspace("w")],
+        objectives: vec![summary("o", Attention::Idle, Lifecycle::Active, 1)],
+        settings: Settings::default(),
+    });
+    assert_eq!(state.workspace_objectives().count(), 0);
+    let changes = state.select(&ObjectiveId::new("o"));
+    assert_eq!(
+        changes,
+        [Change::Selection, Change::Workspaces, Change::Objectives]
+    );
+    assert_eq!(state.active_workspace, Some(WorkspaceId::new("w")));
+    assert_eq!(state.workspace_objectives().count(), 1);
+}
+
+#[test]
 fn an_unchanged_command_status_reports_nothing() {
     let mut state = PresentationState::default();
     let o = ObjectiveId::new("o");

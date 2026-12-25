@@ -184,7 +184,7 @@ impl PresentationState {
                 changes.extend(self.ui.selected.clone().map(Change::Detail));
                 changes
             }
-            StoreUpdate::Select(objective_id) => self.apply_select(objective_id),
+            StoreUpdate::Select(objective_id) => self.apply_select(&objective_id),
             StoreUpdate::CommandStatus {
                 objective_id,
                 status,
@@ -428,14 +428,14 @@ impl PresentationState {
         vec![Change::Detail(objective_id)]
     }
 
-    fn apply_select(&mut self, objective_id: ObjectiveId) -> Vec<Change> {
-        if self.ui.selected.as_ref() == Some(&objective_id) {
-            return Vec::new();
+    fn apply_select(&mut self, objective_id: &ObjectiveId) -> Vec<Change> {
+        let mut changes = self.select(objective_id);
+        if !changes.is_empty() {
+            self.viewer.key = None;
+            self.viewer.content = ViewerContent::Empty;
+            changes.push(Change::Viewer);
         }
-        self.ui.selected = Some(objective_id);
-        self.viewer.key = None;
-        self.viewer.content = ViewerContent::Empty;
-        vec![Change::Selection, Change::Viewer]
+        changes
     }
 
     fn terminal_changed(

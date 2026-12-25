@@ -191,6 +191,21 @@ impl PresentationState {
         self.ui.per_objective.entry(id.clone()).or_default()
     }
 
+    /// Selects an Objective and makes its repository the active one, so that the rail and searches
+    /// match the panes.
+    pub fn select(&mut self, id: &ObjectiveId) -> Vec<Change> {
+        if self.ui.selected.as_ref() == Some(id) {
+            return Vec::new();
+        }
+        self.ui.selected = Some(id.clone());
+        let workspace = self.objective(id).map(|o| o.workspace_id.clone());
+        if workspace.is_none() || workspace == self.active_workspace {
+            return vec![Change::Selection];
+        }
+        self.active_workspace = workspace;
+        vec![Change::Selection, Change::Workspaces, Change::Objectives]
+    }
+
     pub fn workspace_objectives(&self) -> impl Iterator<Item = &ObjectiveSummary> {
         self.objectives.iter().filter(move |o| {
             self.active_workspace
