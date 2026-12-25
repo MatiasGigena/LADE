@@ -229,6 +229,12 @@ and you can choose another provider meanwhile. LADE never copies a key from the 
 | `cerebras` | `CEREBRAS_API_KEY` |
 | `together` | `TOGETHER_API_KEY` |
 | `fireworks` | `FIREWORKS_API_KEY` |
+| `moonshotai` | `MOONSHOT_API_KEY` |
+| `huggingface` | `HF_TOKEN` |
+| `nvidia` | `NVIDIA_API_KEY` |
+| `zai` | `ZAI_API_KEY` |
+| `vercel-ai-gateway` | `AI_GATEWAY_API_KEY` |
+| `kimi-coding` | `KIMI_API_KEY` |
 
 Subscription logins (OAuth) and their token refresh, AWS Bedrock and Vertex are not available; a subscription
 token that the provider accepts as a plain variable (`ANTHROPIC_OAUTH_TOKEN`, `KIMI_API_KEY`) works like a key and
