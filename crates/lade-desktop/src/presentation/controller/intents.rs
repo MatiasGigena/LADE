@@ -299,16 +299,6 @@ impl Intent {
         }
     }
 
-    pub fn is_terminal(&self) -> bool {
-        matches!(
-            self,
-            Self::OpenTerminal { .. }
-                | Self::TerminalInput { .. }
-                | Self::ResizeTerminal { .. }
-                | Self::CloseTerminal { .. }
-        )
-    }
-
     pub fn terminal_objective(&self) -> Option<&ObjectiveId> {
         match self {
             Self::OpenTerminal { objective_id, .. }

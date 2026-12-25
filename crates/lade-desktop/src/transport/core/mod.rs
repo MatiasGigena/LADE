@@ -420,7 +420,7 @@ impl Core {
                     intent: Some(intent),
                     ..
                 } => {
-                    if !intent.is_terminal() {
+                    if intent.terminal_objective().is_none() {
                         self.remember_query(&intent);
                     }
                 }
