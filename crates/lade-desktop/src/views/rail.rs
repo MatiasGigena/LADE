@@ -104,7 +104,7 @@ impl Rail {
         title.set_has_tooltip(false);
         content.append(&title);
         let (sign, state) = format::status_pill(objective.lifecycle, objective.attention);
-        if objective::objective_row_line(objective).is_some() {
+        if objective::row_shows_sign(objective) {
             let sign = label(sign, &["objective-sign"]);
             sign.set_wrap(false);
             content.append(&sign);

@@ -13,15 +13,9 @@ pub fn status_line(summary: &ObjectiveSummary) -> (&'static str, String) {
     }
 }
 
-pub fn objective_row_line(summary: &ObjectiveSummary) -> Option<String> {
-    let (sign, text) = format::status_pill(summary.lifecycle, summary.attention);
-    if !summary.badges.is_empty() {
-        Some(format!("{sign} {}", summary.badge_text()))
-    } else if summary.lifecycle.is_archived() {
-        Some(format!("{sign} {text}"))
-    } else {
-        None
-    }
+/// Whether the rail row shows the status sign: only for what its group heading does not say.
+pub fn row_shows_sign(summary: &ObjectiveSummary) -> bool {
+    !summary.badges.is_empty() || summary.lifecycle.is_archived()
 }
 
 /// One identifier in the details section: as shown, and in full for its tooltip.
@@ -54,20 +48,17 @@ mod tests {
     use crate::presentation::test_fixture;
 
     #[test]
-    fn the_list_row_says_only_what_its_group_does_not() {
+    fn the_list_row_shows_a_sign_only_for_what_its_group_does_not_say() {
         let base = test_fixture::details().into_iter().next().unwrap();
         let mut s = base.summary.clone();
         s.badges = vec![Badge::VerificationFailed, Badge::UnsentDrafts];
-        let line = objective_row_line(&s).unwrap();
-        assert!(line.contains("check failed") && !line.contains('\n'));
-        let (_, attention) = format::status_pill(s.lifecycle, s.attention);
-        assert!(!line.contains(attention));
-        assert!(status_line(&s).1.contains(" · "));
+        assert!(row_shows_sign(&s));
+        assert!(status_line(&s).1.contains(" · check failed"));
         s.badges.clear();
         s.lifecycle = Lifecycle::Active;
-        assert!(objective_row_line(&s).is_none());
+        assert!(!row_shows_sign(&s));
         s.lifecycle = Lifecycle::Integrated;
-        assert!(objective_row_line(&s).unwrap().contains("Integrated"));
+        assert!(row_shows_sign(&s));
     }
 
     #[test]
