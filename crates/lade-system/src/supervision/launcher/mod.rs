@@ -278,16 +278,13 @@ impl SandboxLauncher {
         }
     }
 
-    fn profile_dir(&self) -> Option<PathBuf> {
+    fn custom_providers(&self) -> Result<Vec<CustomProvider>, String> {
         self.config
             .run_dir
             .parent()
-            .map(|state| state.join("profile"))
-    }
-
-    fn custom_providers(&self) -> Result<Vec<CustomProvider>, String> {
-        self.profile_dir()
-            .map_or(Ok(Vec::new()), |dir| profile::profile_providers(&dir))
+            .map_or(Ok(Vec::new()), |state| {
+                profile::profile_providers(&state.join("profile"))
+            })
     }
 
     fn resolve_provider(
