@@ -358,14 +358,7 @@ impl Inspector {
         mode.set_tooltip_text(Some(explanation));
         set_accessible_description(&mode, explanation);
         s.append(&field("Delivery", &mode));
-        let (destination, details) = batch.destination.as_ref().map_or_else(
-            || ("No Agent Session".to_owned(), String::new()),
-            format::destination_label,
-        );
-        let destination = label(&destination, &[]);
-        destination.set_tooltip_text((!details.is_empty()).then_some(details.as_str()));
-        set_accessible_description(&destination, &details);
-        s.append(&field("Destination", &destination));
+        s.append(&dialogs::destination_field(&batch));
         for blocker in &batch.blockers {
             s.append(&inline_message(MessageKind::Warning, blocker, None));
         }

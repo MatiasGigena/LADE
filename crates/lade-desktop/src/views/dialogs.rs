@@ -231,12 +231,8 @@ pub fn delete_history(
     dialog.present();
 }
 
-pub fn submit_feedback(
-    opener: &impl IsA<gtk::Widget>,
-    controller: &Rc<Controller>,
-    batch: FeedbackBatch,
-) {
-    let dialog = Dialog::new(opener, "Submit feedback to the agent", 560);
+/// The Agent Session `batch` goes to, with its exact identity in the tooltip.
+pub fn destination_field(batch: &FeedbackBatch) -> gtk::Box {
     let (destination, details) = batch.destination.as_ref().map_or_else(
         || ("No Agent Session".to_owned(), String::new()),
         format::destination_label,
@@ -244,9 +240,16 @@ pub fn submit_feedback(
     let destination = label(&destination, &[]);
     destination.set_tooltip_text((!details.is_empty()).then_some(details.as_str()));
     widgets::set_accessible_description(&destination, &details);
-    dialog
-        .body
-        .append(&widgets::field("Destination", &destination));
+    widgets::field("Destination", &destination)
+}
+
+pub fn submit_feedback(
+    opener: &impl IsA<gtk::Widget>,
+    controller: &Rc<Controller>,
+    batch: FeedbackBatch,
+) {
+    let dialog = Dialog::new(opener, "Submit feedback to the agent", 560);
+    dialog.body.append(&destination_field(&batch));
     dialog.body.append(&widgets::field(
         "Delivery",
         &label(format::mode_label(batch.mode), &[]),
