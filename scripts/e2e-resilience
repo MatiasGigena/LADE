@@ -21,7 +21,7 @@ STATE=$T/state
 RUN=$T/run
 REPO=$T/repo
 FAULTS=$T/faults
-LOG=$T/run.log
+LOG=$OUT10/run.log
 pids=""
 cleanup() {
   for pid in $pids; do kill "$pid" 2>/dev/null || true; done
@@ -31,7 +31,8 @@ cleanup() {
 trap cleanup EXIT INT TERM
 fail() {
   echo "e2e-resilience: FAILED: $*" | tee -a "$LOG" >&2
-  import -window root "$T/failed.png" 2>/dev/null || true
+  import -window root "$OUT10/failed.png" 2>/dev/null && echo "e2e-resilience: screenshot $OUT10/failed.png" >&2
+  echo "e2e-resilience: log $LOG" >&2
   [ -f "$T/laded.log" ] && tail -20 "$T/laded.log" >&2
   exit 1
 }
@@ -387,4 +388,4 @@ while kill -0 "$LADED" 2>/dev/null; do
 done
 wait_for 10 "the window closed" desktop_gone
 step "PASSED; captures in $OUT5 and $OUT10"
-cp "$LOG" "$OUT10/run.log"; cp "$LOG" "$OUT5/run.log"
+cp "$LOG" "$OUT5/run.log"

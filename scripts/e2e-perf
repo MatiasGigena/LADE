@@ -21,7 +21,7 @@ STATE=$T/state
 RUN=$T/run
 REPO=$T/repo
 TRACE=$T/trace.log
-LOG=$T/run.log
+LOG=$OUT/perf-run$SUFFIX.log
 : >"$TRACE"; : >"$LOG"
 pids=""
 cleanup() {
@@ -33,7 +33,8 @@ cleanup() {
 trap cleanup EXIT INT TERM
 fail() {
   echo "e2e-perf: FAILED: $*" | tee -a "$LOG" >&2
-  import -window root "$T/failed.png" 2>/dev/null || true
+  import -window root "$OUT/perf-failed$SUFFIX.png" 2>/dev/null && echo "e2e-perf: screenshot $OUT/perf-failed$SUFFIX.png" >&2
+  echo "e2e-perf: log $LOG" >&2
   exit 1
 }
 step() { echo "e2e-perf: $*" | tee -a "$LOG"; }
@@ -247,4 +248,3 @@ cp "$TRACE" "$OUT/perf-trace$SUFFIX.log"
 cp "$T/memory.csv" "$OUT/perf-memory$SUFFIX.csv"
 cp "$T/cpu.txt" "$OUT/perf-cpu$SUFFIX.txt"
 step "PASSED; report in $OUT/perf-report$SUFFIX.txt"
-cp "$LOG" "$OUT/perf-run$SUFFIX.log"
