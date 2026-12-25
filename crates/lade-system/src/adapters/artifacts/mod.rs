@@ -9,7 +9,7 @@ use lade_core::domain::inspection::ArtifactDigest;
 use sha2::{Digest as _, Sha256};
 
 use crate::support::fs::{RemoveOnDrop, ensure_private_dir};
-use crate::support::hex;
+use crate::support::{hex, sha256_reader};
 
 pub const MAX_ARTIFACT_PAGE: usize = 1 << 20;
 const CHUNK: usize = 64 << 10;
@@ -270,17 +270,8 @@ impl ArtifactStore {
     /// Returns [`ArtifactError::NotFound`] when it is not stored, or [`ArtifactError::Io`] when it
     /// cannot be read.
     pub fn verify(&self, digest: &ArtifactDigest) -> Result<bool, ArtifactError> {
-        let (mut file, _) = self.open_artifact(digest)?;
-        let mut hasher = Sha256::new();
-        let mut buf = vec![0u8; CHUNK];
-        loop {
-            match file.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => hasher.update(&buf[..n]),
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                Err(e) => return Err(io_err("read")(e)),
-            }
-        }
+        let (file, _) = self.open_artifact(digest)?;
+        let hasher = sha256_reader(file).map_err(io_err("read"))?;
         Ok(digest_of(hasher) == *digest)
     }
 }
