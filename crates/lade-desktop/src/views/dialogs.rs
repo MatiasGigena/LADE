@@ -292,6 +292,46 @@ pub fn submit_feedback(
     submit(dialog, &ok, move || controller.submit_feedback(&batch));
 }
 
+/// Adds the three parts of an intent to `dialog`, filled from `current`. Returns the first part's
+/// view, for the focus, and a reader of what they hold.
+fn intent_fields(
+    dialog: &Dialog,
+    current: &ObjectiveIntent,
+    max_height: i32,
+) -> (gtk::TextView, impl Fn() -> ObjectiveIntent + use<>) {
+    let area = |name: &str, placeholder: &str, text: &str| {
+        let view = gtk::TextView::new();
+        let input = LimitedInput::new(&view, TEXT_LIMIT, &name.to_lowercase());
+        dialog
+            .body
+            .append(&input.labelled(name, placeholder, 56, max_height));
+        input.set_text(text);
+        input
+    };
+    let outcome = area(
+        "Expected outcome",
+        "What should be true when this is done?",
+        &current.outcome,
+    );
+    let constraints = area(
+        "Constraints",
+        "Limits the agent must respect (optional)",
+        &current.constraints,
+    );
+    let acceptance = area(
+        "Acceptance criteria",
+        "How the result will be checked (optional)",
+        &current.acceptance,
+    );
+    let first = outcome.view.clone();
+    let read = move || ObjectiveIntent {
+        outcome: outcome.text(),
+        constraints: constraints.text(),
+        acceptance: acceptance.text(),
+    };
+    (first, read)
+}
+
 pub fn new_objective(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller>) {
     let Some(workspace) = controller.store.state().active_workspace().cloned() else {
         return;
@@ -305,20 +345,7 @@ pub fn new_objective(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller>
         e
     };
     let title = entry("Title", "A short name, e.g. Retry failed uploads");
-    let area = |name: &str, placeholder: &str| {
-        let view = gtk::TextView::new();
-        let input = LimitedInput::new(&view, TEXT_LIMIT, &name.to_lowercase());
-        dialog
-            .body
-            .append(&input.labelled(name, placeholder, 56, 140));
-        input
-    };
-    let outcome = area("Expected outcome", "What should be true when this is done?");
-    let constraints = area("Constraints", "Limits the agent must respect (optional)");
-    let acceptance = area(
-        "Acceptance criteria",
-        "How the result will be checked (optional)",
-    );
+    let (_, intent) = intent_fields(&dialog, &ObjectiveIntent::default(), 140);
     let refs: Vec<&str> = branches.iter().map(String::as_str).collect();
     let target = widgets::dropdown_or(&refs, "No branches found in this repository");
     target.set_hexpand(false);
@@ -342,7 +369,6 @@ pub fn new_objective(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller>
     dialog.add_cancel();
     let ok = dialog.add_button("Create Objective", &["primary"]);
     let controller = controller.clone();
-    let text = |input: &LimitedInput| input.text();
     let title_entry = title.clone();
     submit(dialog, &ok, move || {
         let branch = branches
@@ -355,15 +381,10 @@ pub fn new_objective(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller>
         } else {
             StartPoint::Commit(start_text)
         };
-        let intent = ObjectiveIntent {
-            outcome: text(&outcome),
-            constraints: text(&constraints),
-            acceptance: text(&acceptance),
-        };
         controller.create_objective(
             workspace.id.clone(),
             &title_entry.text(),
-            intent,
+            intent(),
             &branch,
             start_point,
         )
@@ -381,42 +402,12 @@ pub fn edit_intent(
         "If you change the scope, tell the agent and review the work again.",
         &["secondary"],
     ));
-    let area = |name: &str, placeholder: &str, text: &str| {
-        let view = gtk::TextView::new();
-        let input = LimitedInput::new(&view, TEXT_LIMIT, &name.to_lowercase());
-        dialog
-            .body
-            .append(&input.labelled(name, placeholder, 56, 160));
-        input.set_text(text);
-        input
-    };
-    let outcome = area(
-        "Expected outcome",
-        "What should be true when this is done?",
-        &detail.intent.outcome,
-    );
-    let constraints = area(
-        "Constraints",
-        "Limits the agent must respect (optional)",
-        &detail.intent.constraints,
-    );
-    let acceptance = area(
-        "Acceptance criteria",
-        "How the result will be checked (optional)",
-        &detail.intent.acceptance,
-    );
+    let (first, intent) = intent_fields(&dialog, &detail.intent, 160);
     dialog.add_cancel();
     let ok = dialog.add_button("Save intent", &["primary"]);
     let controller = controller.clone();
-    let text = |input: &LimitedInput| input.text();
-    let first = outcome.view.clone();
     submit(dialog, &ok, move || {
-        let intent = ObjectiveIntent {
-            outcome: text(&outcome),
-            constraints: text(&constraints),
-            acceptance: text(&acceptance),
-        };
-        controller.update_intent(&detail, intent)
+        controller.update_intent(&detail, intent())
     });
     first.grab_focus();
 }
