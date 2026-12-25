@@ -179,6 +179,23 @@ fn code_view(buffer: &sourceview5::Buffer) -> sourceview5::View {
     view
 }
 
+/// Where a byte range of the file on `side` is in the buffer that shows `lines`.
+fn byte_range(
+    buffer: &sourceview5::Buffer,
+    lines: &[ViewLine],
+    side: Side,
+    (start, end): (u64, u64),
+) -> Option<(gtk::TextIter, gtk::TextIter)> {
+    let iter = |byte| {
+        let pos = map::position_at(lines, side, byte)?;
+        buffer.iter_at_line_offset(
+            i32::try_from(pos.line).ok()?,
+            i32::try_from(pos.char_offset).ok()?,
+        )
+    };
+    Some((iter(start)?, iter(end)?))
+}
+
 impl Viewer {
     pub fn new(controller: &Rc<Controller>) -> Rc<Self> {
         let root = vbox(0);
@@ -550,6 +567,7 @@ impl Viewer {
             .filter(|_| same_file)
             .map_or(0.0, |s| s.vadjustment().value());
         self.set_lines(map::file_lines(content), key);
+        self.restore_selection(content);
         if !content.eof {
             let shown = label(
                 &format!(
@@ -593,24 +611,35 @@ impl Viewer {
         self.schedule_reveal(key, content);
     }
 
+    /// Highlights the stored selection again, which replacing the text removed.
+    fn restore_selection(&self, content: &FileContent) {
+        let state = self.controller.store.state();
+        let Some(Ok(reference)) = state.selected_ui().and_then(|u| u.selection.as_ref()) else {
+            return;
+        };
+        if reference.artifact_digest != content.artifact_digest {
+            return;
+        }
+        let range = (reference.byte_start, reference.byte_end);
+        if let Some((from, to)) =
+            byte_range(&self.buffer, &self.lines.borrow(), content.side, range)
+        {
+            self.updating.set(true);
+            self.buffer.select_range(&to, &from);
+            self.updating.set(false);
+        }
+    }
+
     /// Selects and scrolls to the byte range the controller asked to reveal in this file, once
     /// the new lines are laid out.
     fn schedule_reveal(&self, key: &ViewerKey, content: &FileContent) {
-        let Some((start, end)) = self.controller.take_reveal(key, content.loaded_bytes) else {
+        let Some(range) = self.controller.take_reveal(key, content.loaded_bytes) else {
             return;
         };
         let (view, buffer, lines) = (self.view.clone(), self.buffer.clone(), self.lines.clone());
         let side = content.side;
         glib::idle_add_local_once(move || {
-            let lines = lines.borrow();
-            let iter = |byte| {
-                let pos = map::position_at(&lines, side, byte)?;
-                buffer.iter_at_line_offset(
-                    i32::try_from(pos.line).ok()?,
-                    i32::try_from(pos.char_offset).ok()?,
-                )
-            };
-            if let (Some(from), Some(to)) = (iter(start), iter(end)) {
+            if let Some((from, to)) = byte_range(&buffer, &lines.borrow(), side, range) {
                 buffer.select_range(&from, &to);
                 view.scroll_to_mark(&buffer.get_insert(), 0.1, true, 0.0, 0.3);
             }

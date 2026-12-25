@@ -10,7 +10,7 @@ use crate::presentation::state::agent_session::{
     AgentSessionUpdate, SessionTree, TreeEntryKind, TreeNode, UiAnswer, UiDialog, UiPrompt,
 };
 use crate::presentation::state::model::{
-    ActionSurface, ActivityItem, ActivityItemId, ActivityRole, ArtifactDigest, Basis,
+    ActionSurface, ActivityItem, ActivityItemId, ActivityRole, ArtifactDigest, Basis, CandidateId,
     ConnectionState, FileEncoding, FilePage, Load, ObjectiveId, Refusal, RepoPath, ReportCode,
     SessionId, Side, Timestamp, WorkspaceId,
 };
@@ -1057,5 +1057,62 @@ fn a_paste_goes_to_the_terminal_it_started_in() {
                 data: "ls".into(),
             }]
         );
+    });
+}
+
+#[test]
+#[ignore = "requires a graphical display"]
+fn loading_more_of_a_file_keeps_the_selected_text() {
+    gtk::test_synced(|| {
+        let (app, _) = connected(1440, 900);
+        let basis = Basis::Candidate {
+            candidate_id: CandidateId::new("c"),
+        };
+        app.controller.select_basis(basis.clone());
+        let page = |offset: u64, text: &str, eof| {
+            app.store.apply(StoreUpdate::FilePage(FilePage {
+                objective_id: ObjectiveId::new(test_fixture::MAIN_OBJECTIVE),
+                basis: basis.clone(),
+                path: RepoPath::utf8("a.txt"),
+                side: Side::New,
+                artifact_digest: ArtifactDigest::new("a"),
+                total_bytes: 14,
+                offset,
+                length: text.len() as u64,
+                encoding: FileEncoding::Utf8,
+                text: Some(text.into()),
+                eof,
+                version_label: String::new(),
+            }));
+        };
+        let viewer = &app.workbench.viewer;
+        let buffer = viewer.view.buffer();
+        let selected = || {
+            let (start, end) = buffer.selection_bounds()?;
+            Some(buffer.text(&start, &end, false).to_string())
+        };
+        app.controller.set_viewer_mode(ViewerMode::FullFile);
+        app.controller.select_file(&RepoPath::utf8("a.txt"));
+        page(0, "one\ntwo\n", false);
+        settle_until("the first page is shown", || {
+            button_named(&viewer.root, "Load more").is_some()
+        });
+        let (start, end) = (buffer.iter_at_offset(4), buffer.iter_at_offset(7));
+        buffer.select_range(&end, &start);
+        assert_eq!(selected().as_deref(), Some("two"));
+        let reference = || {
+            let state = app.store.state();
+            state.selected_ui().and_then(|ui| ui.selection.clone())
+        };
+        let before = reference();
+        assert!(matches!(&before, Some(Ok(r)) if r.selected_text == "two"));
+
+        page(8, "three\n", true);
+        settle_until("the whole file is shown", || {
+            button_named(&viewer.root, "Load more").is_none()
+        });
+        assert_eq!(selected().as_deref(), Some("two"));
+        assert_eq!(reference(), before);
+        app.window.close();
     });
 }
