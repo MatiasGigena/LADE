@@ -227,10 +227,6 @@ impl SandboxLauncher {
             sandbox_ok: AtomicBool::new(false),
         })
     }
-
-    pub fn config(&self) -> &LauncherConfig {
-        &self.config
-    }
 }
 
 fn invalid(what: &'static str) -> LaunchError {
@@ -340,10 +336,6 @@ impl SandboxLauncher {
         };
         Ok((EgressPolicy::none().with_extra([rule]), released))
     }
-
-    fn provider_ready(&self, provider: &str) -> Result<(), LaunchError> {
-        self.resolve_provider(provider, false).map(drop)
-    }
 }
 
 impl WorkerLauncher for SandboxLauncher {
@@ -352,7 +344,7 @@ impl WorkerLauncher for SandboxLauncher {
             sandbox_available(&self.tools)?;
             self.sandbox_ok.store(true, Ordering::SeqCst);
         }
-        self.provider_ready(provider)
+        self.resolve_provider(provider, false).map(drop)
     }
 
     fn provider_access(&self, facts: &ProviderFacts) -> ProviderAccess {

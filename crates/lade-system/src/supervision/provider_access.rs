@@ -75,17 +75,12 @@ fn cloud(id: &str) -> Option<&'static str> {
 }
 
 fn missing_key(facts: &ProviderFacts, auth: &[AuthKind]) -> String {
-    let name = if facts.name.trim().is_empty() {
-        &facts.id
-    } else {
-        &facts.name
-    };
     let key = if auth.contains(&AuthKind::SubscriptionToken) {
         "an API key or subscription token"
     } else {
         "an API key"
     };
-    format!("Add {key} for {name} to use it.")
+    format!("Add {key} for {} to use it.", facts.name)
 }
 
 const KEYRING_AT_START: &str = "LADE looks for its key in your keyring when the agent starts.";

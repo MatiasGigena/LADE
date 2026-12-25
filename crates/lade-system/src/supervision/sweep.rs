@@ -271,9 +271,7 @@ pub fn sweep_stale(run_dir: &Path) -> io::Result<SweepReport> {
         }
     }
     let mut killed = Vec::new();
-    for pid in kill_marked(&sandbox_marker(run_dir)) {
-        report.killed.push(pid);
-    }
+    report.killed = kill_marked(&sandbox_marker(run_dir));
     for path in &pidfiles {
         for record in read_pidfile(path).unwrap_or_default().iter().rev() {
             if kill_record(record) {

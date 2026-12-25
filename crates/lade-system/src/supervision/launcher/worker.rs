@@ -239,9 +239,7 @@ impl WorkerControl for SandboxWorker {
         if self.terminated {
             return;
         }
-        if self.shared.child.poll_exit().is_none() {
-            let _ = self.send(WorkerBody::Shutdown);
-        }
+        let _ = self.send(WorkerBody::Shutdown);
         self.terminated = true;
         self.input.close();
         self.shared.child.wait_exit(SHUTDOWN_GRACE);

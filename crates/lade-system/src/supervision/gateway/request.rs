@@ -64,11 +64,8 @@ pub(super) fn parse_request(head: &[u8]) -> Result<Target, Refusal> {
     if !valid_chars || authority.len() > 261 {
         return Err(BAD_REQUEST);
     }
-    let has_port = authority
-        .rsplit_once(':')
-        .is_some_and(|(h, p)| !p.is_empty() && (!h.starts_with('[') || h.ends_with(']')));
     let (host, port) = split_authority(authority, 0)
-        .filter(|(_, port)| has_port && *port != 0)
+        .filter(|(_, port)| *port != 0)
         .ok_or(BAD_REQUEST)?;
     if !authority.starts_with('[') && host.contains(':') {
         return Err(BAD_REQUEST);
@@ -159,6 +156,7 @@ mod tests {
         );
         for bad in [
             &b"CONNECT host HTTP/1.1"[..],
+            b"CONNECT host: HTTP/1.1",
             b"CONNECT host:0 HTTP/1.1",
             b"CONNECT host:99999 HTTP/1.1",
             b"CONNECT -bad-:443 HTTP/1.1",
@@ -167,6 +165,10 @@ mod tests {
             b"CONNECT a:443 HTTP/1.1 extra",
             b"CONNECT a@b:443 HTTP/1.1",
             b"CONNECT ::1:443 HTTP/1.1",
+            b"CONNECT [::1] HTTP/1.1",
+            b"CONNECT [::1]: HTTP/1.1",
+            b"CONNECT [::1]x:443 HTTP/1.1",
+            b"CONNECT [::1:443 HTTP/1.1",
         ] {
             assert_eq!(parse_request(bad).unwrap_err().status, 400, "{bad:?}");
         }
