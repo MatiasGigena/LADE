@@ -221,16 +221,17 @@ impl App {
                 state.ui.compact_details,
             )
         };
+        let compact = class == LayoutClass::Compact;
         let c = layout::composition(class, region, details);
         let focus_region = self.focused_region();
         self.rail.root.set_visible(c.rail);
         self.centre_column.set_visible(c.centre);
         self.show_inspector(c.inspector && self.inspector_has_content());
         self.right.set_visible(c.centre || c.inspector);
-        self.region_bar.set_visible(c.region_switches);
-        self.header.set_compact(c.compact_header);
+        self.region_bar.set_visible(compact);
+        self.header.set_compact(compact);
         self.workbench
-            .set_objective_details(c.objective_details, c.details_toggle);
+            .set_objective_details(c.objective_details, compact);
         self.updating_layout.set(true);
         let shown = match region {
             Region::Header => Region::Main,
@@ -240,7 +241,7 @@ impl App {
             toggle.set_active(*r == shown);
         }
         self.updating_layout.set(false);
-        if class == LayoutClass::Compact {
+        if compact {
             self.window.add_css_class("compact");
         } else {
             self.window.remove_css_class("compact");
