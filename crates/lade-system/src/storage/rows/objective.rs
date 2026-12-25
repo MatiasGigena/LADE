@@ -33,7 +33,7 @@ pub fn save_objective(conn: &Connection, row: &ObjectiveRow) -> Sql<()> {
     let r = row.objective.record();
     let (state, interrupted, reason) = match r.execution.state() {
         ExecutionState::Cancelled { interrupted } => ("cancelled", *interrupted, None),
-        ExecutionState::Failed { reason } => ("failed", false, Some(reason.clone())),
+        ExecutionState::Failed { reason } => ("failed", false, Some(reason)),
         other => (other.code(), false, None),
     };
     let session = r.execution.session();
@@ -76,16 +76,14 @@ pub fn save_objective(conn: &Connection, row: &ObjectiveRow) -> Sql<()> {
             u(r.execution.generation().value()),
             session.map(|s| s.session_id.to_string()),
             session.map(|s| u(s.association_revision.value())),
-            session.map(|s| s.model.provider().to_string()),
-            session.map(|s| s.model.id().to_string()),
+            session.map(|s| s.model.provider()),
+            session.map(|s| s.model.id()),
             r.cleaned_up,
             r.created_at.unix_ms(),
             r.updated_at.unix_ms(),
             u(r.revision.value()),
             row.git_branch,
-            row.worktree
-                .as_ref()
-                .map(|p| p.as_os_str().as_bytes().to_vec()),
+            row.worktree.as_ref().map(|p| p.as_os_str().as_bytes()),
             row.integration_conflict,
             row.history_deleted,
         ],
