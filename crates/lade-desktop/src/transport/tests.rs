@@ -651,7 +651,7 @@ fn inspect_hello(
     );
 }
 
-/// Opens a terminal, when this host can sandbox one, and reads `hello.txt` and an echo back.
+/// Opens a terminal and reads `hello.txt` and an echo back.
 fn echo_in_terminal(
     send: &impl Fn(Intent),
     updates: &Receiver<StoreUpdate>,
@@ -662,32 +662,29 @@ fn echo_in_terminal(
         cols: 80,
         rows: 24,
     });
-    let opened = wait_for(updates, "terminal opened or refused", |u| {
-        matches!(
-            u,
-            StoreUpdate::TerminalOpened { .. } | StoreUpdate::TerminalProblem { .. }
-        )
+    let StoreUpdate::TerminalOpened { terminal_id, .. } =
+        wait_for(updates, "terminal opened", |u| {
+            matches!(u, StoreUpdate::TerminalOpened { .. })
+        })
+    else {
+        unreachable!()
+    };
+    send(Intent::TerminalInput {
+        objective_id: objective_id.clone(),
+        terminal_id: terminal_id.clone(),
+        data: "cat hello.txt; echo T_$((2+2))\r".into(),
     });
-    if let StoreUpdate::TerminalOpened { terminal_id, .. } = opened {
-        send(Intent::TerminalInput {
-            objective_id: objective_id.clone(),
-            terminal_id: terminal_id.clone(),
-            data: "cat hello.txt; echo T_$((2+2))\r".into(),
-        });
-        let mut seen = String::new();
-        while !seen.contains("T_4") {
-            if let StoreUpdate::TerminalOutput { data, .. } = wait_for(
-                updates,
-                "terminal output",
-                |u| matches!(u, StoreUpdate::TerminalOutput { terminal_id: t, .. } if *t == terminal_id),
-            ) {
-                seen.push_str(&data);
-            }
+    let mut seen = String::new();
+    while !seen.contains("T_4") {
+        if let StoreUpdate::TerminalOutput { data, .. } = wait_for(
+            updates,
+            "terminal output",
+            |u| matches!(u, StoreUpdate::TerminalOutput { terminal_id: t, .. } if *t == terminal_id),
+        ) {
+            seen.push_str(&data);
         }
-        assert!(seen.contains("hi"), "{seen:?}");
-    } else {
-        eprintln!("note: terminal refused (no sandbox on this host): {opened:?}");
     }
+    assert!(seen.contains("hi"), "{seen:?}");
 }
 
 /// Stops the service, which exits, removes its socket and is not reconnected to.
@@ -788,11 +785,26 @@ fn real_service_workspace_objective_execution_and_change_set() {
         model: ModelRef::new("lade-fixture", "scripted"),
         thinking: None,
     });
-    wait_for(&updates, "execution started", |u| {
-        matches!(u, StoreUpdate::ObjectiveDetail(d)
-            if d.summary.objective_id == objective_id
-            && matches!(d.summary.execution.state, ExecutionState::Starting | ExecutionState::Running | ExecutionState::Idle))
+    let started = wait_for(&updates, "execution started", |u| match u {
+        StoreUpdate::ObjectiveDetail(d) => {
+            d.summary.objective_id == objective_id
+                && matches!(
+                    d.summary.execution.state,
+                    ExecutionState::Starting | ExecutionState::Running | ExecutionState::Idle
+                )
+        }
+        StoreUpdate::Refused { refusal, .. } => refusal.message.contains("sandbox check failed"),
+        _ => false,
     });
+    if let StoreUpdate::Refused { refusal, .. } = started {
+        assert!(
+            std::env::var_os("LADE_REQUIRE_SANDBOX").is_none_or(|v| v != "1"),
+            "LADE_REQUIRE_SANDBOX=1, but {}",
+            refusal.message
+        );
+        eprintln!("skipping: {}", refusal.message);
+        return;
+    }
     send(Intent::SendMessage {
         objective_id: objective_id.clone(),
         text: "lade-fixture: write hello.txt hi".into(),
