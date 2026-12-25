@@ -657,10 +657,10 @@ fn a_client_that_stops_reading_is_dropped_and_the_next_one_resyncs() {
     }
     drop(client);
 
-    let stream = UnixStream::connect(env.socket()).unwrap();
-    let mut reader = FrameReader::new(stream.try_clone().unwrap(), Framing::Client);
-    let mut writer = FrameWriter::new(stream.try_clone().unwrap(), Framing::Client);
-    let admitted = eventually("slow client admitted", || {
+    let (stream, mut writer) = eventually("slow client admitted", || {
+        let stream = UnixStream::connect(env.socket()).unwrap();
+        let mut reader = FrameReader::new(stream.try_clone().unwrap(), Framing::Client);
+        let mut writer = FrameWriter::new(stream.try_clone().unwrap(), Framing::Client);
         writer.write(&ClientEnvelope::new(ClientBody::Hello)).ok()?;
         reader.read::<ClientEnvelope>().ok()??;
         writer
@@ -668,12 +668,9 @@ fn a_client_that_stops_reading_is_dropped_and_the_next_one_resyncs() {
                 capability: Capability::parse(env.capability().trim()).unwrap(),
             }))
             .ok()?;
-        reader.read::<ClientEnvelope>().ok()?
+        let admitted = reader.read::<ClientEnvelope>().ok()??;
+        matches!(admitted.body, ClientBody::Welcome { .. }).then_some((stream, writer))
     });
-    assert!(
-        matches!(admitted.body, ClientBody::Welcome { .. }),
-        "{admitted:?}"
-    );
     let before = rss_kib();
     for _ in 0..8000 {
         let query = Request::OperationGet(lade_protocol::client::OperationGetQuery {
