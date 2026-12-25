@@ -57,17 +57,7 @@ Operational rules retained from the approved direction:
 
 ### Token references
 
-The colour, type, spacing, radius and elevation tokens live in the [visual specification](../../design.md#3-color-tokens) and, as implemented, in `crates/lade-desktop/src/assets/style.css`. In short:
-
-| Role | Reference |
-| --- | --- |
-| Window chrome | `#141416` |
-| Pane surface | `#1C1C1F` |
-| Raised control / well | `#27272B` / `#161618` |
-| Primary ink | `#E4E4E7` (strong `#F4F4F5`) |
-| Secondary / metadata ink | `#B9B9C0` / `#A4A4AC` |
-| Hover / selected fill | White at 6% / 10% over the surface |
-| Accent | Fluorescent lime `#C4F042`, with `#151A05` ink on it |
+The colour, type, spacing, radius and elevation tokens live in the [visual specification](../../design.md#3-color-tokens) and, as implemented, in `crates/lade-desktop/src/assets/style.css`.
 
 Use alpha colors rather than fading a whole container with `opacity`, which also dims content and states. Preserve distinct functional ink levels; do not collapse them merely to fit a smaller palette. Functional metadata such as paths, versions, timestamps, verification or disabled-action explanations must keep at least 4.5:1 on every surface and fill it can sit on; `scripts/check-contrast.py` computes those pairs.
 
@@ -100,21 +90,9 @@ Disabled actions retain an accessible explanation and recovery path. *More actio
 
 Historical B styling and mock data are not the new design baseline. Its documented accessible-name, reverse-F6, contrast and scaling failures are useful test inputs, not inherited accepted behavior. Inspecting the conceptual image and the design guideline resolved reference availability only: the original asset/documentation task performed no application rendering, interaction-state, Orca, contrast-on-rendered-surfaces, performance or security validation. Subsequent interaction and minimal client evidence is linked from the [architecture decision](../planning/client-architecture.md), with its limitations preserved. The [readiness matrix](../planning/implementation-readiness.md#acceptance-matrix) assigns those tests and their evidence. The guideline's generic verification instructions neither authorize production work nor widen LADE's Linux support contract.
 
-## Implemented tokens (GTK client, calm-UI pass)
+## Shared components
 
-Appended record of what the native client implements; it does not change the approved direction above. Colour tokens and their computed pairs stay in `crates/lade-desktop/src/assets/style.css` and `scripts/check-contrast.py`.
-
-| Kind | Token | Value | Use |
-| --- | --- | --- | --- |
-| Spacing | tight / item / group / section / page / region | 4 / 8 / 12 / 16 / 24 / 32 px | `views::widgets::space` for gaps between widgets; CSS paddings also use the 2, 6, 10 and 20 half steps for controls and pane insets |
-| Type | title | 22px, 600, strong ink | Page titles (`.objective-heading`); the Objective's title appears only in the Objectives rail |
-| Type | heading | 15px, 600 (17px for `.empty-heading`) | Section headings (`.section-title`, `.empty-heading`) |
-| Type | body | platform size, 400 (600 for emphasis by weight) | Plain labels |
-| Type | control | 13px, 500 | Buttons, tabs, segmented items |
-| Type | meta | 12px, 500, metadata ink | Secondary text, reasons, identities, group headings |
-| Type | mono | 12.5px Fragment Mono, else monospace | Code, paths, ids, commands |
-
-Shared components (`crates/lade-desktop/src/views/widgets/mod.rs` and its `input` and `dialog` submodules), used instead of one-off layouts:
+The type and spacing values are in the [visual specification](../../design.md#4-typography-spacing-and-shape); gaps between widgets come from `views::widgets::space`. These components (`crates/lade-desktop/src/views/widgets/mod.rs` and its `input` and `dialog` submodules) are used instead of one-off layouts:
 
 | Component | What it is | Used for |
 | --- | --- | --- |
@@ -128,4 +106,4 @@ Shared components (`crates/lade-desktop/src/views/widgets/mod.rs` and its `input
 
 A refused command is shown once, on the surface that issued it (`PresentationState::last_refusal` per Objective and `ActionSurface`), as an `inline_message` in plain words; it clears when that surface's command succeeds or the Objective changes. Refusals no Objective surface can show are the only global notices.
 
-Presentation rules applied with these tokens: every fact and action has one home surface (`presentation::objective_actions::home`), other surfaces get at most a one-line pointer with a jump. In the Objectives list the attention group names the status and a row carries only a status sign, with the full state, badges and outcome in its tooltip and accessible name (no pill box); the right panel's Overview shows the approval state, the one next review action the service enables for the lifecycle step (its reason in one line when blocked), then *More actions* (only those available now; destructive actions last, separated) and *Details*, both collapsed; Activity owns Agent Session control (state, Start/Cancel/Resume, sent messages and their delivery, model and thinking, session tools, profile resources): before the first start a *Set up the agent* card with Start agent stands in the transcript's place; afterwards the header shows the one agent action that applies and *Agent settings* (collapsed) holds the rest. Disabled actions keep their visible reason where they are shown, plus tooltip and accessible description.
+Presentation rules applied with these components: every fact and action has one home surface (`presentation::objective_actions::home`), other surfaces get at most a one-line pointer with a jump. In the Objectives list the attention group names the status and a row carries only a status sign, with the full state, badges and outcome in its tooltip and accessible name (no pill box); the right panel's Overview shows the approval state, the one next review action the service enables for the lifecycle step (its reason in one line when blocked), then *More actions* (only those available now; destructive actions last, separated) and *Details*, both collapsed; Activity owns Agent Session control (state, Start/Cancel/Resume, sent messages and their delivery, model and thinking, session tools, profile resources): before the first start a *Set up the agent* card with Start agent stands in the transcript's place; afterwards the header shows the one agent action that applies and *Agent settings* (collapsed) holds the rest. Disabled actions keep their visible reason where they are shown, plus tooltip and accessible description.

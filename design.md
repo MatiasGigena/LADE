@@ -128,7 +128,7 @@ UI text uses **Instrument Sans**; code, paths and terminal text use **Fragment M
 | Section title | 15 / 600 | About 20 |
 | Group label (rail) | 12 / 500, metadata ink | About 16; sentence case |
 | Field label | 13 / 500, secondary ink | About 18; labels form fields |
-| UI body | platform size (14 at 100%) / 400 | About 19 (1.38); same baseline across peers |
+| UI body | platform size (14 at 100%) / 400, 600 for emphasis | About 19 (1.38); same baseline across peers |
 | Controls and tabs | 13 / 500 | About 18 |
 | Metadata | 12 / 500 | About 16; readable contrast, never below 12 |
 | Code and diff | 12.5 monospace / 400 | About 20; aligned gutters and selection |
