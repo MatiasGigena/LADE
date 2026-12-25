@@ -75,6 +75,7 @@ wait_for() {
   done
 }
 wt() { for d in "$STATE"/worktrees/*; do [ -d "$d" ] && echo "$d" && return 0; done; return 1; }
+gone() { ! kill -0 "$1" 2>/dev/null; }
 session_ready() { ls "$STATE"/sessions/*/agent >/dev/null 2>&1; }
 
 make_repo() {

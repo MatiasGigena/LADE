@@ -42,10 +42,7 @@ start_desktop --open "$REPO"
 step "single-instance activation: a second launch focuses the existing window and exits"
 XDG_CONFIG_HOME=$T/config GTK_A11Y=none "$BIN/lade-desktop" --no-spawn --runtime-dir "$RUN" >>"$T/desktop.log" 2>&1 &
 SECOND=$!
-n=0
-while kill -0 "$SECOND" 2>/dev/null; do
-  n=$((n + 1)); [ $n -le 40 ] || fail "second launch kept running"; sleep 0.25
-done
+wait_for 10 "the second launch to exit" gone "$SECOND"
 wait "$SECOND" || fail "second launch failed"
 [ "$(xdotool search --onlyvisible --name '^LADE$' 2>/dev/null | wc -l)" = 1 ] || fail "a second window opened"
 grep -q "refused second client" "$T/laded.log" && fail "the second launch reached the service"
@@ -134,15 +131,9 @@ key ctrl+q
 shot 05-exit-confirm
 key Tab
 key Return
-n=0
-while kill -0 "$LADED" 2>/dev/null; do
-  n=$((n + 1)); [ $n -le 80 ] || fail "laded kept running after Exit"; sleep 0.25
-done
+wait_for 20 "laded to stop after Exit" gone "$LADED"
 wait "$LADED" || fail "laded exited with an error after Exit"
-n=0
-while kill -0 "$DESKTOP" 2>/dev/null; do
-  n=$((n + 1)); [ $n -le 40 ] || fail "the window kept running after Exit"; sleep 0.25
-done
+wait_for 10 "the window to close after Exit" gone "$DESKTOP"
 sleep 1
 pgrep -f "$STATE" >/dev/null && fail "processes of this state directory linger after Exit"
 [ ! -e "$RUN/control.sock" ] || fail "control socket left behind"

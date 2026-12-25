@@ -58,7 +58,7 @@ start_desktop --open "$REPO"
 i=1
 while [ $i -lt $((N / 4)) ]; do
   python3 -I "$ROOT/scripts/x11-close-window.py" "$WID"
-  wait_for 10 "window closed" sh -c "! kill -0 $DESKTOP 2>/dev/null"
+  wait_for 10 "window closed" gone "$DESKTOP"
   start_desktop
   i=$((i + 1))
 done

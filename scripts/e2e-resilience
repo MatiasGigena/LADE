@@ -60,7 +60,6 @@ start_desktop() {
   pids="$pids $DESKTOP"
   place_window
 }
-desktop_gone() { ! kill -0 "$DESKTOP" 2>/dev/null; }
 close_window() { python3 -I "$ROOT/scripts/x11-close-window.py" "$WID"; }
 draft_text() { click 1278 270 0.3; x key ctrl+End; typ "$1"; }
 
@@ -139,7 +138,7 @@ shot "$OUT5" r-03-saved-after-ack
 step "safe close: typing then closing at once flushes the draft before the window goes"
 draft_text " Thanks"
 close_window
-wait_for 10 "the window closed" desktop_gone
+wait_for 10 "the window closed" gone "$DESKTOP"
 draft_is "$DRAFT" 2 "Please greet more warmly. Thanks" || fail "the close did not flush: $(draft_rows)"
 grep "draft " "$T/trace.log" | tail -1 | grep -q "Saved r2" || fail "closed before the acknowledgement"
 start_desktop
@@ -176,7 +175,7 @@ close_window
 sleep 2
 key Tab
 key Return
-wait_for 10 "the window closed after the discard" desktop_gone
+wait_for 10 "the window closed after the discard" gone "$DESKTOP"
 start_laded
 start_desktop
 click 120 133 2
@@ -307,10 +306,7 @@ key ctrl+q
 shot "$OUT10" d-08-exit
 key Tab
 key Return
-n=0
-while kill -0 "$LADED" 2>/dev/null; do
-  n=$((n + 1)); [ $n -le 80 ] || fail "laded kept running after Exit"; sleep 0.25
-done
-wait_for 10 "the window closed" desktop_gone
+wait_for 20 "laded to stop after Exit" gone "$LADED"
+wait_for 10 "the window closed" gone "$DESKTOP"
 step "PASSED; captures in $OUT5 and $OUT10"
 cp "$LOG" "$OUT5/run.log"
