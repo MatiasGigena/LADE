@@ -191,28 +191,16 @@ impl Terminal {
         };
         let reader = controller.try_clone()?;
         let reader_shared = Arc::clone(&shared);
-        if let Err(e) = thread::Builder::new()
+        thread::Builder::new()
             .name("lade-terminal-read".into())
-            .spawn(move || read_output(&reader_shared, reader))
-        {
-            terminal.kill();
-            return Err(e);
-        }
-        let input = InputQueue::start(
+            .spawn(move || read_output(&reader_shared, reader))?;
+        terminal.input = Some(InputQueue::start(
             "lade-terminal-write",
             controller,
             INPUT_QUEUE_FRAMES,
             INPUT_QUEUE_BYTES,
             "terminal_input_full",
-        );
-        let input = match input {
-            Ok(input) => input,
-            Err(e) => {
-                terminal.kill();
-                return Err(e);
-            }
-        };
-        terminal.input = Some(input);
+        )?);
         Ok(terminal)
     }
 
