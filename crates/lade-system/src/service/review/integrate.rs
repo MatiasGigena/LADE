@@ -222,25 +222,34 @@ impl Service {
     }
 
     /// Records a refused squash in the journal, and on the Objective a moved target or a
-    /// checkout conflict, then rejects with the Git error.
+    /// checkout conflict, then rejects with the Git error. When the squash could not be taken back
+    /// off the target, the journal entry stays open for the next start to reconcile.
     fn integration_refused(
         &mut self,
         oid: ObjectiveId,
         journal_id: Uuid,
         error: GitError,
     ) -> Rejection {
-        let now = now_ms();
-        let journaled = self.commit(None, None, |tx| {
-            storage::update_journal(
-                tx,
-                journal_id,
-                JournalState::Failed,
-                None,
-                Some(error.code()),
-                now,
-            )
-        });
-        Self::persisted("the failed integration journal", oid, journaled);
+        if !matches!(
+            error,
+            GitError::CheckoutFailed {
+                reverted: false,
+                ..
+            }
+        ) {
+            let now = now_ms();
+            let journaled = self.commit(None, None, |tx| {
+                storage::update_journal(
+                    tx,
+                    journal_id,
+                    JournalState::Failed,
+                    None,
+                    Some(error.code()),
+                    now,
+                )
+            });
+            Self::persisted("the failed integration journal", oid, journaled);
+        }
         eprintln!("laded: integration refused objective={oid} code={error}");
         if let Ok(mut st) = self.obj(oid).cloned() {
             match &error {

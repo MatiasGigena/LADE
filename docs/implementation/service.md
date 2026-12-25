@@ -326,7 +326,8 @@ a reused `request_id` with different content is `duplicate_conflict`):
   refuse with `conflict` naming them, then a dry run `read-tree -m -u -n` checks the checkout step, both before any ref
   moves; then CAS ref update
   + `read-tree -m -u`; dirty/busy targets refuse with `conflict` and stay untouched; if the real step still fails —
-  the worktree changed after the dry run — the ref is CAS-reverted); success → Integrated, approval consumed, journal
+  the worktree changed after the dry run — the ref is CAS-reverted, and if that fails too the journal entry stays
+  open for the next start to reconcile); success → Integrated, approval consumed, journal
   `done`. **Same-target
   serialization (IMP-013):** one integration per (Workspace, target branch) runs at a time; a request for a target
   that is being integrated waits (its Objective is `busy`, its operation `pending`) and is then checked against the

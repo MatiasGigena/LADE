@@ -9,6 +9,7 @@ use lade_protocol::client::{
 use lade_protocol::types::{DeliveryMode, Id, Model};
 
 use super::*;
+use crate::adapters::git::{Diagnostics, GitError};
 use crate::adapters_support::{commit_all, git};
 use crate::service::convert::wire_id;
 use crate::service::test_harness::Harness;
@@ -204,6 +205,38 @@ fn a_landed_squash_is_completed_when_the_target_gained_a_commit_since() {
     assert_eq!(recorded, squashed.hex(), "the squash commit, not the tip");
     assert_eq!(harness.main_head().hex(), later.trim());
     assert!(harness.service.recovery_notes.is_empty());
+}
+
+#[test]
+fn a_squash_left_on_the_target_by_a_failed_revert_is_completed_at_the_next_start() {
+    let mut harness = Harness::new("recovery-journal-unreverted");
+    let (oid, ctx) = integration_in_flight(&mut harness);
+    for (_, task) in harness.service.held.replace(Vec::new()).unwrap_or_default() {
+        task();
+    }
+    let row = storage::open_journal(harness.service.store.conn())
+        .expect("journal")
+        .remove(0);
+    let st = &harness.service.objectives[&oid];
+    let plan = st
+        .review
+        .check_integration(&st.row.objective, row.approval_id, &row.expected_target)
+        .expect("plan");
+    let failed = GitError::CheckoutFailed {
+        worktree: harness.repo.clone(),
+        reverted: false,
+        stderr: Diagnostics::default(),
+    };
+    harness
+        .service
+        .integrate_done(oid, ctx, &plan, row.id, Err(failed));
+    assert_eq!(journal_states(&harness), [JournalState::Intent.as_str()]);
+    harness.restart();
+    assert_eq!(
+        journal_states(&harness),
+        [JournalState::ReconciledDone.as_str()]
+    );
+    assert_eq!(lifecycle(&harness, oid), Lifecycle::Integrated);
 }
 
 /// Lands the squash of an integration in flight, then restarts while its repository is away.
