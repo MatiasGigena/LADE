@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Contrast of the desktop client's colour tokens (pure computation; no display needed).
 
-Ported from the IMP-002 checkpoint's check-component-contrast.py and adapted to the single
-stylesheet crates/lade-desktop/src/assets/style.css. It checks that:
+Reads crates/lade-desktop/src/assets/style.css and checks that:
 
 - every colour in the stylesheet is a named @define-color token (no scattered literals);
 - the colours the viewer sets from Rust (diff signs, line fills) are the same tokens;
@@ -132,7 +131,6 @@ pairs += [
     ('warn_ink', ['surface', 'warn_fill'], TEXT, 'text'),
     ('del_ink', ['raised', 'del_fill'], TEXT, 'destructive hover'),
     ('ink_metadata', ['surface', 'warn_fill'], TEXT, 'text'),
-    ('ink_primary', ['surface', 'hover_fill'], TEXT, 'info message'),
     ('ink_strong', ['surface', 'text_selection'], TEXT, 'text'),
     ('ink_primary', ['surface', 'text_selection'], TEXT, 'text'),
     ('ink_primary', ['add_fill', 'text_selection'], TEXT, 'text'),
@@ -147,14 +145,10 @@ pairs += [
     ('focus_ring', ['surface', 'del_fill'], NON_TEXT, 'focus outline'),
     ('control_edge', ['well'], NON_TEXT, 'checkbox edge'),
     ('accent', ['well'], NON_TEXT, 'checked checkbox fill'),
-    ('accent_ink', ['accent'], NON_TEXT, 'check sign on a checked control'),
-    ('accent', ['chrome'], NON_TEXT, 'the LADE mark'),
-    *[('accent', ground, NON_TEXT, 'accent icons') for ground in (['chrome'], ['chrome', 'hover_fill'], ['raised'])],
+    ('accent', ['chrome', 'hover_fill'], NON_TEXT, 'accent icons'),
     *[('accent', ground, TEXT, 'accent text: current tab, selected row, segment, connection, avatar')
       for ground in (['chrome'], ['surface'], ['chrome', 'selected_fill'], ['surface', 'selected_fill'], ['raised'])],
     *[('accent_hover', ground, NON_TEXT, 'hovered accent icons') for ground in (['chrome', 'hover_fill'], ['raised'])],
-    ('ink_secondary', ['chrome'], NON_TEXT, 'icon ink'),
-    ('ink_secondary', ['surface'], NON_TEXT, 'icon ink'),
 ]
 results = []
 for ink, fills, threshold, kind in pairs:

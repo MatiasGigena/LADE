@@ -39,8 +39,6 @@ def fail(message: str) -> None:
 
 
 def license_files(directory: Path) -> list[Path]:
-    if not directory.is_dir():
-        return []
     return sorted(p for p in directory.iterdir() if p.is_file() and LICENSE_FILE.match(p.name))
 
 

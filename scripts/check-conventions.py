@@ -69,8 +69,7 @@ def module_names(root):
     sources = [p for p in (root/'crates').glob('*/src/**/*.rs')] + list((root/'packages/pi-worker/src').rglob('*.ts'))
     for path in sorted(sources):
         rel = path.relative_to(root)
-        names = [path.stem] + [part for part in rel.parent.parts]
-        if any(BANNED_MODULE.match(name) for name in names):
+        if any(BANNED_MODULE.match(name) for name in (path.stem, *rel.parent.parts)):
             errors.append(f'grab-bag or "compat" module name (name it after what it owns): {rel.as_posix()}')
     return errors
 

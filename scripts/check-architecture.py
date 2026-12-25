@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 import re
 import subprocess
-import sys
 
 root = Path(__file__).resolve().parent.parent
 metadata = json.loads(subprocess.check_output([str(root/'scripts/cargo'), 'metadata', '--locked', '--format-version', '1'], cwd=root))
