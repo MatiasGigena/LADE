@@ -336,7 +336,6 @@ impl Core {
         self.stopping = false;
         self.epoch = Some(service_epoch);
         self.drafts_reconciled.clear();
-        self.snapshot_in_flight = false;
         step.updates
             .push(StoreUpdate::Connection(ConnectionState::Connected));
         step.frames.extend(self.snapshot());
