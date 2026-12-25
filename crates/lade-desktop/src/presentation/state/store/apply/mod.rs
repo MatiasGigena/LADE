@@ -494,16 +494,8 @@ impl PresentationState {
 
     fn apply_changes(&mut self, list: ChangeList) -> Vec<Change> {
         let id = list.objective_id.clone();
-        let ui = self.objective_ui_mut(&id);
-        if list.basis != ui.basis {
+        if list.basis != self.objective_ui_mut(&id).basis {
             return Vec::new();
-        }
-        if ui
-            .file
-            .as_ref()
-            .is_some_and(|f| !list.files.iter().any(|c| &c.path == f))
-        {
-            ui.file = None;
         }
         self.working_updated.remove(&id);
         self.changes.insert(id.clone(), Load::Loaded(list));

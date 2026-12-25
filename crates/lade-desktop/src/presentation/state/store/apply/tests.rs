@@ -531,30 +531,19 @@ fn opening_another_workspace_drops_the_selection_and_reopening_the_same_one_keep
 }
 
 #[test]
-fn a_change_list_forgets_a_selected_file_it_no_longer_contains() {
+fn a_fresh_change_list_clears_the_update_flag_and_only_the_shown_basis_can_fail() {
     let mut state = PresentationState::default();
     let o = ObjectiveId::new("o");
-    state.objective_ui_mut(&o).file = Some(RepoPath::utf8("kept.rs"));
     state.working_updated.insert(o.clone());
     state.apply(StoreUpdate::Changes(change_list(
         &o,
         Basis::Working,
         &["kept.rs"],
     )));
-    assert_eq!(
-        state.objective_ui_mut(&o).file,
-        Some(RepoPath::utf8("kept.rs"))
-    );
     assert!(
         !state.working_updated.contains(&o),
         "a fresh list clears the flag"
     );
-    state.apply(StoreUpdate::Changes(change_list(
-        &o,
-        Basis::Working,
-        &["other.rs"],
-    )));
-    assert_eq!(state.objective_ui_mut(&o).file, None);
     let failed = |basis| StoreUpdate::ChangesFailed {
         objective_id: o.clone(),
         basis,

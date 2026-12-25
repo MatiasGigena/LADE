@@ -195,6 +195,27 @@ fn a_change_set_that_shows_the_other_side_reopens_the_full_file() {
 }
 
 #[test]
+fn an_open_file_outside_the_change_set_still_switches_mode() {
+    let (controller, sink, id) = main_selected();
+    controller.select_file(&RepoPath::utf8("unchanged.rs"));
+    controller
+        .store
+        .apply(changes(&id, &[("a.rs", ChangeStatus::Modified)]));
+    sink.intents.borrow_mut().clear();
+    controller.toggle_viewer_mode();
+    assert_eq!(
+        sink.intents.borrow().as_slice(),
+        [Intent::OpenFile {
+            objective_id: id,
+            basis: Basis::Working,
+            path: RepoPath::utf8("unchanged.rs"),
+            side: Side::New,
+            offset: 0,
+        }]
+    );
+}
+
+#[test]
 fn more_of_a_file_is_requested_only_until_its_end() {
     let (controller, sink, id) = main_selected();
     controller.set_viewer_mode(ViewerMode::FullFile);
