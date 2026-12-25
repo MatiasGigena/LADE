@@ -321,6 +321,9 @@ impl Core {
         let mut queries: Vec<Intent> = std::mem::take(&mut self.deferred_queries);
         if reconnect {
             queries.extend(self.focused_queries());
+            step.updates.push(StoreUpdate::EventsMissed {
+                reloading: self.focused.clone(),
+            });
             if let Some(o) = &self.focused {
                 step.updates.push(StoreUpdate::WorktreeChanged {
                     objective_id: o.clone(),
@@ -598,7 +601,12 @@ impl Core {
     }
 
     fn resync(&mut self) -> Step {
-        let mut step = Step::default();
+        let mut step = Step {
+            updates: vec![StoreUpdate::EventsMissed {
+                reloading: self.focused.clone(),
+            }],
+            frames: Vec::new(),
+        };
         let mut queries = self.focused_queries();
         for (objective_id, pages) in self.draft_pages.drain() {
             self.pending.remove(&pages.request_id);

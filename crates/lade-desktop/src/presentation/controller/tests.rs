@@ -126,6 +126,94 @@ fn selecting_an_objective_requests_its_projections() {
     );
 }
 
+/// Selects the second Objective and then the main one again, returning what the last selection
+/// sent.
+fn revisit_main(controller: &Controller, sink: &RecordingSink) -> Vec<Intent> {
+    controller.select_objective(&ObjectiveId::new(test_fixture::SECOND_OBJECTIVE));
+    sink.intents.borrow_mut().clear();
+    controller.select_objective(&ObjectiveId::new(test_fixture::MAIN_OBJECTIVE));
+    sink.intents.take()
+}
+
+fn activity_page(id: &ObjectiveId) -> StoreUpdate {
+    StoreUpdate::ActivityPage {
+        objective_id: id.clone(),
+        items: Vec::new(),
+        has_more: false,
+    }
+}
+
+fn history_queries(id: &ObjectiveId) -> [Intent; 3] {
+    let objective_id = id.clone();
+    [
+        Intent::LoadDrafts {
+            objective_id: objective_id.clone(),
+        },
+        Intent::LoadInputs {
+            objective_id: objective_id.clone(),
+        },
+        Intent::LoadActivity {
+            objective_id,
+            before: None,
+        },
+    ]
+}
+
+#[test]
+fn an_objective_visited_before_events_were_missed_reloads_its_history() {
+    let (controller, sink, id) = main_selected();
+    controller.set_view(MainView::Activity);
+    controller.store.apply(activity_page(&id));
+    let cached = revisit_main(&controller, &sink);
+    assert!(history_queries(&id).iter().all(|q| !cached.contains(q)));
+
+    let draft = DraftId::new(test_fixture::SAVED_DRAFT);
+    controller.edit_draft(&draft, "typed before the gap", 1_000);
+    let second = ObjectiveId::new(test_fixture::SECOND_OBJECTIVE);
+    controller.select_objective(&second);
+    controller.store.apply(StoreUpdate::EventsMissed {
+        reloading: Some(second),
+    });
+    let input = controller.store.state().inputs[&id][0].clone();
+    controller.store.apply(StoreUpdate::InputChanged {
+        objective_id: id.clone(),
+        input,
+    });
+    let reloaded = revisit_main(&controller, &sink);
+    for query in history_queries(&id) {
+        assert!(reloaded.contains(&query), "{query:?} in {reloaded:?}");
+    }
+    let state = controller.store.state();
+    assert_eq!(
+        state.drafts[&id]
+            .iter()
+            .find(|d| d.draft_id == draft)
+            .unwrap()
+            .body,
+        "typed before the gap"
+    );
+}
+
+#[test]
+fn a_selection_the_transport_does_not_reload_is_reloaded_once_events_were_missed() {
+    let (controller, sink, id) = main_selected();
+    controller.set_view(MainView::Activity);
+    controller.store.apply(activity_page(&id));
+    sink.intents.borrow_mut().clear();
+    controller.store.apply(StoreUpdate::EventsMissed {
+        reloading: Some(id.clone()),
+    });
+    assert!(sink.intents.borrow().is_empty(), "the transport reloads it");
+    controller.store.apply(StoreUpdate::EventsMissed {
+        reloading: Some(ObjectiveId::new(test_fixture::SECOND_OBJECTIVE)),
+    });
+    let mut expected = vec![Intent::LoadObjective {
+        objective_id: id.clone(),
+    }];
+    expected.extend(history_queries(&id));
+    assert_eq!(*sink.intents.borrow(), expected);
+}
+
 /// The detail without an Agent Session, optionally offering `execution.start`.
 pub(super) fn without_session(
     detail: &ObjectiveDetail,

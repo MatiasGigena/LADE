@@ -46,6 +46,11 @@ pub enum StoreUpdate {
     WorktreeChanged {
         objective_id: ObjectiveId,
     },
+    /// Events were lost with the connection or in a gap. The transport queries `reloading` again
+    /// itself; what is held of every other Objective may be out of date.
+    EventsMissed {
+        reloading: Option<ObjectiveId>,
+    },
     Diff(FileDiff),
     FilePage(FilePage),
     ViewerFailed {

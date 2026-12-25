@@ -148,9 +148,15 @@ fn sequence_gap_triggers_resnapshot_and_requery_of_the_open_objective() {
         names(&step),
         ["snapshot", "objective.get", "drafts.list", "inputs.list"]
     );
+    let missed = StoreUpdate::EventsMissed {
+        reloading: Some(oid()),
+    };
+    assert!(step.updates.contains(&missed));
     assert!(step.updates.contains(&StoreUpdate::WorktreeChanged {
         objective_id: oid()
     }));
+    core.on_link_lost();
+    assert!(core.on_welcome(epoch()).updates.contains(&missed));
     assert!(!names(&core.on_event(event(20))).contains(&"snapshot"));
 }
 

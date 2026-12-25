@@ -176,19 +176,32 @@ impl Controller {
             return;
         }
         let state = self.store.state();
-        let view = state.ui.view;
         let basis = state.selected_ui().map(|u| u.basis.clone());
         let file = state.selected_ui().and_then(|u| u.file.clone());
         let has_changes = matches!(state.changes.get(id), Some(Load::Loaded(_)));
-        let has_drafts = state.drafts.contains_key(id);
-        let has_inputs = state.inputs.contains_key(id);
+        drop(state);
+        self.load_objective(id);
+        if !has_changes && let Some(basis) = basis {
+            self.load_changes(id, basis);
+        }
+        if let Some(path) = file {
+            self.load_viewer(id, &path);
+        } else {
+            self.clear_viewer();
+        }
+    }
+
+    /// Requests the Objective's detail, and its drafts, inputs and activity where the ones held
+    /// are missing or out of date.
+    fn load_objective(&self, id: &ObjectiveId) {
+        let state = self.store.state();
+        let view = state.ui.view;
+        let has_drafts = state.drafts_loaded.contains(id);
+        let has_inputs = state.inputs_loaded.contains(id);
         drop(state);
         self.emit(Intent::LoadObjective {
             objective_id: id.clone(),
         });
-        if !has_changes && let Some(basis) = basis {
-            self.load_changes(id, basis);
-        }
         if !has_drafts {
             self.emit(Intent::LoadDrafts {
                 objective_id: id.clone(),
@@ -201,11 +214,6 @@ impl Controller {
         }
         if view == MainView::Activity {
             self.ensure_activity(id);
-        }
-        if let Some(path) = file {
-            self.load_viewer(id, &path);
-        } else {
-            self.clear_viewer();
         }
     }
 

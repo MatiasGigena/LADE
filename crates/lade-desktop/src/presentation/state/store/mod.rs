@@ -58,6 +58,8 @@ pub enum Change {
     Terminal(ObjectiveId),
     Lifetime,
     DesktopAttention,
+    /// The selected Objective is not among those the transport reloads after missed events.
+    SelectionOutdated,
 }
 
 impl From<AgentSessionChange> for Change {
@@ -96,6 +98,10 @@ pub struct PresentationState {
     pub working_updated: HashSet<ObjectiveId>,
     pub drafts: HashMap<ObjectiveId, Vec<DraftEditor>>,
     pub inputs: HashMap<ObjectiveId, Vec<InputSummary>>,
+    /// Objectives whose complete draft list is held. Events can add drafts before that.
+    pub drafts_loaded: HashSet<ObjectiveId>,
+    /// Objectives whose complete input list is held. Events can add inputs before that.
+    pub inputs_loaded: HashSet<ObjectiveId>,
     pub viewer: ViewerState,
     pub search: Load<SearchResults>,
     pub notices: Vec<ServiceNotice>,
@@ -128,6 +134,8 @@ impl PresentationState {
             working_updated: HashSet::new(),
             drafts: HashMap::new(),
             inputs: HashMap::new(),
+            drafts_loaded: HashSet::new(),
+            inputs_loaded: HashSet::new(),
             viewer: ViewerState {
                 key: None,
                 content: ViewerContent::Empty,

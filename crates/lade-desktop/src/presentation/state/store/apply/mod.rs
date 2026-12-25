@@ -105,6 +105,7 @@ impl PresentationState {
                 self.working_updated.insert(objective_id.clone());
                 vec![Change::Changes(objective_id)]
             }
+            StoreUpdate::EventsMissed { reloading } => self.apply_events_missed(reloading.as_ref()),
             StoreUpdate::Diff(diff) => self.apply_diff(diff),
             StoreUpdate::FilePage(page) => self.apply_file_page(page),
             StoreUpdate::ViewerFailed {
@@ -120,6 +121,7 @@ impl PresentationState {
                     self.drafts.entry(objective_id.clone()).or_default(),
                     &drafts,
                 );
+                self.drafts_loaded.insert(objective_id.clone());
                 vec![Change::Drafts(objective_id)]
             }
             StoreUpdate::DraftChanged(draft) => self.apply_draft_changed(&draft),
@@ -138,6 +140,7 @@ impl PresentationState {
                 inputs,
             } => {
                 self.inputs.insert(objective_id.clone(), inputs);
+                self.inputs_loaded.insert(objective_id.clone());
                 vec![Change::Inputs(objective_id)]
             }
             StoreUpdate::InputChanged {
@@ -272,6 +275,24 @@ impl PresentationState {
         self.upsert_summary(detail.summary.clone());
         self.details.insert(id.clone(), Load::Loaded(detail));
         vec![Change::Objectives, Change::Detail(id)]
+    }
+
+    /// Marks everything held of the Objectives other than `reloading` to be queried again when
+    /// they are next selected. The data itself, unsaved drafts included, stays until then.
+    fn apply_events_missed(&mut self, reloading: Option<&ObjectiveId>) -> Vec<Change> {
+        let reloaded = |id: &ObjectiveId| Some(id) == reloading;
+        for (id, log) in &mut self.activity {
+            log.loaded &= reloaded(id);
+        }
+        self.drafts_loaded.retain(reloaded);
+        self.inputs_loaded.retain(reloaded);
+        self.working_updated.extend(self.changes.keys().cloned());
+        match &self.ui.selected {
+            Some(id) if !reloaded(id) => {
+                vec![Change::SelectionOutdated, Change::Changes(id.clone())]
+            }
+            _ => Vec::new(),
+        }
     }
 
     /// A failed Change Set load only counts for the basis the objective still shows.

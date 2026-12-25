@@ -64,6 +64,11 @@ impl Controller {
         if relevant {
             self.apply_picker_defaults();
         }
+        if changes.contains(&Change::SelectionOutdated)
+            && let Some(id) = self.selected()
+        {
+            self.load_objective(&id);
+        }
     }
 
     /// Chooses a default provider, model and thinking level when the current choice is not in
