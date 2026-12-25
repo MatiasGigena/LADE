@@ -56,9 +56,7 @@ session_ready() { ls "$STATE"/sessions/*/agent >/dev/null 2>&1; }
 terminal_open() { ls "$STATE"/run/terminal-*.pid >/dev/null 2>&1; }
 no_terminal() { ! terminal_open; }
 worker_alive() { ls "$STATE"/run/worker-*.pid >/dev/null 2>&1; }
-sleepers() { pgrep -x sleep -a 2>/dev/null | grep -c "sleep $1" || true; }
-no_sleeper() { [ "$(sleepers "$1")" = 0 ]; }
-windows() { xdotool search --onlyvisible --name '^LADE$' 2>/dev/null | wc -l; }
+no_sleeper() { [ "$(pgrep -x sleep -a 2>/dev/null | grep -c "sleep $1")" = 0 ]; }
 rss_kib() { awk '/^VmRSS/ {print $2}' "/proc/$1/status"; }
 start_desktop() {
   XDG_CONFIG_HOME=$T/config GTK_A11Y=none "$BIN/lade-desktop" --no-spawn --runtime-dir "$RUN" "$@" >>"$T/desktop.log" 2>&1 &
@@ -96,7 +94,7 @@ while kill -0 "$SECOND" 2>/dev/null; do
   n=$((n + 1)); [ $n -le 40 ] || fail "second launch kept running"; sleep 0.25
 done
 wait "$SECOND" || fail "second launch failed"
-[ "$(windows)" = 1 ] || fail "a second window opened"
+[ "$(xdotool search --onlyvisible --name '^LADE$' 2>/dev/null | wc -l)" = 1 ] || fail "a second window opened"
 grep -q "refused second client" "$T/laded.log" && fail "the second launch reached the service"
 
 step "Objective with a worktree (the fixture agent starts once)"

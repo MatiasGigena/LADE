@@ -86,12 +86,11 @@ wait_for() {
 }
 since() { tail -n +"$1" "$TRACE" | grep -q "$2"; }
 lines() { wc -l <"$TRACE"; }
-mono_ms() { python3 -I -c 'import time; print(int(time.clock_gettime(time.CLOCK_MONOTONIC) * 1000))'; }
 wt() { for d in "$STATE"/worktrees/*; do [ -d "$d" ] && echo "$d" && return 0; done; return 1; }
 wt_file_is() { d=$(wt) && [ "$(cat "$d/$1" 2>/dev/null)" = "$2" ]; }
 session_ready() { ls "$STATE"/sessions/*/agent >/dev/null 2>&1; }
 start_desktop() {
-  echo "$(mono_ms) launch" >>"$TRACE"
+  echo "$(python3 -I -c 'import time; print(int(time.clock_gettime(time.CLOCK_MONOTONIC) * 1000))') launch" >>"$TRACE"
   LADE_DESKTOP_TRACE=$TRACE XDG_CONFIG_HOME=$T/config GTK_A11Y=none \
     "$BIN/lade-desktop" --no-spawn --runtime-dir "$RUN" "$@" >>"$T/desktop.log" 2>&1 &
   DESKTOP=$!
@@ -168,8 +167,7 @@ while [ $i -le "$N" ]; do
   typ "lade-fixture: echo sample $i"
   x key ctrl+Return
   wait_for 30 "agent reply $i" since "$mark" " activity [0-9]* Assistant"
-  sleep 1
-  sleep 0.5
+  sleep 1.5
   i=$((i + 1))
 done
 
