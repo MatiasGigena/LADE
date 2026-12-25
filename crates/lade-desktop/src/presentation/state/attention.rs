@@ -76,29 +76,25 @@ fn request_for(objective: &ObjectiveSummary) -> AttentionRequest {
 
 #[derive(Debug, Default)]
 pub struct Delivery {
-    unavailable_reported: bool,
+    failing: bool,
 }
 
 impl Delivery {
     /// Sends `requests` as desktop notifications unless the window is active. A failing
-    /// notifier stops the batch, since the rest would fail the same way. Returns the failure
-    /// to report, only the first time notifications turn out to be unavailable.
+    /// notifier stops the batch, since the rest would fail the same way. Returns the outcome
+    /// when notifications stop working or work again.
     pub fn deliver(
         &mut self,
         requests: &[AttentionRequest],
         window_active: bool,
         notifier: &dyn Notifier,
-    ) -> Option<String> {
-        if window_active {
+    ) -> Option<Result<(), String>> {
+        if window_active || requests.is_empty() {
             return None;
         }
-        for request in requests {
-            if let Err(why) = notifier.notify(request) {
-                let reported = std::mem::replace(&mut self.unavailable_reported, true);
-                return (!reported).then_some(why);
-            }
-        }
-        None
+        let outcome = requests.iter().try_for_each(|r| notifier.notify(r));
+        let failing = outcome.is_err();
+        (std::mem::replace(&mut self.failing, failing) != failing).then_some(outcome)
     }
 }
 
@@ -202,7 +198,7 @@ mod tests {
     }
 
     #[test]
-    fn notification_failure_keeps_in_app_attention_and_reports_once() {
+    fn notification_failure_keeps_in_app_attention_and_is_reported_until_one_is_sent() {
         use crate::presentation::state::model::ConnectionState;
         use crate::presentation::state::store::{PresentationState, StoreUpdate};
         let mut state = PresentationState::new(ConnectionState::Connected);
@@ -219,10 +215,11 @@ mod tests {
         let request = request_for(&summary("a", Attention::NeedsAttention));
         let reason = delivery
             .deliver(std::slice::from_ref(&request), false, &failing)
-            .expect("fallback reason");
+            .expect("a change")
+            .expect_err("fallback reason");
         assert!(reason.contains("no notification service"));
         let notices = state.notices.len();
-        state.apply(StoreUpdate::NotificationsUnavailable { reason });
+        state.apply(StoreUpdate::Notifications(Err(reason)));
         assert_eq!(
             format!("{:?}", state.board()),
             before,
@@ -239,7 +236,21 @@ mod tests {
                 .as_deref()
                 .is_some_and(|r| r.contains("no notification service"))
         );
-        assert_eq!(delivery.deliver(&[request], false, &failing), None, "once");
+        assert_eq!(
+            delivery.deliver(std::slice::from_ref(&request), false, &failing),
+            None,
+            "once"
+        );
+        let working = Recording {
+            sent: RefCell::default(),
+            fail: None,
+        };
+        let recovered = delivery
+            .deliver(std::slice::from_ref(&request), false, &working)
+            .expect("a change");
+        state.apply(StoreUpdate::Notifications(recovered));
+        assert_eq!(state.notifications_unavailable, None);
+        assert_eq!(delivery.deliver(&[request], false, &working), None);
     }
 
     #[test]

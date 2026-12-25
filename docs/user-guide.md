@@ -101,8 +101,8 @@ controlling window anyway).
   front, LADE shows a desktop notification. Clicking it brings the window forward on that Objective (its Evidence
   for a review) — it never approves or sends anything. The Objectives list always shows the same attention, so if
   your desktop has no notification service, nothing is lost: the header says
-  *Notifications off* (its tooltip gives the reason). The header is otherwise silent about the service unless the
-  connection has a problem.
+  *Notifications off* (its tooltip gives the reason) until a later notification can be shown. The header is otherwise
+  silent about the service unless the connection has a problem.
 
 Keyboard: F6 / Shift+F6 move between regions, Ctrl+1 Workbench, Ctrl+2 Activity, Ctrl+3 Terminal (and focus it),
 Ctrl+Shift+E leave the terminal, Ctrl+K search, Ctrl+N new Objective, Ctrl+O open repository, Ctrl+Shift+M add

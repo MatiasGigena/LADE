@@ -220,12 +220,14 @@ fn the_header_names_only_a_connection_problem_and_switches_the_main_view() {
         );
         app.store.apply_all(vec![
             StoreUpdate::Connection(ConnectionState::Connected),
-            StoreUpdate::NotificationsUnavailable {
-                reason: "no server".into(),
-            },
+            StoreUpdate::Notifications(Err("no server".into())),
         ]);
         settle_until("the header says notifications are off", || {
             shows(&app.header.root, "Notifications off")
+        });
+        app.store.apply(StoreUpdate::Notifications(Ok(())));
+        settle_until("the header stops saying so", || {
+            !shows(&app.header.root, "Notifications off")
         });
         app.controller.set_view(MainView::Activity);
         settle_until("the activity view replaces the workbench", || {

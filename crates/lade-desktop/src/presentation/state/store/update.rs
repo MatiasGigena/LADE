@@ -144,9 +144,8 @@ pub enum StoreUpdate {
         refusal: Refusal,
     },
     ServiceStopped,
-    NotificationsUnavailable {
-        reason: String,
-    },
+    /// Desktop notifications stopped working, for this reason, or work again.
+    Notifications(Result<(), String>),
 }
 
 /// Merges consecutive text deltas for the same activity item, so a burst of streamed text

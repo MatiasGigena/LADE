@@ -435,18 +435,15 @@ impl App {
             .watcher
             .borrow_mut()
             .observe(&self.store.state().objectives);
-        if requests.is_empty() {
-            return;
-        }
-        let notice = self.delivery.borrow_mut().deliver(
+        let changed = self.delivery.borrow_mut().deliver(
             &requests,
             self.window.is_active(),
             notifier.as_ref(),
         );
-        if let Some(reason) = notice {
+        if let Some(outcome) = changed {
             let store = self.store.clone();
             glib::idle_add_local_once(move || {
-                store.apply(StoreUpdate::NotificationsUnavailable { reason });
+                store.apply(StoreUpdate::Notifications(outcome));
             });
         }
     }

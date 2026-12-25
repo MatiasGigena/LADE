@@ -246,8 +246,8 @@ impl PresentationState {
                 self.service_stopped = true;
                 vec![Change::Lifetime]
             }
-            StoreUpdate::NotificationsUnavailable { reason } => {
-                self.notifications_unavailable = Some(reason);
+            StoreUpdate::Notifications(outcome) => {
+                self.notifications_unavailable = outcome.err();
                 vec![Change::DesktopAttention]
             }
         }
