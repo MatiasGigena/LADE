@@ -96,13 +96,6 @@ impl Delivery {
     }
 }
 
-pub fn activation_target(target: &str, objectives: &[ObjectiveSummary]) -> Option<ObjectiveId> {
-    objectives
-        .iter()
-        .find(|o| o.objective_id.as_str() == target)
-        .map(|o| o.objective_id.clone())
-}
-
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -248,15 +241,5 @@ mod tests {
         state.apply(StoreUpdate::Notifications(recovered));
         assert_eq!(state.notifications_unavailable, None);
         assert_eq!(delivery.deliver(&[request], false, &working), None);
-    }
-
-    #[test]
-    fn activation_accepts_known_objectives_only() {
-        let objectives = [summary("a", Attention::NeedsAttention)];
-        assert_eq!(
-            activation_target("a", &objectives),
-            Some(ObjectiveId::new("a"))
-        );
-        assert_eq!(activation_target("zzz", &objectives), None);
     }
 }

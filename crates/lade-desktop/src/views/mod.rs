@@ -27,8 +27,8 @@ use crate::presentation::controller::Controller;
 use crate::presentation::controller::intents::IntentSink;
 use crate::presentation::keys::{self, AppAction};
 use crate::presentation::layout::{self, LayoutClass, Region, WideSizes};
-use crate::presentation::state::attention::{self, AttentionWatcher, Delivery, Notifier};
-use crate::presentation::state::model::{Attention, DraftId, NoticeScope};
+use crate::presentation::state::attention::{AttentionWatcher, Delivery, Notifier};
+use crate::presentation::state::model::{Attention, DraftId, NoticeScope, ObjectiveId};
 use crate::presentation::state::store::{Change, Store, StoreUpdate, ViewerContent};
 
 use platform::trace;
@@ -401,16 +401,10 @@ impl App {
     }
 
     pub fn open_from_notification(&self, target: &str) {
-        let found = {
-            let state = self.store.state();
-            attention::activation_target(target, &state.objectives).map(|id| {
-                let review = state
-                    .objective(&id)
-                    .is_some_and(|o| o.attention == Attention::ReadyForReview);
-                (id, review)
-            })
-        };
-        if let Some((id, review)) = found {
+        let id = ObjectiveId::new(target);
+        let attention = self.store.state().objective(&id).map(|o| o.attention);
+        if let Some(attention) = attention {
+            let review = attention == Attention::ReadyForReview;
             self.controller.navigate_to(&id, review);
             self.focus_region(Region::Main);
         }

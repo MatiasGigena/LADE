@@ -550,6 +550,28 @@ fn a_confirmation_closes_on_success_and_keeps_a_refusal_in_view() {
 
 #[test]
 #[ignore = "requires a graphical display"]
+fn a_notification_opens_only_a_known_objective() {
+    gtk::test_synced(|| {
+        let (app, _) = connected(1440, 900);
+        for (target, selected) in [
+            ("unknown", test_fixture::MAIN_OBJECTIVE),
+            (
+                test_fixture::SECOND_OBJECTIVE,
+                test_fixture::SECOND_OBJECTIVE,
+            ),
+        ] {
+            app.open_from_notification(target);
+            assert_eq!(
+                app.store.state().ui.selected,
+                Some(ObjectiveId::new(selected))
+            );
+        }
+        app.window.close();
+    });
+}
+
+#[test]
+#[ignore = "requires a graphical display"]
 fn a_discard_confirmation_acts_on_its_objective_after_the_selection_moved() {
     gtk::test_synced(|| {
         let (app, sink) = connected(1440, 900);
