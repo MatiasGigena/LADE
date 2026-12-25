@@ -392,8 +392,8 @@ impl SandboxCgroups {
         proved.map_err(CgroupError::NotEnforced)
     }
 
-    /// Creates the leaf `name` under the Objective's group, creating the group with the
-    /// configured limits first.
+    /// Creates the leaf `name` under the Objective's group, creating the group when it
+    /// is missing and applying the configured limits to it first.
     ///
     /// # Errors
     ///
@@ -410,12 +410,11 @@ impl SandboxCgroups {
         let group = self.root.join(objective);
         let path = group.join(name);
         for attempt in 0..2 {
-            match fs::create_dir(&group) {
-                Ok(()) => self.apply_limits(&group)?,
-                Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
-                Err(e) => return Err(e),
-            }
-            match fs::create_dir(&path) {
+            // An existing group may have lost its limits to a failed write, so set them again.
+            let created = mkdir(&group)
+                .and_then(|()| self.apply_limits(&group))
+                .and_then(|()| fs::create_dir(&path));
+            match created {
                 Ok(()) => return Ok(CgroupLeaf { path, group }),
                 Err(e) if e.kind() == ErrorKind::NotFound && attempt == 0 => {}
                 Err(e) => return Err(e),
