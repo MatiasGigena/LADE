@@ -113,7 +113,7 @@ service closes the dialog, and shows a refused answer's reason next to the text,
 | `notify` | Supported | System activity item (error flag kept) | W [integrated] |
 | Status, widgets, footer/header, title, working indicator, autocomplete, tools-expanded | Restricted (display-only no-op) | TUI surfaces with no decision content; ignored, never answered | — |
 | `custom()` components, editor control (`pasteToEditor`, `setEditorText`, `getEditorText`, `setEditorComponent`) | Restricted (fails explicitly) | Terminal-only; the call throws/rejects with a LADE error naming the surface, so a required decision is never fabricated | W "terminal-only extension UI fails explicitly" [integrated] |
-| Raw terminal input | Restricted | No terminal (IMP-012) | — |
+| Raw terminal input | Restricted | The contained terminal (IMP-012) is not wired to extensions; `onTerminalInput` never reports input | — |
 
 ### Providers and authentication
 
