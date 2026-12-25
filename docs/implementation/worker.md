@@ -103,7 +103,8 @@ SDK events → outbound bodies (`src/worker/activity.ts`):
 An `activity.item` with a known `item_id` is an upsert of that item. Every item text is bounded to
 192 KiB of UTF-8 (cut at a character boundary, lone surrogates normalised) and further if JSON
 escaping would push the frame near 1 MiB; then `truncated:true` and the full byte length is in the
-title (`… (truncated; N bytes)`). `worker.error.message` is one line, ≤ 512 chars, long
+title (`… (truncated; N bytes)`). Titles, tree labels, dialog fields and messages have lone surrogates
+replaced too, because the frame codec rejects them. `worker.error.message` is one line, ≤ 512 chars, long
 token-like runs masked; start/internal failures use fixed messages and stderr carries only error
 class names.
 
