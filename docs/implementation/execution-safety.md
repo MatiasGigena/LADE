@@ -57,7 +57,7 @@ the repository's `packages/pi-worker`; release builds never use the compiled-in 
 `entry` (default `<worker_dir>/src/worker.ts`; tests point it at probe scripts), `node_args` (default
 `NODE_ARGS`), `run_dir`, `socket_dir`, `limits` (default `WORKER_LIMITS`), `policies` (default `default_policies()`),
 `credentials` (default `CredentialSource::from_process()`), `upstream_proxy` (default `UpstreamProxy::from_env()`),
-`extra_ro`, `cgroups` (default none; `laded` passes the delegated subtree, see [cgroups](#cgroup-v2-placement)).
+`cgroups` (default none; `laded` passes the delegated subtree, see [cgroups](#cgroup-v2-placement)).
 
 ## Sandbox layout
 

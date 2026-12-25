@@ -76,7 +76,6 @@ pub struct LauncherConfig {
     pub policies: BTreeMap<String, EgressPolicy>,
     pub credentials: CredentialSource,
     pub upstream_proxy: Option<UpstreamProxy>,
-    pub extra_ro: Vec<PathBuf>,
     pub cgroups: Option<Arc<SandboxCgroups>>,
     pub test_fixture_provider: bool,
 }
@@ -111,7 +110,6 @@ impl LauncherConfig {
             policies: default_policies(),
             credentials: CredentialSource::from_process(),
             upstream_proxy,
-            extra_ro: Vec::new(),
             cgroups: None,
             test_fixture_provider: false,
         })
@@ -261,7 +259,6 @@ impl SandboxLauncher {
             worker_dir: config.worker_dir.clone(),
             entry: config.entry.clone(),
             node_args: config.node_args.clone(),
-            args: Vec::new(),
             worktree,
             repo_common_dir,
             session_dir,
@@ -272,7 +269,6 @@ impl SandboxLauncher {
                 .iter()
                 .map(|(k, v)| (k.clone(), v.expose().to_os_string()))
                 .collect(),
-            extra_ro: config.extra_ro.clone(),
             limits: config.limits,
             test_fixture_provider: config.test_fixture_provider,
         }

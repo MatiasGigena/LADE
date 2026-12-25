@@ -95,7 +95,6 @@ impl Fixture {
             policies: default_policies(),
             credentials: CredentialSource::empty(),
             upstream_proxy: None,
-            extra_ro: Vec::new(),
             cgroups: None,
             test_fixture_provider: true,
         }

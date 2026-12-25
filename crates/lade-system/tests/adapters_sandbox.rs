@@ -7,7 +7,6 @@
 
 mod adapters_support;
 
-use std::ffi::OsString;
 use std::fs;
 use std::io::Read;
 use std::os::unix::net::UnixListener;
@@ -683,9 +682,9 @@ const report = {
   key: process.env.FIXTURE_API_KEY,
   envKeys: Object.keys(process.env).sort(),
   root: fs.existsSync('/root'),
-  headReadable: fs.readFileSync(process.argv[2] + '/HEAD', 'utf8').startsWith('ref:'),
+  headReadable: fs.readFileSync('../repo-git/HEAD', 'utf8').startsWith('ref:'),
 };
-try { fs.writeFileSync(process.argv[2] + '/HEAD', 'x'); report.repoWritable = true; } catch { report.repoWritable = false; }
+try { fs.writeFileSync('../repo-git/HEAD', 'x'); report.repoWritable = true; } catch { report.repoWritable = false; }
 try { fs.writeFileSync('./edited.txt', 'worker edit'); report.worktreeWritable = true; } catch { report.worktreeWritable = false; }
 const sock = net.connect(process.env.LADE_GATEWAY_SOCKET, () => sock.end('hello gateway'));
 sock.on('close', () => console.log(JSON.stringify(report)));
@@ -725,14 +724,12 @@ fn worker_sandbox_runs_node_with_gateway_socket_only() {
         worker_dir: worker.clone(),
         entry,
         node_args: Vec::new(),
-        args: vec![OsString::from(repo_git)],
         worktree: worktree.clone(),
         repo_common_dir: repo_git.clone(),
         session_dir: session.clone(),
         gateway_socket: socket.clone(),
         pi_env: vec![("PI_CODING_AGENT_DIR".into(), session.clone().into())],
         credentials: vec![("FIXTURE_API_KEY".into(), "not-a-real-key".into())],
-        extra_ro: Vec::new(),
         limits: Limits::WORKER,
         test_fixture_provider: false,
     })
@@ -742,14 +739,12 @@ fn worker_sandbox_runs_node_with_gateway_socket_only() {
         worker_dir: worker.clone(),
         entry: worker.join("worker.js"),
         node_args: Vec::new(),
-        args: Vec::new(),
         worktree: worktree.clone(),
         repo_common_dir: repo_git.clone(),
         session_dir: session.clone(),
         gateway_socket: socket.clone(),
         pi_env: vec![("NOT_PI".into(), "x".into())],
         credentials: Vec::new(),
-        extra_ro: Vec::new(),
         limits: Limits::WORKER,
         test_fixture_provider: false,
     });
@@ -793,10 +788,6 @@ fn worker_sandbox_runs_node_with_gateway_socket_only() {
     );
 }
 
-/// Lists which of its arguments exist and which `node` its `PATH` finds.
-const NODE_PROBE: &str =
-    r#"for path in "$@"; do [ -e "$path" ] && echo "sees $path"; done; type -P node"#;
-
 #[test]
 fn a_node_in_the_home_directory_does_not_expose_the_home_directory() {
     let Some(tools) = sandbox_tools() else { return };
@@ -809,7 +800,13 @@ fn a_node_in_the_home_directory_does_not_expose_the_home_directory() {
     }
     fs::write(&secret, "secret").unwrap();
     let entry = work.join("probe.sh");
-    fs::write(&entry, NODE_PROBE).unwrap();
+    // Lists which of the two paths exist and which `node` the `PATH` finds.
+    let probe = format!(
+        r#"for path in '{}' '{}'; do [ -e "$path" ] && echo "sees $path"; done; type -P node"#,
+        npm.display(),
+        secret.display()
+    );
+    fs::write(&entry, probe).unwrap();
     let socket = work.join("gateway.sock");
     let _listener = UnixListener::bind(&socket).unwrap();
     for (node, sees_npm) in [(home.join("bin/node"), true), (home.join("node"), false)] {
@@ -819,14 +816,12 @@ fn a_node_in_the_home_directory_does_not_expose_the_home_directory() {
             worker_dir: work.clone(),
             entry: entry.clone(),
             node_args: Vec::new(),
-            args: vec![npm.clone().into(), secret.clone().into()],
             worktree: work.clone(),
             repo_common_dir: work.clone(),
             session_dir: work.clone(),
             gateway_socket: socket.clone(),
             pi_env: Vec::new(),
             credentials: Vec::new(),
-            extra_ro: Vec::new(),
             limits: Limits::WORKER,
             test_fixture_provider: false,
         })

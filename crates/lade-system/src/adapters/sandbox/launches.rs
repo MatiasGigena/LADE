@@ -13,14 +13,12 @@ pub struct WorkerLaunch {
     pub worker_dir: PathBuf,
     pub entry: PathBuf,
     pub node_args: Vec<OsString>,
-    pub args: Vec<OsString>,
     pub worktree: PathBuf,
     pub repo_common_dir: PathBuf,
     pub session_dir: PathBuf,
     pub gateway_socket: PathBuf,
     pub pi_env: Vec<(String, OsString)>,
     pub credentials: Vec<(String, OsString)>,
-    pub extra_ro: Vec<PathBuf>,
     pub limits: Limits,
     pub test_fixture_provider: bool,
 }
@@ -33,14 +31,12 @@ impl fmt::Debug for WorkerLaunch {
             .field("worker_dir", &self.worker_dir)
             .field("entry", &self.entry)
             .field("node_args", &self.node_args)
-            .field("args", &self.args)
             .field("worktree", &self.worktree)
             .field("repo_common_dir", &self.repo_common_dir)
             .field("session_dir", &self.session_dir)
             .field("gateway_socket", &self.gateway_socket)
             .field("pi_env", &self.pi_env)
             .field("credentials", &credentials)
-            .field("extra_ro", &self.extra_ro)
             .field("limits", &self.limits)
             .field("test_fixture_provider", &self.test_fixture_provider)
             .finish()
@@ -85,15 +81,11 @@ pub fn worker_spec(launch: &WorkerLaunch) -> Result<SandboxSpec, SandboxError> {
     let mut argv = vec![node.clone().into_os_string()];
     argv.extend(launch.node_args.iter().cloned());
     argv.push(launch.entry.clone().into());
-    argv.extend(launch.args.iter().cloned());
     let mut spec = SandboxSpec::new(argv, &launch.worktree, launch.limits)?;
     bind_node(&mut spec, &node)?;
     spec.ro_bind(&launch.worker_dir)?
-        .ro_bind(&launch.repo_common_dir)?;
-    for path in &launch.extra_ro {
-        spec.ro_bind(path)?;
-    }
-    spec.rw_bind(&launch.worktree)?
+        .ro_bind(&launch.repo_common_dir)?
+        .rw_bind(&launch.worktree)?
         .rw_bind(&launch.session_dir)?
         .rw_bind(&launch.gateway_socket)?;
     let mut path = node_dir.as_os_str().to_os_string();
