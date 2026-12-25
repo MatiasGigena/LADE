@@ -1,6 +1,5 @@
 //! The keyboard shortcuts file: where it lives, its JSON form, and loading and saving it.
 
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use super::{AppAction, DEFAULT_APP_KEYBINDINGS, Keymap};
@@ -90,13 +89,10 @@ pub fn load(path: &Path) -> (Keymap, Option<String>) {
 }
 
 fn ignored(path: &Path, reason: &str) -> String {
-    let mut message = String::new();
-    let _ = write!(
-        message,
+    format!(
         "Keyboard shortcuts file {} was ignored: {reason}. The default shortcuts apply.",
         path.display()
-    );
-    message
+    )
 }
 
 pub fn save(path: &Path, keymap: &Keymap) -> Result<(), String> {
