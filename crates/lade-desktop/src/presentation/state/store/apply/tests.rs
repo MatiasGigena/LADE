@@ -282,7 +282,7 @@ fn command_notes_are_kept_apart_from_refusals() {
     });
     assert_eq!(changes, [Change::Detail(o.clone())]);
     assert_eq!(
-        state.command_note(&o),
+        state.command_status.get(&o),
         Some(&note),
         "a refusal is not a note"
     );
@@ -290,7 +290,7 @@ fn command_notes_are_kept_apart_from_refusals() {
         objective_id: o.clone(),
         status: None,
     });
-    assert_eq!(state.command_note(&o), None);
+    assert_eq!(state.command_status.get(&o), None);
     assert!(state.last_refusal(&o, ActionSurface::Review).is_some());
     state.apply(StoreUpdate::Refused {
         objective_id: o.clone(),

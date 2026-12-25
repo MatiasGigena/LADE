@@ -261,7 +261,8 @@ impl Inspector {
     fn command_note(&self, objective: &ObjectiveId) -> Option<gtk::Label> {
         let state = self.controller.store.state();
         let note = state
-            .command_note(objective)
+            .command_status
+            .get(objective)
             .filter(|n| n.level == NoticeLevel::Info)?;
         Some(label(&note.message, &["meta"]))
     }

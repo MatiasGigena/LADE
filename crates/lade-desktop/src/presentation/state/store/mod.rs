@@ -258,10 +258,6 @@ impl PresentationState {
             .map(|kept| &kept.refusal)
     }
 
-    pub fn command_note(&self, objective_id: &ObjectiveId) -> Option<&ServiceNotice> {
-        self.command_status.get(objective_id)
-    }
-
     fn keep_refusal(
         &mut self,
         objective_id: ObjectiveId,
