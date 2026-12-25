@@ -76,20 +76,25 @@ def matches(pixel, ink):
     return any(all(abs(c - k) <= tolerance for c, k in zip(pixel, colour)) for colour in colours)
 
 
+def first_run(y_min, y_end, minimum, matches_row):
+    """The centre of the first run of at least `minimum` matching rows; the area's end ends a run."""
+    run = 0
+    for y in range(y_min, y_end + 1):
+        if y < y_end and matches_row(y):
+            run += 1
+            continue
+        if run >= minimum:
+            return y - run // 2 - 1
+        run = 0
+    return None
+
+
 def find_primary(width, height, pixels, x1, x2, y_min, y_max):
     def filled(x, y):
         offset = (y * width + x) * 3
         return matches(pixels[offset:offset + 3], PRIMARY_FILL)
 
-    run = 0
-    for y in range(y_min, min(y_max, height)):
-        if filled(x1, y) and filled(x2, y):
-            run += 1
-            continue
-        if run >= 20:
-            return y - run // 2 - 1
-        run = 0
-    return min(y_max, height) - run // 2 - 1 if run >= 20 else None
+    return first_run(y_min, min(y_max, height), 20, lambda y: filled(x1, y) and filled(x2, y))
 
 
 def find_edge(width, height, pixels, ink, x1, x2, y_min, y_max):
@@ -100,15 +105,7 @@ def find_edge(width, height, pixels, ink, x1, x2, y_min, y_max):
     def edge(x, y):
         return any(inked(c, y) for c in range(max(0, x - 2), min(width, x + 3)))
 
-    run = 0
-    for y in range(y_min, min(y_max, height)):
-        if edge(x1, y) and edge(x2, y):
-            run += 1
-            continue
-        if run >= 16:
-            return y - run // 2 - 1
-        run = 0
-    return min(y_max, height) - run // 2 - 1 if run >= 16 else None
+    return first_run(y_min, min(y_max, height), 16, lambda y: edge(x1, y) and edge(x2, y))
 
 
 def find_text(width, height, pixels, x1, x2, y_min, y_max):
@@ -122,15 +119,7 @@ def find_text(width, height, pixels, x1, x2, y_min, y_max):
                 count += 1
         return count >= 3
 
-    run = 0
-    for y in range(y_min, min(y_max, height)):
-        if line(y):
-            run += 1
-            continue
-        if run >= 8:
-            return y - run // 2 - 1
-        run = 0
-    return None
+    return first_run(y_min, min(y_max, height), 8, line)
 
 
 def find_box(width, height, pixels, x_min, x_max, y_min, y_max):
