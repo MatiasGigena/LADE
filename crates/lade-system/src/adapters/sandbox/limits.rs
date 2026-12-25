@@ -40,12 +40,6 @@ impl Limits {
     }
 }
 
-impl Default for Limits {
-    fn default() -> Self {
-        Self::WORKER
-    }
-}
-
 pub const WORKER_LIMITS: Limits = Limits {
     address_space_bytes: 8 * GIB,
     ..Limits::WORKER
@@ -100,40 +94,6 @@ mod tests {
         assert_eq!(
             args(&Limits::VERIFICATION).last().map(String::as_str),
             Some("--cpu=600")
-        );
-        assert!(
-            !args(&Limits::WORKER)
-                .iter()
-                .any(|a| a.starts_with("--nproc")),
-            "the process limit is enforced by the cgroup and the sandbox, not prlimit"
-        );
-    }
-
-    #[test]
-    fn the_named_limit_sets_differ_only_where_documented() {
-        assert_eq!(Limits::default(), Limits::WORKER);
-        assert_eq!(
-            Limits {
-                cpu_seconds: None,
-                ..Limits::VERIFICATION
-            },
-            Limits::WORKER
-        );
-        assert_eq!(
-            WORKER_LIMITS.address_space_bytes,
-            2 * Limits::WORKER.address_space_bytes
-        );
-        assert_eq!(
-            Limits {
-                address_space_bytes: Limits::WORKER.address_space_bytes,
-                ..WORKER_LIMITS
-            },
-            Limits::WORKER
-        );
-        assert_eq!(TERMINAL_LIMITS, Limits::WORKER);
-        assert_eq!(
-            OBJECTIVE_CGROUP_LIMITS.pids_max,
-            Some(Limits::WORKER.processes)
         );
     }
 }

@@ -374,11 +374,6 @@ impl SandboxCgroups {
     }
 
     #[must_use]
-    pub fn limits(&self) -> CgroupLimits {
-        self.limits
-    }
-
-    #[must_use]
     pub fn delegation(&self) -> &str {
         &self.delegation
     }
