@@ -38,18 +38,17 @@ impl Title {
 pub struct BranchName(String);
 
 impl BranchName {
-    /// A branch name that git accepts.
+    /// A branch name that git accepts, of at most `MAX_BRANCH_BYTES` bytes. Git itself allows
+    /// longer names, but the service lists none as a target.
     ///
     /// # Errors
     ///
-    /// `DomainError::InvalidRequest` when git would refuse the name as a branch: empty, too long,
-    /// `@` or `HEAD`, a leading `-`, a trailing `.`, `..` or `@{`, forbidden characters, or an
-    /// empty, dot-led or `.lock` component.
+    /// `DomainError::InvalidRequest` when the name is too long or git would refuse it as a branch:
+    /// empty, `@` or `HEAD`, a leading `-`, a trailing `.`, `..` or `@{`, forbidden characters, or
+    /// an empty, dot-led or `.lock` component.
     pub fn new(name: &str) -> Result<Self, DomainError> {
         let forbidden_char = |c: char| {
-            c.is_control()
-                || c.is_whitespace()
-                || matches!(c, '~' | '^' | ':' | '?' | '*' | '[' | '\\')
+            c.is_ascii_control() || matches!(c, ' ' | '~' | '^' | ':' | '?' | '*' | '[' | '\\')
         };
         let valid = !name.is_empty()
             && name.len() <= MAX_BRANCH_BYTES
@@ -188,7 +187,16 @@ mod tests {
         ] {
             assert!(BranchName::new(bad).is_err(), "{bad}");
         }
-        for good in ["a.LOCK", "a.lockx", "a@b", "x/HEAD", "a.b"] {
+        for good in [
+            "a.LOCK",
+            "a.lockx",
+            "a@b",
+            "x/HEAD",
+            "a.b",
+            "a\u{a0}b",
+            "a\u{3000}b",
+            "a\u{85}b",
+        ] {
             assert_eq!(
                 BranchName::new(good).map(|name| name.as_str().to_string()),
                 Ok(good.to_string())
