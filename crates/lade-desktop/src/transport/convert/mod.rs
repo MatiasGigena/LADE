@@ -12,7 +12,7 @@ mod review;
 #[cfg(test)]
 mod tests;
 
-pub use notices::{advice, error_code, fallback_reason, notice};
+pub use notices::{advice, fallback_reason, notice};
 pub use objective::{detail, settings, summary, verification, workspace};
 pub use review::{
     activity_item, change_list, draft, file_diff, file_page, input, search_result, terminal_end,

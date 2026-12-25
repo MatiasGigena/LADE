@@ -4,7 +4,6 @@ use lade_protocol::client::{ErrorCode, Rejection, ReplyData, SafeAction};
 use lade_protocol::types::Id;
 
 use crate::presentation::state::model::{ModelRef, NoticeScope, Refusal, ReportCode};
-use crate::transport::convert;
 use crate::transport::requests::rejection::refusal;
 use crate::transport::requests::tests::*;
 use crate::transport::requests::*;
@@ -137,7 +136,7 @@ fn refusals_are_plain_sentences_with_the_code_kept_apart() {
         ErrorCode::VersionMismatch,
     ] {
         let message = rejection_message("approve", &Rejection::new(code, SafeAction::None, ""));
-        assert!(!message.contains(convert::error_code(code)), "{message}");
+        assert!(!message.contains(code.as_str()), "{message}");
         assert!(!message.contains('_'), "{message}");
     }
 }

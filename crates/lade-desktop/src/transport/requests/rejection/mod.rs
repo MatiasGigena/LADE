@@ -30,7 +30,7 @@ fn reason_and_advice(rejection: &Rejection) -> String {
 }
 
 fn technical_details(rejection: &Rejection) -> String {
-    let code = convert::error_code(rejection.code);
+    let code = rejection.code.as_str();
     if rejection.detail.is_empty() {
         code.to_owned()
     } else {

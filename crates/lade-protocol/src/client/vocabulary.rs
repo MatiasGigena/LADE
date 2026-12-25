@@ -2,29 +2,43 @@
 
 use serde::{Deserialize, Serialize};
 
-wire_enum!(ErrorCode {
-    Unauthorized,
-    StaleService,
-    StaleAssociation,
-    StaleExecution,
-    StaleReference,
-    StaleCandidate,
-    StaleTarget,
-    InvalidLifecycle,
-    UnsupportedContent,
-    VersionMismatch,
-    DurabilityFailure,
-    PermissionDenied,
-    LimitReached,
-    Interrupted,
-    UnknownOperation,
-    ReplayExpired,
-    DuplicateConflict,
-    NotFound,
-    InvalidRequest,
-    Conflict,
-    ExecutionUnavailable,
-});
+macro_rules! error_codes {
+    ($($variant:ident = $code:literal,)*) => {
+        /// Why a request was rejected; `as_str` is the wire code.
+        #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
+        pub enum ErrorCode { $(#[serde(rename = $code)] $variant),* }
+        impl ErrorCode {
+            #[cfg(test)]
+            pub(crate) const ALL: &'static [Self] = &[$(Self::$variant),*];
+            pub const fn as_str(self) -> &'static str {
+                match self { $(Self::$variant => $code),* }
+            }
+        }
+    };
+}
+error_codes! {
+    Unauthorized = "unauthorized",
+    StaleService = "stale_service",
+    StaleAssociation = "stale_association",
+    StaleExecution = "stale_execution",
+    StaleReference = "stale_reference",
+    StaleCandidate = "stale_candidate",
+    StaleTarget = "stale_target",
+    InvalidLifecycle = "invalid_lifecycle",
+    UnsupportedContent = "unsupported_content",
+    VersionMismatch = "version_mismatch",
+    DurabilityFailure = "durability_failure",
+    PermissionDenied = "permission_denied",
+    LimitReached = "limit_reached",
+    Interrupted = "interrupted",
+    UnknownOperation = "unknown_operation",
+    ReplayExpired = "replay_expired",
+    DuplicateConflict = "duplicate_conflict",
+    NotFound = "not_found",
+    InvalidRequest = "invalid_request",
+    Conflict = "conflict",
+    ExecutionUnavailable = "execution_unavailable",
+}
 wire_enum!(SafeAction {
     Refresh,
     InspectPrevious,
@@ -140,35 +154,23 @@ wire_enum!(NoticeLevel {
     Warning,
     Error,
 });
-
-macro_rules! notice_codes {
-    ($($variant:ident = $code:literal,)*) => {
-        /// What a `service.notice` reports; `as_str` is the wire code.
-        #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
-        pub enum NoticeCode { $(#[serde(rename = $code)] $variant),* }
-        impl NoticeCode {
-            #[cfg(test)]
-            pub(crate) const ALL: &'static [Self] = &[$(Self::$variant),*];
-            pub const fn as_str(self) -> &'static str {
-                match self { $(Self::$variant => $code),* }
-            }
-        }
-    };
-}
-notice_codes! {
-    LeaseHeld = "lease_held",
-    LinkOverflow = "link_overflow",
-    Recovery = "recovery",
-    ExecutionFailed = "execution_failed",
-    LimitReached = "limit_reached",
-    WorkerError = "worker_error",
-    WorkerProtocolViolation = "worker_protocol_violation",
-    SessionCommandTimeout = "session_command_timeout",
-    CandidateInvalidated = "candidate_invalidated",
-    StorageOk = "storage_ok",
-    StorageLow = "storage_low",
-    StorageCritical = "storage_critical",
-}
+wire_enum!(
+    /// What a `service.notice` reports.
+    NoticeCode {
+        LeaseHeld,
+        LinkOverflow,
+        Recovery,
+        ExecutionFailed,
+        LimitReached,
+        WorkerError,
+        WorkerProtocolViolation,
+        SessionCommandTimeout,
+        CandidateInvalidated,
+        StorageOk,
+        StorageLow,
+        StorageCritical,
+    }
+);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
 pub enum ActionName {
@@ -268,16 +270,6 @@ mod tests {
     #[test]
     fn service_observed_is_the_only_provenance() {
         assert_eq!(Provenance::ALL, [Provenance::ServiceObserved]);
-    }
-
-    #[test]
-    fn notice_codes_spell_their_serialized_names() {
-        for code in NoticeCode::ALL {
-            assert_eq!(
-                serde_json::to_value(code).expect("serialize"),
-                Value::from(code.as_str())
-            );
-        }
     }
 
     #[test]

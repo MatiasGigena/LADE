@@ -12,33 +12,6 @@ pub fn notice_level(l: wire::NoticeLevel) -> view::NoticeLevel {
     }
 }
 
-pub fn error_code(code: wire::ErrorCode) -> &'static str {
-    use wire::ErrorCode as E;
-    match code {
-        E::Unauthorized => "unauthorized",
-        E::StaleService => "stale_service",
-        E::StaleAssociation => "stale_association",
-        E::StaleExecution => "stale_execution",
-        E::StaleReference => "stale_reference",
-        E::StaleCandidate => "stale_candidate",
-        E::StaleTarget => "stale_target",
-        E::InvalidLifecycle => "invalid_lifecycle",
-        E::UnsupportedContent => "unsupported_content",
-        E::VersionMismatch => "version_mismatch",
-        E::DurabilityFailure => "durability_failure",
-        E::PermissionDenied => "permission_denied",
-        E::LimitReached => "limit_reached",
-        E::Interrupted => "interrupted",
-        E::UnknownOperation => "unknown_operation",
-        E::ReplayExpired => "replay_expired",
-        E::DuplicateConflict => "duplicate_conflict",
-        E::NotFound => "not_found",
-        E::InvalidRequest => "invalid_request",
-        E::Conflict => "conflict",
-        E::ExecutionUnavailable => "execution_unavailable",
-    }
-}
-
 pub fn advice(code: wire::ErrorCode, action: wire::SafeAction) -> Option<&'static str> {
     use wire::ErrorCode as E;
     let stale = matches!(
