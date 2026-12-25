@@ -40,25 +40,7 @@ pub struct UpdateSender {
     shared: Arc<Shared>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub enum SendError {
-    Closed,
-}
-
 impl UpdateSender {
-    pub fn send(&self, update: StoreUpdate) -> Result<(), SendError> {
-        match self.sender.try_send(update) {
-            Ok(()) => {}
-            Err(TrySendError::Full(update)) => {
-                self.wake();
-                self.sender.send(update).map_err(|_| SendError::Closed)?;
-            }
-            Err(TrySendError::Disconnected(_)) => return Err(SendError::Closed),
-        }
-        self.wake();
-        Ok(())
-    }
-
     fn wake(&self) {
         if !self.shared.wake_pending.swap(true, Ordering::AcqRel) {
             let shared = self.shared.clone();
@@ -69,7 +51,18 @@ impl UpdateSender {
 
 impl UpdateSink for UpdateSender {
     fn deliver(&self, update: StoreUpdate) -> bool {
-        self.send(update).is_ok()
+        match self.sender.try_send(update) {
+            Ok(()) => {}
+            Err(TrySendError::Full(update)) => {
+                self.wake();
+                if self.sender.send(update).is_err() {
+                    return false;
+                }
+            }
+            Err(TrySendError::Disconnected(_)) => return false,
+        }
+        self.wake();
+        true
     }
 }
 
@@ -133,7 +126,7 @@ mod tests {
         let sender = connect(&store, 1);
         let producer = std::thread::spawn(move || {
             for n in 0..5 {
-                assert_eq!(sender.send(notice(n)), Ok(()));
+                assert!(sender.deliver(notice(n)));
             }
         });
         let deadline = Instant::now() + Duration::from_secs(10);
