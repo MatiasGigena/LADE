@@ -128,32 +128,35 @@ fn an_objective_that_could_not_be_loaded_shows_the_error_and_a_retry() {
 
 #[test]
 #[ignore = "requires a graphical display"]
-fn a_failed_later_page_is_explained_beside_load_more() {
+fn a_later_page_that_cannot_be_added_is_explained_beside_its_action() {
     gtk::test_synced(|| {
-        let (app, _) = connected(1440, 900);
+        let (app, sink) = connected(1440, 900);
         let id = ObjectiveId::new(test_fixture::MAIN_OBJECTIVE);
         let path = RepoPath::utf8("a.txt");
-        app.controller.set_viewer_mode(ViewerMode::FullFile);
-        app.controller.select_file(&path);
-        app.store.apply_all(vec![
+        let page = |digest: &str, offset, text: &str| {
             StoreUpdate::FilePage(FilePage {
                 objective_id: id.clone(),
                 basis: Basis::Working,
                 path: path.clone(),
                 side: Side::New,
-                artifact_digest: ArtifactDigest::new("d"),
-                total_bytes: 8,
-                offset: 0,
+                artifact_digest: ArtifactDigest::new(digest),
+                total_bytes: 12,
+                offset,
                 length: 4,
                 encoding: FileEncoding::Utf8,
-                text: Some("abcd".into()),
+                text: Some(text.into()),
                 eof: false,
                 version_label: "working".into(),
-            }),
+            })
+        };
+        app.controller.set_viewer_mode(ViewerMode::FullFile);
+        app.controller.select_file(&path);
+        app.store.apply_all(vec![
+            page("old", 0, "abcd"),
             StoreUpdate::FilePageFailed {
-                objective_id: id,
+                objective_id: id.clone(),
                 basis: Basis::Working,
-                path,
+                path: path.clone(),
                 side: Side::New,
                 offset: 4,
                 message: "Couldn't open file.".into(),
@@ -163,6 +166,27 @@ fn a_failed_later_page_is_explained_beside_load_more() {
             shows(&app.workbench.root, "Couldn't open file.")
         });
         assert!(button_named(&app.workbench.root, "Load more").is_some());
+        app.store.apply(page("new", 4, "efgh"));
+        settle_until("the change is shown", || {
+            shows(
+                &app.workbench.root,
+                "This file changed since it was opened.",
+            )
+        });
+        assert!(button_named(&app.workbench.root, "Load more").is_none());
+        sink.intents.borrow_mut().clear();
+        let refresh = widgets::find_named(
+            app.workbench.root.upcast_ref(),
+            &format!("{}viewer:load-more", widgets::FOCUS_KEY_PREFIX),
+        );
+        refresh
+            .and_downcast::<gtk::Button>()
+            .expect("refresh action")
+            .emit_clicked();
+        assert!(sink.intents.borrow().iter().any(|i| matches!(
+            i,
+            Intent::OpenFile { path: p, offset: 0, .. } if p == &path
+        )));
         app.window.close();
     });
 }

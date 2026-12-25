@@ -23,7 +23,7 @@ pub use objective::{
 };
 pub use review::{
     Basis, ChangeList, ChangeStatus, ChangedFile, ContentNotice, ContentNoticeKind, DiffHunk,
-    DiffLine, DiffLineKind, FileContent, FileDiff, FileEncoding, FilePage, Reference,
+    DiffLine, DiffLineKind, FileContent, FileDiff, FileEncoding, FilePage, PageError, Reference,
     ReferenceVersion, Side,
 };
 pub use service::{

@@ -134,6 +134,13 @@ pub struct FilePage {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PageError {
+    Failed(String),
+    /// The page came from another version of the file than the text already loaded.
+    FileChanged,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileContent {
     pub objective_id: ObjectiveId,
     pub basis: Basis,
@@ -146,7 +153,7 @@ pub struct FileContent {
     pub loaded_bytes: u64,
     pub eof: bool,
     /// Why the page after `loaded_bytes` could not be loaded.
-    pub next_page_error: Option<String>,
+    pub next_page_error: Option<PageError>,
     pub version_label: String,
 }
 

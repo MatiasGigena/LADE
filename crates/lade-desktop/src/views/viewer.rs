@@ -15,7 +15,9 @@ use super::widgets::{
     set_accessible_label, space, vbox,
 };
 use crate::presentation::controller::Controller;
-use crate::presentation::state::model::{FileContent, FileDiff, FileEncoding, Load, Side};
+use crate::presentation::state::model::{
+    FileContent, FileDiff, FileEncoding, Load, PageError, Side,
+};
 use crate::presentation::state::store::{Change, ViewerContent, ViewerKey, ViewerMode};
 use crate::presentation::text::format;
 use crate::presentation::text::map::{self, TextPos, ViewLine, ViewLineKind};
@@ -23,6 +25,7 @@ use crate::presentation::text::syntax::{self, Highlight};
 
 const CODE_SCHEME: &str = include_str!("../assets/code-scheme.xml");
 const SELECTION_HINT: &str = "Select text to add feedback.";
+const FILE_CHANGED: &str = "This file changed since it was opened. Refresh to load it again.";
 const CODE_SCHEME_ID: &str = "lade-code";
 
 fn code_scheme() -> Option<sourceview5::StyleScheme> {
@@ -562,15 +565,26 @@ impl Viewer {
         }
         self.show_highlight_note();
         if let Some(error) = &content.next_page_error {
-            let error = inline_message(MessageKind::Error, error, None);
+            let (kind, text) = match error {
+                PageError::Failed(message) => (MessageKind::Error, message.as_str()),
+                PageError::FileChanged => (MessageKind::Warning, FILE_CHANGED),
+            };
+            let error = inline_message(kind, text, None);
             error.set_hexpand(true);
             self.footer.append(&error);
         }
         if !content.eof {
-            let more = widgets::button("Load more", &[]);
+            let changed = content.next_page_error == Some(PageError::FileChanged);
+            let more = widgets::button(if changed { "Refresh" } else { "Load more" }, &[]);
             widgets::set_focus_key(&more, "viewer:load-more");
             let controller = self.controller.clone();
-            more.connect_clicked(move |_| controller.load_more());
+            more.connect_clicked(move |_| {
+                if changed {
+                    controller.refresh_changes();
+                } else {
+                    controller.load_more();
+                }
+            });
             self.footer.append(&more);
             self.footer.set_visible(true);
         }

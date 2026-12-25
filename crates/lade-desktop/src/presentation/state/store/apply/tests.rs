@@ -4,7 +4,8 @@ use super::*;
 use crate::presentation::state::agent_session::AgentSessionUpdate;
 use crate::presentation::state::model::{
     ActivityItemId, ArtifactDigest, Attention, CandidateId, ChangeStatus, ChangedFile, DiffHunk,
-    FileEncoding, GitId, Lifecycle, NoticeLevel, Reference, Side, TargetRef, WorkspaceId,
+    FileEncoding, GitId, Lifecycle, NoticeLevel, PageError, Reference, Side, TargetRef,
+    WorkspaceId,
 };
 use crate::presentation::state::store::ViewerKey;
 use crate::presentation::state::store::tests::{item, summary};
@@ -641,7 +642,13 @@ fn a_failed_later_page_keeps_the_text_already_loaded() {
         state.apply(page_failed(&o, 4, "invalid UTF-8")),
         [Change::Viewer]
     );
-    assert_eq!(shown(&state), ("abcd".into(), Some("invalid UTF-8".into())));
+    assert_eq!(
+        shown(&state),
+        (
+            "abcd".into(),
+            Some(PageError::Failed("invalid UTF-8".into()))
+        )
+    );
     state.apply(file_page(&o, "d", 4, "efgh", false));
     assert_eq!(shown(&state), ("abcdefgh".into(), None));
     assert!(
@@ -669,8 +676,20 @@ fn file_pages_out_of_sequence_are_dropped_and_a_new_digest_restarts_from_zero() 
     );
     assert!(
         state
-            .apply(file_page(&o, "d2", 4, "efgh", false))
+            .apply(file_page(&o, "d2", 2, "cdef", false))
             .is_empty()
+    );
+    assert_eq!(
+        state.apply(file_page(&o, "d2", 4, "efgh", false)),
+        [Change::Viewer]
+    );
+    let ViewerContent::File(content) = &state.viewer.content else {
+        panic!("file content");
+    };
+    assert_eq!(
+        (content.text.as_str(), &content.next_page_error),
+        ("abcd", &Some(PageError::FileChanged)),
+        "the next page of another version is reported, not appended"
     );
     assert_eq!(
         state.apply(file_page(&o, "d2", 0, "new", true)),

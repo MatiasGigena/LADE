@@ -8,7 +8,7 @@ use crate::presentation::state::drafts::DraftEditor;
 use crate::presentation::state::model::{
     ActionSurface, Basis, ChangeList, ConnectionState, Draft, DraftId, DraftState, FileContent,
     FileDiff, FilePage, InputSummary, Load, NoticeLevel, NoticeScope, ObjectiveDetail, ObjectiveId,
-    ObjectiveSummary, Refusal, RepoPath, ReportCode, ServiceNotice, Settings, Side,
+    ObjectiveSummary, PageError, Refusal, RepoPath, ReportCode, ServiceNotice, Settings, Side,
     VerificationSummary, Workspace,
 };
 use crate::presentation::terminal::{TerminalEnd, TerminalMode, TerminalSession, TerminalStatus};
@@ -378,7 +378,7 @@ impl PresentationState {
         match &mut self.viewer.content {
             content if offset == 0 => *content = ViewerContent::Failed(message),
             ViewerContent::File(content) if content.loaded_bytes == offset => {
-                content.next_page_error = Some(message);
+                content.next_page_error = Some(PageError::Failed(message));
             }
             _ => return Vec::new(),
         }
@@ -672,6 +672,11 @@ impl PresentationState {
             }
             ViewerContent::File(content) if content.artifact_digest == page.artifact_digest => {
                 return Vec::new();
+            }
+            ViewerContent::File(content)
+                if page.offset != 0 && page.offset == content.loaded_bytes =>
+            {
+                content.next_page_error = Some(PageError::FileChanged);
             }
             content => {
                 if page.offset != 0 {

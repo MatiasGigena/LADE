@@ -292,9 +292,10 @@ commits and branch changes are LADE's (freeze and integrate). The prompt starts 
    commit in its tooltip. At most 1,024 files are listed; a larger Change Set says how many of its files are shown.
    Ctrl+K searches Objectives, paths or content;
    opening a content result shows the full file with the first match selected, ready for *Add feedback*. Files
-   larger than 64 MiB (up to 1 GiB) open in chunks of up to 256 KiB — *Load more* continues; larger files cannot be
-   inspected. Syntax is highlighted for languages GtkSourceView recognises by file name; text over 2 MiB or 40,000
-   lines is shown plain (the viewer says so) to stay responsive.
+   larger than 64 MiB (up to 1 GiB) open in chunks of up to 256 KiB — *Load more* continues, or asks for a
+   *Refresh* when the file has changed since; larger files cannot be inspected. Syntax is highlighted for languages
+   GtkSourceView recognises by file name; text over 2 MiB or 40,000 lines is shown plain (the viewer says so) to
+   stay responsive.
 2. **Feedback.** Select text in a diff or file and press Ctrl+Shift+M (or *Add feedback*). Drafts are stored by the
    service (each shows whether its latest edit is saved: *Saved* appears only after the service confirmed that
    edit; a refused save shows *Save failed* with *Retry*) and survive closing the window. **Submit** sends all selected drafts together to the identified
