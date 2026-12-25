@@ -550,8 +550,8 @@ continues. Every point below is **tested**:
 | `cleanup.removed` | worktree and branch gone, record not cleaned | cleanup runs again and completes (idempotent); records and retention refs stay |
 
 Not injected (covered by design or out of reach): a crash inside a SQLite transaction (atomic by SQLite), inside
-pi's own session writes (pi does not fsync; see limitations), during a session fork/import rebinding, and the
-first-message gap of pi.
+pi's own session writes (pi does not fsync; see limitations), before pi writes the first user message, and during a
+session fork/import rebinding.
 
 `service_crash.rs::killing_the_service_ends_four_executions_and_their_terminals` kills `laded` (`SIGKILL`) while
 four sandboxed workers run and each Objective has a terminal with a `setsid nohup` daemon: no sandbox process

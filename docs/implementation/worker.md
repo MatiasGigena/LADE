@@ -35,8 +35,8 @@ tools write in `cwd`):
 - `<session_dir>/agent/` (0700): pi agent dir; `auth.json` (empty `{}` credential store created
   by `ModelRuntime`), `models-store.json` only if a catalog is ever cached.
 - `<session_dir>/sessions/` (0700): pi version-3 JSONL session file
-  `<timestamp>_<session-id>.jsonl`. pi delays the first write until an assistant entry exists,
-  so `session_file` in `worker.ready` may not exist yet (research §5 durability gap).
+  `<timestamp>_<session-id>.jsonl`. pi creates it with the first user message, so
+  `session_file` in `worker.ready` may not exist yet.
 - `<session_dir>/exports/`: JSONL written by a `session.command` `export`.
 
 Read only: `<session_dir>/profile/` (the service's snapshot of the LADE profile, IMP-011) and
@@ -293,9 +293,10 @@ must re-run that test.
   [pi-compatibility.md](pi-compatibility.md) for the full inventory.
 - **Terminal-only extension UI** fails explicitly (`custom()`, editor control) or is ignored
   (status, widgets); approved extensions run with the worker's authority in the sandbox.
-- **Durability**: inherited from pi — first user message not flushed before an assistant entry; no
-  fsync. `resume:true` with no prior session file starts a new session; the service detects this
-  by a changed `pi_session_id`.
+- **Durability**: inherited from pi — no session file before the first user message; no fsync.
+  `resume:true` whose `session_file` is missing reopens the newest session in `<session_dir>/sessions`, or
+  starts a new one when there is none. The service records the reported `pi_session_id` without comparing it
+  with the earlier one and sends no notice.
 - **pi session ids are UUIDv7-shaped** strings chosen by pi, not UUIDv4, so the worker schema types
   `pi_session_id` as a bounded string.
 - **Network coverage**: undici/global `fetch` traffic and `node:http(s)` clients that use the global

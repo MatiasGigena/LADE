@@ -52,7 +52,7 @@ custom-provider rules below. Imported extensions still need approval. [S `profil
 | New / switch to an arbitrary pi session | Restricted | One Agent Session per Objective; another session is reached by import (copy) or by a new Objective. Switching to sessions outside the Objective's session dir would read foreign state | — |
 | Session name, labels | Supported read-only | Labels and session-info entries are shown in the tree; setting them is not offered | W [integrated] |
 | Session statistics / usage | Unresolved | Not mapped to the protocol | — |
-| Durability of the first user message | Restricted (inherited) | pi delays the first write until an assistant entry exists and does not fsync; LADE's own accepted input is durable | [limitations](limitations.md#service-durability-and-recovery) |
+| Durability of the first user message | Restricted (inherited) | pi writes the session file from the first user message on and does not fsync; LADE's own accepted input is durable | [limitations](limitations.md#service-durability-and-recovery) |
 
 ### Models and thinking
 
