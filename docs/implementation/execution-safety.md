@@ -45,10 +45,11 @@ gateway is stopped (all tunnels closed) and the pidfile removed. `terminate` nev
 events, so it is safe to call from the event-draining thread.
 
 Workers and terminals share one sandboxed-child teardown (`supervision/child.rs`): kill, wait up to 10 s for the
-reap, at most three kills; then the cgroup leaf is released (its `cgroup.kill` ends whatever is left in it). The
-pidfile is removed once the sandbox is reaped; a sandbox that was not reaped after the third kill keeps its pidfile
-for the next start's sweep, and `laded` logs it. A worker reported as `Exited` without a reap has neither code nor
-signal.
+reap of bwrap and the end of the namespace init, at most three kills. The init is killed even when bwrap has already
+exited, because a bwrap that died before it armed the init's parent-death signal leaves the init running. Then the
+cgroup leaf is released (its `cgroup.kill` ends whatever is left in it). The pidfile is removed once both ended; a
+sandbox that was not gone after the third kill keeps its pidfile for the next start's sweep, and `laded` logs it. A worker reported as
+`Exited` without a reap has neither code nor signal.
 
 `LauncherConfig` fields: `node` (`LADE_NODE`, an absolute path, else `node` on `PATH`), `worker_dir`
 (`LADE_WORKER_DIR`, else the bundle layout `<executable dir>/../lib/lade/pi-worker`, else — debug builds only —
