@@ -437,14 +437,7 @@ impl WorkerLauncher for NodeLauncher {
 /// Whether the bubblewrap sandbox works here; a test that needs it skips otherwise, and fails
 /// under `LADE_REQUIRE_SANDBOX=1`.
 pub fn sandbox_works() -> bool {
-    use lade_system::adapters::sandbox::{SandboxTools, sandbox_available};
-    match SandboxTools::locate().and_then(|tools| sandbox_available(&tools)) {
-        Ok(()) => true,
-        Err(e) => {
-            adapters_support::skip_without_sandbox(e);
-            false
-        }
-    }
+    adapters_support::sandbox_tools().is_some()
 }
 
 pub fn best_launcher(env: &Env) -> (Arc<dyn WorkerLauncher>, bool) {

@@ -16,10 +16,10 @@ use std::sync::mpsc::{Receiver, sync_channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use adapters_support::{TempDir, git, init_repo, skip_without_sandbox};
+use adapters_support::{TempDir, git, init_repo, sandbox_tools, skip_without_sandbox};
 use lade_protocol::types::{DeliveryMode, Id, Model};
 use lade_protocol::worker::{TurnState, WorkerBody};
-use lade_system::adapters::sandbox::{SandboxTools, WORKER_LIMITS};
+use lade_system::adapters::sandbox::WORKER_LIMITS;
 use lade_system::supervision::credentials::{CredentialSource, FIXTURE_REFUSED};
 use lade_system::supervision::gateway::{EgressPolicy, EgressRule, default_policies};
 use lade_system::supervision::launcher::{NODE_ARGS, resolve_node, worker_dir_from};
@@ -33,10 +33,7 @@ const OBJECTIVE: &str = "0b8a4c1e-7a1f-4f7e-9d7a-0d6c8f2a9b11";
 const WAIT: Duration = Duration::from_secs(90);
 
 fn prerequisites() -> Option<PathBuf> {
-    if let Err(e) = SandboxTools::locate() {
-        skip_without_sandbox(e);
-        return None;
-    }
+    sandbox_tools()?;
     match resolve_node(std::env::var_os("LADE_NODE").map(PathBuf::from)) {
         Ok(node) => Some(node),
         Err(e) => {

@@ -17,21 +17,11 @@ use std::sync::{Arc, Barrier};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use adapters_support::{TempDir, skip_without_sandbox};
+use adapters_support::{TempDir, sandbox_tools, skip_without_sandbox};
 use lade_system::adapters::sandbox::{
     Limits, RunOutcome, SandboxSpec, SandboxTools, VerificationLaunch, WorkerLaunch, run_bounded,
     sandbox_available, verification_spec, worker_spec,
 };
-
-fn tools() -> Option<SandboxTools> {
-    match SandboxTools::locate() {
-        Ok(tools) => Some(tools),
-        Err(e) => {
-            skip_without_sandbox(e);
-            None
-        }
-    }
-}
 
 fn sh_spec(script: &str, rw: &Path) -> SandboxSpec {
     let mut spec = verification_spec(&VerificationLaunch {
@@ -84,7 +74,7 @@ print("getpid=%d" % call("getpid"))
 
 #[test]
 fn seccomp_denies_the_reviewed_system_calls_with_eperm() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     if !Path::new("/usr/bin/python3").is_file() {
         eprintln!("skipping seccomp test: /usr/bin/python3 not installed");
         return;
@@ -133,7 +123,7 @@ fn seccomp_denies_the_reviewed_system_calls_with_eperm() {
 
 #[test]
 fn sandbox_tmp_is_size_limited() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     let tmp = TempDir::new("sbx-tmpsize");
     let mut spec = sh_spec(
         "head -c 3000000 /dev/zero > /tmp/fill; echo status=$?; \
@@ -165,7 +155,7 @@ fn open_fds(listing: &str) -> Vec<u32> {
 
 #[test]
 fn only_stdio_reaches_the_sandboxed_program() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     let tmp = TempDir::new("sbx-fds");
     let outcome = run(
         &tools,
@@ -184,7 +174,7 @@ fn only_stdio_reaches_the_sandboxed_program() {
 
 #[test]
 fn concurrent_sandboxes_get_only_their_own_stdio() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     let tmp = TempDir::new("sbx-fds-concurrent");
     let (leaked, _writer) = std::io::pipe().unwrap();
     rustix::io::fcntl_setfd(&leaked, rustix::io::FdFlags::empty()).unwrap();
@@ -209,7 +199,7 @@ fn concurrent_sandboxes_get_only_their_own_stdio() {
 
 #[test]
 fn the_program_waits_for_the_gate_and_a_lost_gate_runs_nothing() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     let tmp = TempDir::new("sbx-gate");
     let started = tmp.path().join("started");
     let script = format!("touch {}", started.display());
@@ -330,7 +320,7 @@ impl Drop for ExtraThreads {
 /// the user: with more of them than the limit, bwrap could not create the sandbox at all.
 #[test]
 fn probe_succeeds_while_the_user_runs_more_processes_than_the_limit() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     let busy = ExtraThreads::spawn(usize::try_from(Limits::WORKER.processes).unwrap() + 64);
     sandbox_available(&tools).expect("sandbox available");
     drop(busy);
@@ -373,7 +363,7 @@ except (OSError, ValueError):
 /// raised again.
 #[test]
 fn process_limit_is_enforced_inside_the_sandbox_and_cannot_be_raised() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     if !Path::new("/usr/bin/python3").is_file() {
         eprintln!("skipping process limit test: /usr/bin/python3 not installed");
         return;
@@ -413,7 +403,7 @@ fn process_limit_is_enforced_inside_the_sandbox_and_cannot_be_raised() {
 
 #[test]
 fn host_files_outside_binds_are_invisible() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     let tmp = TempDir::new("sbx-visibility");
     let rw = tmp.path().join("rw");
     fs::create_dir(&rw).unwrap();
@@ -432,7 +422,7 @@ fn host_files_outside_binds_are_invisible() {
 
 #[test]
 fn environment_is_cleared_to_the_allowlist() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     let tmp = TempDir::new("sbx-env");
     let mut spec =
         SandboxSpec::new(vec!["/usr/bin/env".into()], tmp.path(), Limits::WORKER).unwrap();
@@ -450,7 +440,7 @@ fn environment_is_cleared_to_the_allowlist() {
 
 #[test]
 fn network_is_unreachable() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     let tmp = TempDir::new("sbx-net");
     let outcome = run(
         &tools,
@@ -469,7 +459,7 @@ fn network_is_unreachable() {
 
 #[test]
 fn writes_outside_the_writable_bind_fail() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     let tmp = TempDir::new("sbx-write");
     let rw = tmp.path().join("rw");
     let ro = tmp.path().join("ro");
@@ -502,7 +492,7 @@ fn writes_outside_the_writable_bind_fail() {
 
 #[test]
 fn process_limit_is_applied_inside_the_user_namespace_and_enforced() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     if !Path::new("/usr/bin/python3").is_file() {
         eprintln!("skipping process limit test: /usr/bin/python3 not installed");
         return;
@@ -569,7 +559,7 @@ print("process limit enforced")
 
 #[test]
 fn file_size_limit_is_enforced() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     let tmp = TempDir::new("sbx-fsize");
     let mut spec = SandboxSpec::new(
         vec![
@@ -592,7 +582,7 @@ fn file_size_limit_is_enforced() {
 
 #[test]
 fn timeout_kills_the_sandbox_and_detached_descendants() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     let tmp = TempDir::new("sbx-timeout");
     let marker = "4242.0517";
     let spec = sh_spec(
@@ -617,7 +607,7 @@ fn timeout_kills_the_sandbox_and_detached_descendants() {
 
 #[test]
 fn killing_the_sandbox_or_its_supervisor_kills_descendants() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     let tmp = TempDir::new("sbx-kill");
     let marker = "4343.0611";
     let script = format!("setsid nohup sleep {marker} >/dev/null 2>&1 & sleep 1000");
@@ -682,7 +672,7 @@ fn shell_quote(bytes: &[u8]) -> String {
 
 #[test]
 fn output_is_bounded_to_the_tail() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     let tmp = TempDir::new("sbx-output");
     let spec = sh_spec(
         "head -c 100000 /dev/zero | tr '\\0' a; printf END",
@@ -741,7 +731,7 @@ sock.on('close', () => console.log(JSON.stringify(report)));
 
 #[test]
 fn worker_sandbox_runs_node_with_gateway_socket_only() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     let Some(node) = node() else {
         skip_without_sandbox("node is not installed");
         return;
@@ -846,7 +836,7 @@ const NODE_PROBE: &str =
 
 #[test]
 fn a_node_in_the_home_directory_does_not_expose_the_home_directory() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     let tmp = TempDir::new("sbx-node-home");
     let home = tmp.path().join("home");
     let (npm, secret) = (home.join("lib/node_modules/npm"), home.join(".ssh/id"));

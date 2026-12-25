@@ -7,6 +7,8 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use lade_system::adapters::sandbox::{SandboxTools, sandbox_available};
+
 /// Reports a test skipped because a sandbox prerequisite (bubblewrap, prlimit, working user
 /// namespaces, or the node runtime of the worker tests) is missing. With `LADE_REQUIRE_SANDBOX=1`,
 /// as CI sets it, the missing prerequisite fails the test instead of skipping it.
@@ -16,6 +18,17 @@ pub fn skip_without_sandbox(why: impl std::fmt::Display) {
         "LADE_REQUIRE_SANDBOX=1, but the sandbox prerequisites are missing: {why}"
     );
     eprintln!("skipping: sandbox prerequisites missing ({why})");
+}
+
+/// The sandbox tools when a sandbox starts here; otherwise reports the skipped test.
+pub fn sandbox_tools() -> Option<SandboxTools> {
+    match SandboxTools::locate().and_then(|tools| sandbox_available(&tools).map(|()| tools)) {
+        Ok(tools) => Some(tools),
+        Err(e) => {
+            skip_without_sandbox(e);
+            None
+        }
+    }
 }
 
 pub struct TempDir(PathBuf);

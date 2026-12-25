@@ -29,7 +29,11 @@ pub mod supervision;
 pub mod support;
 pub mod transport;
 
-/// The repository fixtures shared with the integration tests, for unit tests in this crate.
+/// Lets the shared fixtures below name this crate as the integration tests do.
+#[cfg(test)]
+extern crate self as lade_system;
+
+/// The fixtures shared with the integration tests, for unit tests in this crate.
 #[cfg(test)]
 #[path = "../tests/adapters_support/mod.rs"]
 mod adapters_support;

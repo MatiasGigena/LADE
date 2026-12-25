@@ -13,8 +13,8 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use adapters_support::{TempDir, skip_without_sandbox};
-use lade_system::adapters::sandbox::{Limits, SandboxTools, VerificationLaunch, verification_spec};
+use adapters_support::{TempDir, sandbox_tools};
+use lade_system::adapters::sandbox::{Limits, VerificationLaunch, verification_spec};
 use lade_system::supervision::sweep::{
     PidRecord, SweepReport, kill_marked, read_pidfile, sandbox_marker, sweep_stale, write_pidfile,
 };
@@ -60,10 +60,7 @@ fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool) -> bool {
 
 #[test]
 fn sweep_kills_recorded_sandbox_and_ignores_recycled_pid() {
-    let tools = match SandboxTools::locate() {
-        Ok(tools) => tools,
-        Err(e) => return skip_without_sandbox(e),
-    };
+    let Some(tools) = sandbox_tools() else { return };
     let tmp = TempDir::new("sweep");
     let run = tmp.path().join("run");
     fs::create_dir(&run).unwrap();
@@ -143,10 +140,7 @@ fn shell_line(cmd: &Command) -> String {
 #[test]
 fn forced_supervisor_loss_races_leave_no_survivors() {
     const RUNS: usize = 40;
-    let tools = match SandboxTools::locate() {
-        Ok(tools) => tools,
-        Err(e) => return skip_without_sandbox(e),
-    };
+    let Some(tools) = sandbox_tools() else { return };
     let tmp = TempDir::new("sweep-race");
     let run = tmp.path().join("run");
     fs::create_dir(&run).unwrap();
