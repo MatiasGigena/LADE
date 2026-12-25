@@ -146,11 +146,6 @@ impl Counter {
         Self(value)
     }
 }
-impl From<u64> for Counter {
-    fn from(value: u64) -> Self {
-        Self::new(value)
-    }
-}
 
 impl Digest {
     #[must_use]

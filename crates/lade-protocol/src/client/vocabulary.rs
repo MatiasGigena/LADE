@@ -1,6 +1,5 @@
 //! Closed wire vocabularies: error codes, safe actions, states, badges and action names.
 
-use super::RequestName;
 use serde::{Deserialize, Serialize};
 
 wire_enum!(ErrorCode {
@@ -209,35 +208,13 @@ pub enum ActionName {
     #[serde(rename = "terminal.open")]
     TerminalOpen,
 }
-impl From<ActionName> for RequestName {
-    fn from(action: ActionName) -> Self {
-        match action {
-            ActionName::ObjectiveUpdateIntent => Self::ObjectiveUpdateIntent,
-            ActionName::ExecutionStart => Self::ExecutionStart,
-            ActionName::ExecutionCancel => Self::ExecutionCancel,
-            ActionName::ExecutionResume => Self::ExecutionResume,
-            ActionName::MessageSend => Self::MessageSend,
-            ActionName::FeedbackSubmit => Self::FeedbackSubmit,
-            ActionName::ReviewFreeze => Self::ReviewFreeze,
-            ActionName::ReviewReturn => Self::ReviewReturn,
-            ActionName::ReviewVerify => Self::ReviewVerify,
-            ActionName::ReviewApprove => Self::ReviewApprove,
-            ActionName::ReviewRefresh => Self::ReviewRefresh,
-            ActionName::ReviewIntegrate => Self::ReviewIntegrate,
-            ActionName::ObjectiveComplete => Self::ObjectiveComplete,
-            ActionName::ObjectiveDiscard => Self::ObjectiveDiscard,
-            ActionName::ObjectiveCleanup => Self::ObjectiveCleanup,
-            ActionName::ObjectiveDeleteHistory => Self::ObjectiveDeleteHistory,
-            ActionName::TerminalOpen => Self::TerminalOpen,
-        }
-    }
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::client::{
-        ContentNoticeKind, Provenance, ProviderAuth, ProviderStatus, ResourceKind, ResourceState,
+        ContentNoticeKind, Provenance, ProviderAuth, ProviderStatus, RequestName, ResourceKind,
+        ResourceState,
     };
     use crate::schema::{Contract, client_enum, conforms};
     use serde_json::Value;
@@ -320,8 +297,10 @@ mod tests {
         for wire in actions {
             let action: ActionName = serde_json::from_value(wire.clone()).expect("known action");
             assert_eq!(serde_json::to_value(action).expect("serialize"), wire);
-            let request = RequestName::from(action);
-            assert_eq!(Some(request.as_str()), wire.as_str());
+            assert!(
+                wire.as_str().and_then(RequestName::parse).is_some(),
+                "{wire}"
+            );
         }
         assert!(serde_json::from_value::<ActionName>(Value::from("snapshot")).is_err());
     }

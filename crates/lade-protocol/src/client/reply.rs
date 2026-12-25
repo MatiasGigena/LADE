@@ -132,20 +132,6 @@ impl Reply {
             result: ReplyResult::Rejected { name, rejection },
         }
     }
-    #[must_use]
-    pub fn outcome(&self) -> Option<Outcome> {
-        match &self.result {
-            ReplyResult::Ok(data) if data.name().is_mutating() => Some(Outcome::Ok(data.clone())),
-            ReplyResult::Rejected {
-                name: Some(name),
-                rejection,
-            } if name.is_mutating() => Some(Outcome::Rejected {
-                name: *name,
-                rejection: rejection.clone(),
-            }),
-            _ => None,
-        }
-    }
 }
 impl TryFrom<RawReply> for Reply {
     type Error = WireError;
@@ -262,7 +248,7 @@ impl Serialize for Outcome {
 mod tests {
     use super::*;
     use crate::client::fixtures::{id, round_trip};
-    use crate::client::{ClientBody, Empty, OperationState, OperationStatus};
+    use crate::client::{ClientBody, Empty};
     use serde_json::json;
 
     fn rejection() -> Rejection {
@@ -323,38 +309,6 @@ mod tests {
             reply_json(&stale)["result"]["stale_drafts"],
             json!([id(2).as_str()])
         );
-    }
-
-    #[test]
-    fn only_mutating_requests_record_an_outcome() {
-        let read = Reply::ok(
-            id(1),
-            ReplyData::OperationGet(OperationStatus {
-                state: OperationState::Unknown,
-                outcome: None,
-            }),
-        );
-        assert_eq!(read.outcome(), None);
-        assert_eq!(
-            Reply::rejected(id(1), Some(RequestName::Snapshot), rejection()).outcome(),
-            None
-        );
-        assert_eq!(Reply::rejected(id(1), None, rejection()).outcome(), None);
-        let deleted = Reply::ok(id(1), ReplyData::DraftDelete(Empty {}));
-        assert_eq!(
-            deleted.outcome(),
-            Some(Outcome::Ok(Box::new(ReplyData::DraftDelete(Empty {}))))
-        );
-        let refused = Reply::rejected(id(1), Some(RequestName::DraftDelete), rejection());
-        let outcome = refused.outcome().expect("mutating");
-        assert_eq!(
-            outcome,
-            Outcome::Rejected {
-                name: RequestName::DraftDelete,
-                rejection: rejection()
-            }
-        );
-        round_trip(&outcome, "Outcome");
     }
 
     #[test]

@@ -106,13 +106,6 @@ impl<R: Read> FrameReader<R> {
             e.into()
         })
     }
-
-    pub fn get_ref(&self) -> &R {
-        &self.inner
-    }
-    pub fn into_inner(self) -> R {
-        self.inner
-    }
 }
 
 pub struct FrameWriter<W> {
@@ -150,8 +143,5 @@ impl<W: Write> FrameWriter<W> {
     }
     pub fn get_ref(&self) -> &W {
         &self.inner
-    }
-    pub fn into_inner(self) -> W {
-        self.inner
     }
 }

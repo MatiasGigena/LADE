@@ -35,8 +35,8 @@ fn blocking_reader_and_writer_frame_one_message_at_a_time() {
         for body in &bodies {
             writer.write(&WorkerEnvelope::new(body.clone())).unwrap();
         }
-        let bytes = writer.into_inner();
-        let mut reader = FrameReader::new(Trickle(&bytes, 0), framing);
+        let bytes = writer.get_ref();
+        let mut reader = FrameReader::new(Trickle(bytes, 0), framing);
         for body in &bodies {
             let envelope: WorkerEnvelope = reader.read().unwrap().unwrap();
             assert_eq!(&envelope.body, body);

@@ -48,10 +48,6 @@ impl WirePath {
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes
     }
-    #[must_use]
-    pub fn into_bytes(self) -> Vec<u8> {
-        self.bytes
-    }
     #[cfg(unix)]
     #[must_use]
     pub fn to_os_string(&self) -> OsString {
