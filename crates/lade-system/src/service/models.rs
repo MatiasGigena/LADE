@@ -67,6 +67,8 @@ impl CatalogFailure {
 pub(crate) struct CatalogCache {
     pub data: Option<Arc<CatalogData>>,
     pub listing: bool,
+    /// The profile changed while the catalogue was being listed, so the result is out of date.
+    pub outdated: bool,
     pub waiting: Vec<(ReqCtx, ModelsListQuery)>,
 }
 
@@ -180,37 +182,45 @@ impl Service {
         }
         self.catalog.waiting.push((ctx, query));
         if !self.catalog.listing {
-            self.catalog.listing = true;
-            let launcher = self.launcher.clone();
-            let scratch = self.paths.tmp.join(format!("catalog-{}", new_uuid()));
-            let profile = self.profile_dir();
-            self.spawn(move || {
-                let models = profile.join("models.json");
-                let models = profile::profile_providers(&profile)
-                    .is_ok_and(|p| !p.is_empty())
-                    .then_some(models);
-                let result = ensure_private_dir(&scratch)
-                    .map_err(|e| CatalogFailure::other(format!("catalogue scratch: {}", e.kind())))
-                    .and_then(|()| {
-                        launcher
-                            .catalog(&scratch, models.as_deref())
-                            .map_err(|e| CatalogFailure::launch(&e))
-                    })
-                    .and_then(|bytes| parse_catalog(&bytes).map_err(CatalogFailure::other));
-                let _ = fs::remove_dir_all(&scratch);
-                Completed::Catalog {
-                    result: result.map_err(|failure| {
-                        eprintln!("laded: model catalogue unavailable: {}", failure.detail);
-                        failure.message.to_owned()
-                    }),
-                }
-            });
+            self.list_catalog();
         }
         Flow::Deferred
     }
 
+    fn list_catalog(&mut self) {
+        self.catalog.listing = true;
+        let launcher = self.launcher.clone();
+        let scratch = self.paths.tmp.join(format!("catalog-{}", new_uuid()));
+        let profile = self.profile_dir();
+        self.spawn(move || {
+            let models = profile.join("models.json");
+            let models = profile::profile_providers(&profile)
+                .is_ok_and(|p| !p.is_empty())
+                .then_some(models);
+            let result = ensure_private_dir(&scratch)
+                .map_err(|e| CatalogFailure::other(format!("catalogue scratch: {}", e.kind())))
+                .and_then(|()| {
+                    launcher
+                        .catalog(&scratch, models.as_deref())
+                        .map_err(|e| CatalogFailure::launch(&e))
+                })
+                .and_then(|bytes| parse_catalog(&bytes).map_err(CatalogFailure::other));
+            let _ = fs::remove_dir_all(&scratch);
+            Completed::Catalog {
+                result: result.map_err(|failure| {
+                    eprintln!("laded: model catalogue unavailable: {}", failure.detail);
+                    failure.message.to_owned()
+                }),
+            }
+        });
+    }
+
     pub(crate) fn catalog_done(&mut self, result: Result<CatalogData, String>) {
         self.catalog.listing = false;
+        if std::mem::take(&mut self.catalog.outdated) {
+            self.list_catalog();
+            return;
+        }
         let data = match result {
             Ok(data) => {
                 let data = Arc::new(data);
@@ -231,6 +241,7 @@ impl Service {
     /// Forgets the cached catalogue after the profile changed, so the next listing asks pi again.
     pub(crate) fn invalidate_catalog(&mut self) {
         self.catalog.data = None;
+        self.catalog.outdated = self.catalog.listing;
     }
 
     fn catalog_reply(&self, data: &CatalogData, query: &ModelsListQuery) -> ReplyData {
@@ -289,7 +300,37 @@ impl Service {
 
 #[cfg(test)]
 mod tests {
+    use lade_protocol::client::RequestName;
+
     use super::*;
+    use crate::service::test_harness::Harness;
+
+    #[test]
+    fn a_profile_import_while_the_catalogue_is_listed_lists_it_again() {
+        let mut harness = Harness::new("models-outdated");
+        let ctx = Harness::ctx(RequestName::ModelsList);
+        let request_id = ctx.request_id.clone();
+        harness
+            .service
+            .models_list(ctx, ModelsListQuery { provider: None });
+        harness.service.invalidate_catalog();
+        harness.service.catalog_done(Ok(CatalogData {
+            sdk_version: "before the import".into(),
+            ..CatalogData::default()
+        }));
+        assert!(harness.reply(&request_id).is_none(), "an outdated list");
+        assert!(harness.service.catalog.data.is_none());
+
+        harness.service.catalog_done(Ok(CatalogData {
+            sdk_version: "after the import".into(),
+            ..CatalogData::default()
+        }));
+        let Some(Ok(ReplyData::ModelsList(catalog))) = harness.reply(&request_id) else {
+            panic!("models list");
+        };
+        assert_eq!(catalog.sdk_version, "after the import");
+        assert!(harness.service.catalog.data.is_some());
+    }
 
     #[test]
     fn catalogue_failures_keep_the_sentence_and_the_detail_apart() {
