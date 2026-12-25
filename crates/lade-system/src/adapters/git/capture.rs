@@ -10,6 +10,7 @@ use super::{
     Diagnostics, GitError, GitId, MIN_CHECK_ATTR_SOURCE_VERSION, RepoPath, Repository, Result,
     Worktree, unique_suffix,
 };
+use crate::support::env_dir;
 use crate::support::fs::RemoveOnDrop;
 
 impl Repository {
@@ -157,13 +158,8 @@ fn nested_without_commit(stderr: &Diagnostics) -> Option<RepoPath> {
 }
 
 pub fn user_excludes_file() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .filter(|h| h.is_absolute())?;
-    let xdg = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|x| x.is_absolute())
-        .unwrap_or_else(|| home.join(".config"));
+    let home = env_dir("HOME")?;
+    let xdg = env_dir("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
     let mut configured = None;
     for file in [xdg.join("git/config"), home.join(".gitconfig")] {
         if !file.is_file() {
