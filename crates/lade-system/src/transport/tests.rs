@@ -265,7 +265,7 @@ fn a_wrong_capability_or_a_missing_hello_is_never_admitted() {
     let (mut writer, mut reader) = hello(&served.socket);
     auth(&mut writer, &"0".repeat(64));
     assert!(
-        matches!(reader.read::<ClientEnvelope>(), Ok(None) | Err(_)),
+        matches!(reader.read::<ClientEnvelope>(), Ok(None)),
         "the link is closed without a reply"
     );
 
@@ -274,7 +274,7 @@ fn a_wrong_capability_or_a_missing_hello_is_never_admitted() {
     let mut writer = FrameWriter::new(stream.try_clone().expect("clone"), Framing::Client);
     auth(&mut writer, &served.capability);
     let mut reader = FrameReader::new(stream, Framing::Client);
-    assert!(matches!(reader.read::<ClientEnvelope>(), Ok(None) | Err(_)));
+    assert!(matches!(reader.read::<ClientEnvelope>(), Ok(None)));
 
     assert!(
         served.inbound.try_recv().is_err(),
