@@ -458,11 +458,7 @@ fn usage() -> ExitCode {
     ExitCode::from(64)
 }
 
-fn serve(parsed: &Args) -> ExitCode {
-    let config = match config(parsed) {
-        Ok(config) => config,
-        Err(code) => return code,
-    };
+fn serve(config: ServiceConfig) -> ExitCode {
     rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o077));
     let capture = match diagnostics::capture_stderr(config.state_dir.clone()) {
         Ok(capture) => Some(capture),
@@ -507,12 +503,7 @@ fn serve(parsed: &Args) -> ExitCode {
     code
 }
 
-fn store_info(parsed: &Args) -> ExitCode {
-    let config = match config(parsed) {
-        Ok(config) => config,
-        Err(code) => return code,
-    };
-    let state = &config.state_dir;
+fn store_info(state: &Path) -> ExitCode {
     let db = state.join(backup::DATABASE);
     println!("supported_schema={}", storage::SCHEMA_VERSION);
     println!("database={}", db.display());
@@ -544,16 +535,12 @@ fn store_info(parsed: &Args) -> ExitCode {
     }
 }
 
-fn store_restore(parsed: &Args) -> ExitCode {
-    let Some(schema) = parsed.schema else {
+fn store_restore(state: &Path, schema: Option<i64>) -> ExitCode {
+    let Some(schema) = schema else {
         return usage();
     };
-    let config = match config(parsed) {
-        Ok(config) => config,
-        Err(code) => return code,
-    };
     rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o077));
-    match backup::restore(&config.state_dir, schema) {
+    match backup::restore(state, schema) {
         Ok(restored) => {
             println!(
                 "restored schema {} backup taken {} (database was schema {})",
@@ -575,15 +562,11 @@ fn store_restore(parsed: &Args) -> ExitCode {
     }
 }
 
-fn diagnostics_export(parsed: &Args) -> ExitCode {
-    let Some(out) = parsed.out.as_deref() else {
+fn diagnostics_export(state: &Path, out: Option<&Path>) -> ExitCode {
+    let Some(out) = out else {
         return usage();
     };
-    let config = match config(parsed) {
-        Ok(config) => config,
-        Err(code) => return code,
-    };
-    match diagnostics::export(&config.state_dir, out) {
+    match diagnostics::export(state, out) {
         Ok(summary) => {
             println!(
                 "wrote {} ({} bytes, mode 0600)",
@@ -662,12 +645,19 @@ fn main() -> ExitCode {
     if args.first().is_some_and(|a| a == "credentials") {
         return credentials_command(&args[1..]);
     }
-    match route(&args) {
-        Some((Command::Serve, parsed)) => serve(&parsed),
-        Some((Command::StoreInfo, parsed)) => store_info(&parsed),
-        Some((Command::StoreRestore, parsed)) => store_restore(&parsed),
-        Some((Command::DiagnosticsExport, parsed)) => diagnostics_export(&parsed),
-        None => usage(),
+    let Some((command, parsed)) = route(&args) else {
+        return usage();
+    };
+    let config = match config(&parsed) {
+        Ok(config) => config,
+        Err(code) => return code,
+    };
+    let state = &config.state_dir;
+    match command {
+        Command::Serve => serve(config),
+        Command::StoreInfo => store_info(state),
+        Command::StoreRestore => store_restore(state, parsed.schema),
+        Command::DiagnosticsExport => diagnostics_export(state, parsed.out.as_deref()),
     }
 }
 
