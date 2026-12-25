@@ -29,6 +29,10 @@ STYLE = f'{DESKTOP}/assets/style.css'
 MIN_FONT_PX = 12
 BOX_GAP = re.compile(r'\b(?:[hv]box|set_spacing)\(\s*(\d+)\s*\)|\bBox::new\([^,()]+,\s*(\d+)\s*\)')
 TRANSPORT = 'crates/lade-system/src/transport/mod.rs'
+LADED = 'crates/lade-system/src/bin/laded.rs'
+USER_GUIDE = 'docs/user-guide.md'
+# The rules reading these skip a missing file, which only the self-test's partial trees may lack.
+REQUIRED = (LADED, f'{KEYMAP}mod.rs', USER_GUIDE, STYLE, TRANSPORT)
 QUEUE_DOCS = ('docs/implementation/protocol-v1.md', 'docs/implementation/service.md')
 
 
@@ -103,7 +107,7 @@ def doc_test_references(root):
 
 def cli_synopsis(root):
     """Every command form in laded's USAGE appears, whitespace-normalised, in service.md's synopsis."""
-    source = root/'crates/lade-system/src/bin/laded.rs'
+    source = root/LADED
     doc = root/'docs/implementation/service.md'
     if not source.exists():
         return []
@@ -117,7 +121,7 @@ def cli_synopsis(root):
 
 def user_guide_shortcuts(root):
     """Every default in DEFAULT_APP_KEYBINDINGS is named, as the app labels it, in the user guide."""
-    table, guide = root/KEYMAP/'mod.rs', root/'docs/user-guide.md'
+    table, guide = root/KEYMAP/'mod.rs', root/USER_GUIDE
     if not table.exists() or not guide.exists():
         return []
     text = ' '.join(guide.read_text().split())
@@ -281,7 +285,9 @@ if __name__ == '__main__':
     if '--self-test' in sys.argv:
         self_test()
     else:
-        found = run(Path(__file__).resolve().parent.parent)
+        root = Path(__file__).resolve().parent.parent
+        found = [f'checked file is missing (update its path in {Path(__file__).name}): {path}'
+                 for path in REQUIRED if not (root/path).exists()] or run(root)
         if found:
             raise SystemExit('\n'.join(found))
         print('conventions ok')
