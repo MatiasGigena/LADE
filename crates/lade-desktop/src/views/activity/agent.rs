@@ -240,7 +240,6 @@ impl Activity {
         widgets::clear(&self.control_refusal);
         widgets::clear(&self.send_refusal);
         widgets::clear(&self.send_area);
-        let line = self.controller.agent_line();
         if let Some(failure) = &failure {
             let controller = self.controller.clone();
             self.state_message
@@ -248,13 +247,12 @@ impl Activity {
                     controller.retry_objective();
                 }));
         }
-        let (sentence, details) = match (&detail, line) {
-            (Some(_), Some(line)) => (line.sentence, line.details),
-            (Some(_), None) => ("Loading the agent's state…".to_owned(), None),
-            (None, _) if selected && failure.is_none() => {
+        let (sentence, details) = match self.controller.agent_line() {
+            Some(line) => (line.sentence, line.details),
+            None if selected && failure.is_none() => {
                 ("Loading the agent's state…".to_owned(), None)
             }
-            (None, _) => (String::new(), None),
+            None => (String::new(), None),
         };
         self.status.set_visible(!sentence.is_empty());
         self.status.set_text(&sentence);
