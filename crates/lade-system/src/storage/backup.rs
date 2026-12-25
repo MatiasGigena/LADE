@@ -1,6 +1,6 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OpenFlags};
@@ -154,7 +154,7 @@ pub(crate) fn before_migration(
     state: &Path,
     from: i64,
     to: i64,
-) -> Result<PathBuf, BackupError> {
+) -> Result<(), BackupError> {
     let dir = private_backup_dir(state)?;
     let name = format!("{DATABASE}.schema-{from}.{}.bak", now_ms());
     let path = dir.join(&name);
@@ -179,8 +179,6 @@ pub(crate) fn before_migration(
         let _ = fs::remove_file(&path);
         return Err(e);
     }
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))
-        .map_err(io_err("chmod backup"))?;
     sync_dir(&dir)?;
     let sha = sha256_file(&path)?;
     append_journal(
@@ -194,8 +192,7 @@ pub(crate) fn before_migration(
             lade_protocol::BUNDLE,
         ],
     )?;
-    prune(state, &dir)?;
-    Ok(path)
+    prune(state, &dir)
 }
 
 pub(crate) fn record_applied(state: &Path, from: i64, to: i64) -> Result<(), BackupError> {
@@ -324,10 +321,8 @@ pub fn restore(state: &Path, schema: i64) -> Result<Restored, BackupError> {
             .and_then(|_| to.sync_all())
             .map_err(io_err("stage restored database"))?;
     }
-    let kept = dir.join(format!(
-        "{DATABASE}.newer-schema-{database_schema}.{}",
-        now_ms()
-    ));
+    let kept_name = format!("{DATABASE}.newer-schema-{database_schema}.{}", now_ms());
+    let kept = dir.join(&kept_name);
     // A link, not a rename: without `lade.db` the next start would create an empty one.
     fs::hard_link(&db, &kept).map_err(io_err("keep the newer database"))?;
     for suffix in ["-wal", "-shm"] {
@@ -344,10 +339,6 @@ pub fn restore(state: &Path, schema: i64) -> Result<Restored, BackupError> {
     fault::point("restore.kept");
     fs::rename(&staged, &db).map_err(io_err("activate restored database"))?;
     sync_dir(state)?;
-    let kept_name = kept
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
     append_journal(
         &dir,
         &["restored", &schema.to_string(), &backup.file, &kept_name],
