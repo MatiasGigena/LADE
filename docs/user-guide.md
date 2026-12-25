@@ -311,8 +311,8 @@ commits and branch changes are LADE's (freeze and integrate). The prompt starts 
    candidate on the new target (or reports a conflict), then verify and approve again.
 6. **Integrate.** A separate, explicit action creates one squash commit on the target branch. If the target is
    checked out, it must be clean and not mid-merge/rebase; otherwise integration is refused and nothing changes.
-   An untracked file in the target checkout where the candidate adds one is named in the refusal; move or remove it
-   and integrate again. LADE never stashes, resets or force-updates.
+   An untracked file (ignored ones included) in the target checkout where the candidate adds one is named in the
+   refusal; move or remove it and integrate again. LADE never stashes, resets or force-updates.
 
 ## 8. Finish: complete, discard, clean up
 

@@ -1,9 +1,14 @@
+use std::collections::HashSet;
+use std::ffi::OsStr;
 use std::fs;
+use std::io;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use super::{
-    ChangeStatus, CommitSpec, GitError, GitId, InProgress, MIN_MERGE_TREE_VERSION, RepoPath,
-    Repository, Result, TargetBusyReason, Worktree, validate_branch_name,
+    ChangeStatus, ChangedFile, CommitSpec, Diagnostics, GitError, GitId, InProgress,
+    MIN_MERGE_TREE_VERSION, RepoPath, Repository, Result, TargetBusyReason, Worktree,
+    validate_branch_name,
 };
 use crate::fault;
 
@@ -233,8 +238,9 @@ impl Repository {
     /// # Errors
     ///
     /// Returns [`GitError::TargetMoved`] when `branch` is not at `commit`,
-    /// [`GitError::TargetBusy`] or [`GitError::TargetWorktreeUnavailable`] when the work tree cannot be
-    /// updated, [`GitError::CheckoutFailed`] when `git read-tree` fails, or a command error.
+    /// [`GitError::TargetBusy`], [`GitError::TargetUntracked`] or
+    /// [`GitError::TargetWorktreeUnavailable`] when the work tree cannot be updated,
+    /// [`GitError::CheckoutFailed`] when `git read-tree` fails, or a command error.
     pub fn finish_integration_checkout(
         &self,
         branch: &str,
@@ -273,6 +279,7 @@ impl Repository {
                 },
             });
         }
+        self.refuse_untracked_collisions(&worktree, expected_target, commit)?;
         let out = worktree
             .git("read-tree")
             .args(["read-tree", "-m", "-u", expected_target.hex(), commit.hex()])
@@ -291,6 +298,11 @@ impl Repository {
 
 impl Repository {
     fn preflight_checkout(&self, worktree: &Worktree, request: &SquashRequest) -> Result<()> {
+        self.refuse_untracked_collisions(
+            worktree,
+            &request.expected_target,
+            &request.candidate_tree,
+        )?;
         let out = worktree
             .git("read-tree-preflight")
             .args([
@@ -305,26 +317,97 @@ impl Repository {
         if out.status.success() {
             return Ok(());
         }
-        let mut paths = Vec::new();
-        for file in self.diff_numstat(&request.expected_target, &request.candidate_tree)? {
-            let adds = matches!(
-                file.status,
-                ChangeStatus::Added | ChangeStatus::Renamed { .. } | ChangeStatus::Copied { .. }
-            );
-            let on_disk = worktree.path().join(file.path.as_os_str());
-            if adds && fs::symlink_metadata(&on_disk).is_ok() && paths.len() < MAX_REPORTED_PATHS {
-                paths.push(file.path);
-            }
-        }
         Err(GitError::TargetUntracked {
             worktree: worktree.path().to_path_buf(),
-            paths,
+            paths: Vec::new(),
             stderr: out.stderr,
+        })
+    }
+
+    /// Refuses an update of `worktree` from tree `old` to `new` that would replace files its
+    /// index does not track. `git read-tree` itself silently overwrites the ignored ones.
+    fn refuse_untracked_collisions(
+        &self,
+        worktree: &Worktree,
+        old: &GitId,
+        new: &GitId,
+    ) -> Result<()> {
+        let mut occupied = Vec::new();
+        for file in self.diff_numstat(old, new)? {
+            if matches!(
+                file.status,
+                ChangeStatus::Added
+                    | ChangeStatus::Renamed { .. }
+                    | ChangeStatus::Copied { .. }
+                    | ChangeStatus::TypeChanged
+            ) {
+                files_in_the_way(worktree.path(), &file, &mut occupied)?;
+            }
+        }
+        if occupied.is_empty() {
+            return Ok(());
+        }
+        let index = worktree
+            .git("ls-files")
+            .read_only()
+            .args(["ls-files", "-z"])
+            .run()?;
+        let tracked: HashSet<&[u8]> = index.split(|b| *b == 0).collect();
+        occupied.retain(|path| !tracked.contains(path.as_bytes()));
+        if occupied.is_empty() {
+            return Ok(());
+        }
+        occupied.sort();
+        occupied.dedup();
+        occupied.truncate(MAX_REPORTED_PATHS);
+        Err(GitError::TargetUntracked {
+            worktree: worktree.path().to_path_buf(),
+            paths: occupied,
+            stderr: Diagnostics::default(),
         })
     }
 }
 
 const MAX_REPORTED_PATHS: usize = 32;
+const GITLINK_MODE: u32 = 0o160_000;
+
+/// Appends the files under `root` that checking out the added `file` would replace: one at its
+/// path or at a parent directory's, or everything in a directory (or submodule) at its path.
+fn files_in_the_way(root: &Path, file: &ChangedFile, found: &mut Vec<RepoPath>) -> Result<()> {
+    let path = file.path.as_bytes();
+    let parents = path.iter().enumerate().filter(|(_, b)| **b == b'/');
+    for end in parents.map(|(at, _)| at).chain([path.len()]) {
+        let prefix = &path[..end];
+        match fs::symlink_metadata(root.join(OsStr::from_bytes(prefix))) {
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => {
+                found.push(RepoPath::new(prefix)?);
+                return Ok(());
+            }
+            Err(_) => return Ok(()),
+        }
+    }
+    if file.new_mode == GITLINK_MODE {
+        return Ok(());
+    }
+    files_below(root, path, found).map_err(|e| GitError::Io {
+        op: "read-target-directory",
+        kind: e.kind(),
+    })
+}
+
+fn files_below(root: &Path, dir: &[u8], found: &mut Vec<RepoPath>) -> io::Result<()> {
+    for entry in fs::read_dir(root.join(OsStr::from_bytes(dir)))? {
+        let entry = entry?;
+        let path = [dir, b"/", entry.file_name().as_bytes()].concat();
+        if entry.file_type()?.is_dir() {
+            files_below(root, &path, found)?;
+        } else {
+            found.extend(RepoPath::new(path));
+        }
+    }
+    Ok(())
+}
 
 fn checked_out_worktree(info: &CheckoutInfo) -> Result<Worktree> {
     let worktree = info

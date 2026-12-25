@@ -321,8 +321,9 @@ a reused `request_id` with different content is `duplicate_conflict`):
   (returned for revision, `stale_target` rejection, `integration_conflict` badge).
 - `review.integrate`: core `check_integration` against the fresh target (a moved target invalidates the approval
   durably and rejects `stale_target`); the intent (expected target, tree, message, commit time) is journaled; then
-  `integrate_squash` (in a checked-out target first a dry run `read-tree -m -u -n` of the checkout step: untracked
-  files where the candidate adds files refuse with `conflict` naming them, before any ref moves; then CAS ref update
+  `integrate_squash` (in a checked-out target untracked files, ignored ones included, where the candidate adds files
+  refuse with `conflict` naming them, then a dry run `read-tree -m -u -n` checks the checkout step, both before any ref
+  moves; then CAS ref update
   + `read-tree -m -u`; dirty/busy targets refuse with `conflict` and stay untouched; if the real step still fails —
   the worktree changed after the dry run — the ref is CAS-reverted); success → Integrated, approval consumed, journal
   `done`. **Same-target
@@ -510,7 +511,7 @@ not, then pidfile-identified sandboxes, gateway sockets), any remaining `bwrap`/
 arguments reference the state directory, leftover verification copies and `lade/verify/*` branches, and
 `$STATE/tmp`. With delegated cgroups `laded` has already killed and removed leftover sandbox cgroups. IMP-013 additions: a reconciled-done integration whose crash fell between the ref move and
 `read-tree` gets its checkout finished (`Repository::finish_integration_checkout`: `read-tree -m -u <expected>
-<commit>` in the single idle checkout; it keeps an already-updated index and refuses to overwrite local edits —
+<commit>` in the single idle checkout; it keeps an already-updated index and refuses to overwrite local edits and untracked files —
 then the first client sees a `service.notice {code: recovery}` naming the target); and a worktree that
 provisioning created but did not record (crash before `launch_done`) is adopted by the next launch when it is a
 registered worktree on the Objective's `lade/<id>` branch still at the start commit (no agent ran in it).

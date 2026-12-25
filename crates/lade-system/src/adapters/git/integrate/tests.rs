@@ -289,3 +289,124 @@ fn integrate_reverts_ref_when_checkout_fails_after_the_preflight() {
     );
     assert!(!dir.join("feature.txt").exists());
 }
+
+fn assert_untracked(result: Result<impl std::fmt::Debug>, expected: &[&[u8]]) {
+    match result {
+        Err(GitError::TargetUntracked { paths, .. }) => {
+            assert_eq!(paths, expected.iter().map(|p| path(p)).collect::<Vec<_>>());
+        }
+        other => panic!("expected untracked refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn integrate_refuses_to_overwrite_ignored_files() {
+    let mut f = integration_fixture("int-ignored");
+    let dir = f.main_dir();
+    let wt = objective(&f.repo, f.tmp.path(), "ignored");
+    fs::create_dir(wt.path().join("conf")).unwrap();
+    for name in ["secret.env", "conf/local", "build"] {
+        fs::write(wt.path().join(name), "candidate\n").unwrap();
+    }
+    f.candidate_tree = f
+        .repo
+        .capture_working_tree(&wt, &f.tmp.path().join("scratch"))
+        .unwrap()
+        .tree;
+    fs::write(dir.join(".git/info/exclude"), "secret.env\nconf\nbuild\n").unwrap();
+    fs::write(dir.join("secret.env"), "mine\n").unwrap();
+    fs::write(dir.join("conf"), "mine\n").unwrap();
+    fs::create_dir(dir.join("build")).unwrap();
+    fs::write(dir.join("build/out"), "mine\n").unwrap();
+    let collisions: [&[u8]; 3] = [b"build/out", b"conf", b"secret.env"];
+
+    assert_untracked(f.repo.integrate_squash(&f.request("main")), &collisions);
+    assert_eq!(
+        f.repo.resolve_ref("refs/heads/main").unwrap(),
+        Some(f.target.clone())
+    );
+
+    let commit = f
+        .repo
+        .commit_tree(&CommitSpec {
+            tree: f.candidate_tree.clone(),
+            parents: vec![f.target.clone()],
+            message: "Integrate objective".into(),
+            timestamp: Some(1_700_000_100),
+        })
+        .unwrap();
+    f.repo
+        .update_ref_cas("refs/heads/main", &commit, Some(&f.target))
+        .unwrap();
+    assert_untracked(
+        f.repo
+            .finish_integration_checkout("main", &f.target, &commit),
+        &collisions,
+    );
+    for file in ["secret.env", "conf", "build/out"] {
+        assert_eq!(fs::read(dir.join(file)).unwrap(), b"mine\n", "{file}");
+    }
+
+    fs::remove_file(dir.join("secret.env")).unwrap();
+    fs::remove_file(dir.join("conf")).unwrap();
+    fs::remove_dir_all(dir.join("build")).unwrap();
+    for run in ["behind", "already updated"] {
+        let updated = f
+            .repo
+            .finish_integration_checkout("main", &f.target, &commit);
+        assert_eq!(updated.unwrap(), Some(dir.clone()), "{run}");
+        assert_eq!(status(&dir), b"", "{run}");
+    }
+}
+
+#[test]
+fn integrate_replaces_tracked_files_and_directories_with_each_other() {
+    let mut f = integration_fixture("int-replace");
+    let dir = f.main_dir();
+    fs::create_dir(dir.join("dir")).unwrap();
+    fs::write(dir.join("dir/inner"), "1\n").unwrap();
+    fs::write(dir.join("file"), "2\n").unwrap();
+    commit_all(&dir, "layout");
+    f.target = f.repo.resolve_commit("refs/heads/main").unwrap();
+    let wt = objective(&f.repo, f.tmp.path(), "replace");
+    fs::remove_dir_all(wt.path().join("dir")).unwrap();
+    fs::remove_file(wt.path().join("file")).unwrap();
+    fs::write(wt.path().join("dir"), "now a file\n").unwrap();
+    fs::create_dir(wt.path().join("file")).unwrap();
+    fs::write(wt.path().join("file/inner"), "now a directory\n").unwrap();
+    f.candidate_tree = f
+        .repo
+        .capture_working_tree(&wt, &f.tmp.path().join("scratch"))
+        .unwrap()
+        .tree;
+    f.repo.integrate_squash(&f.request("main")).unwrap();
+    assert_eq!(fs::read(dir.join("dir")).unwrap(), b"now a file\n");
+    assert_eq!(
+        fs::read(dir.join("file/inner")).unwrap(),
+        b"now a directory\n"
+    );
+}
+
+#[test]
+fn integrate_refuses_to_replace_a_checked_out_submodule_with_a_file() {
+    let mut f = integration_fixture("int-submodule");
+    let dir = f.main_dir();
+    let sub = init_repo(&dir, "sha1");
+    let name = sub.file_name().unwrap();
+    commit_all(&dir, "submodule");
+    f.target = f.repo.resolve_commit("refs/heads/main").unwrap();
+    let wt = objective(&f.repo, f.tmp.path(), "submodule");
+    fs::remove_dir(wt.path().join(name)).unwrap();
+    fs::write(wt.path().join(name), "now a file\n").unwrap();
+    f.candidate_tree = f
+        .repo
+        .capture_working_tree(&wt, &f.tmp.path().join("scratch"))
+        .unwrap()
+        .tree;
+    let refused = f.repo.integrate_squash(&f.request("main"));
+    assert!(
+        matches!(refused, Err(GitError::TargetUntracked { .. })),
+        "{refused:?}"
+    );
+    assert!(sub.join("README").is_file());
+}
