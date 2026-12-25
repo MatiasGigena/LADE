@@ -127,6 +127,25 @@ fn a_shrinking_resize_keeps_the_cursor_on_its_line() {
 }
 
 #[test]
+fn shrinking_during_a_full_screen_program_keeps_the_prompt_and_the_lines_above_it() {
+    let mut s = Screen::new(80, 24);
+    for i in 0..23 {
+        s.feed(&format!("line {i}\r\n"));
+    }
+    s.feed("[lade] worktree$ \x1b[?1049hfull screen");
+    s.resize(40, 10);
+    assert_eq!(s.screen_lines()[0], "full screen");
+    s.feed("\x1b[?1049l");
+    assert_eq!(s.cursor(), (9, 17));
+    assert_eq!(s.screen_lines()[9], "[lade] worktree$");
+    assert_eq!(s.scrollback_len(), 14);
+    let (text, _) = s.render();
+    for i in 0..23 {
+        assert!(text.contains(&format!("line {i}\n")), "{text:?}");
+    }
+}
+
+#[test]
 fn the_caret_sits_after_the_prompts_trailing_space() {
     let s = screen("abc\r\nbash-5.2$ ");
     let (text, offset) = s.render();

@@ -98,6 +98,18 @@ impl Screen {
         if (cols, rows) == (self.cols, self.rows) {
             return;
         }
+        self.cols = cols;
+        self.rows = rows;
+        self.top = 0;
+        self.bottom = rows - 1;
+        self.wrap_pending = false;
+        self.fit_grid();
+    }
+
+    /// Fits the grid and cursor to the screen size. Lines that no longer fit above the cursor go
+    /// to the scrollback.
+    fn fit_grid(&mut self) {
+        let (cols, rows) = (self.cols, self.rows);
         for line in &mut self.grid {
             line.resize(cols, ' ');
         }
@@ -119,13 +131,8 @@ impl Screen {
         while self.grid.len() < rows {
             self.grid.push(blank(cols));
         }
-        self.cols = cols;
-        self.rows = rows;
-        self.top = 0;
-        self.bottom = rows - 1;
         self.row = self.row.min(rows - 1);
         self.col = self.col.min(cols - 1);
-        self.wrap_pending = false;
     }
 
     pub fn feed(&mut self, text: &str) {
@@ -479,12 +486,9 @@ impl Screen {
             (false, true) => {
                 if let Some(saved) = self.alternate.take() {
                     self.grid = saved.grid;
-                    self.grid.resize(self.rows, blank(self.cols));
-                    for line in &mut self.grid {
-                        line.resize(self.cols, ' ');
-                    }
-                    self.row = saved.row.min(self.rows - 1);
-                    self.col = saved.col.min(self.cols - 1);
+                    self.row = saved.row;
+                    self.col = saved.col;
+                    self.fit_grid();
                 }
             }
             _ => {}
