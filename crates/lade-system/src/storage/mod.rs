@@ -171,11 +171,7 @@ impl Store {
             "CREATE TABLE IF NOT EXISTS schema_migrations (
                 version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)",
         )?;
-        let current: i64 = self.conn.query_row(
-            "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
-            [],
-            |row| row.get(0),
-        )?;
+        let current = self.schema_version()?;
         let latest = latest(migrations);
         if current > latest {
             return Err(StoreError::NewerSchema(current));

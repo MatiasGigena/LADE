@@ -67,9 +67,7 @@ fn count(value: i64, what: &'static str) -> Sql<u64> {
 }
 
 fn rev(value: i64) -> Sql<Revision> {
-    u64::try_from(value)
-        .map(Revision::new)
-        .map_err(|_| corrupt("revision"))
+    count(value, "revision").map(Revision::new)
 }
 
 fn u(value: u64) -> i64 {
