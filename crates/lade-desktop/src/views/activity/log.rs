@@ -143,13 +143,6 @@ impl Activity {
         let row = gtk::ListBoxRow::new();
         row.set_activatable(false);
         row.add_css_class("activity-item");
-        row.add_css_class(match item.role {
-            ActivityRole::User => "from-user",
-            ActivityRole::Assistant => "from-agent",
-            ActivityRole::Thinking => "from-thinking",
-            ActivityRole::Tool => "from-tool",
-            ActivityRole::System => "from-system",
-        });
         let content = vbox(space::TIGHT);
         let meta = hbox(space::ITEM);
         let role = format::role_label(item.role, item.tool_name.as_deref());
@@ -183,6 +176,7 @@ impl Activity {
         text.set_focusable(false);
         text.set_natural_wrap_mode(gtk::NaturalWrapMode::None);
         if item.role == ActivityRole::User {
+            row.add_css_class("from-user");
             text.set_max_width_chars(64);
             content.add_css_class("bubble");
             content.set_halign(gtk::Align::End);

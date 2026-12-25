@@ -52,7 +52,6 @@ fn agent_area() -> (gtk::Box, gtk::Box, gtk::Box, gtk::Box, gtk::Box, gtk::Box) 
     ));
     agent_area.append(&setup);
     let agent_panel = vbox(space::PAGE);
-    agent_panel.add_css_class("agent-panel");
     set_accessible_label(&agent_panel, AGENT_SETTINGS_TITLE);
     let settings = widgets::disclosure(AGENT_SETTINGS_TITLE, false, &agent_panel, |_| {});
     agent_area.append(&settings);

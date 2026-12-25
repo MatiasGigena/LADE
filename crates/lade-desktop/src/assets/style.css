@@ -505,13 +505,11 @@ list.objective-list, list.file-list, list.tree-list, list.plain-list, list.trans
 /* ---------------------------------------------------------------- work area */
 
 .centre-page { padding: 28px 32px 24px 32px; }
-.breadcrumb-current { font-size: 12px; font-weight: 500; }
 
 .journey { font-size: 12px; font-weight: 500; }
 
 .basis-selector > button { min-width: 220px; }
 .narrow .basis-selector > button { min-width: 0; }
-.version-line { padding: 0; }
 
 .file-list > row {
   border-radius: 6px;
@@ -577,8 +575,6 @@ textview.code-view border.left, textview.code-view gutter {
 
 /* ---------------------------------------------------------------- inspector */
 
-notebook.inspector-pages, notebook.inspector-pages > stack { background-color: transparent; border: none; }
-notebook.inspector-pages.sheet { background-color: @surface; }
 .inspector-page { padding: 16px 20px 32px 20px; }
 .field-key { min-width: 88px; }
 image.info-sign { color: @ink_metadata; }

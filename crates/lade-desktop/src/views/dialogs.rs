@@ -603,7 +603,7 @@ pub fn shortcuts(
         .child(&grid)
         .build();
     dialog.body.append(&scroll);
-    let status = label("", &["meta", "dialog-status"]);
+    let status = label("", &["meta"]);
     status.set_visible(false);
     dialog.body.append(&status);
     let reset = dialog.add_button("Reset to defaults", &[]);

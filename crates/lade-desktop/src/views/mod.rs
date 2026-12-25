@@ -138,7 +138,6 @@ impl App {
         let terminal = terminal::TerminalPane::new(&controller);
 
         let root = widgets::vbox(0);
-        root.add_css_class("lade-root");
         root.append(&header.viewport);
         let notice = widgets::hbox(widgets::space::GROUP);
         notice.add_css_class("notice-bar");
@@ -569,7 +568,6 @@ fn centre_stack(pages: &[(&gtk::Widget, &str)]) -> gtk::Stack {
     centre.set_vexpand(true);
     centre.set_vhomogeneous(false);
     centre.set_hhomogeneous(false);
-    centre.add_css_class("centre-stack");
     centre
 }
 
@@ -578,7 +576,6 @@ fn centre_region(centre: &gtk::Stack) -> gtk::ScrolledWindow {
     let centre_region = widgets::region_scroll(centre);
     centre_region.set_hscrollbar_policy(gtk::PolicyType::External);
     centre_region.set_hexpand(true);
-    centre_region.add_css_class("centre-region");
     centre_region.add_css_class("sheet");
     centre_region.set_overflow(gtk::Overflow::Hidden);
     widgets::set_accessible_label(&centre_region, "Main work area");
@@ -630,14 +627,12 @@ fn panes(
 
 /// The application's main window, before it has any content.
 fn main_window(application: &gtk::Application) -> gtk::ApplicationWindow {
-    let window = gtk::ApplicationWindow::builder()
+    gtk::ApplicationWindow::builder()
         .application(application)
         .title("LADE")
         .default_width(1440)
         .default_height(900)
-        .build();
-    window.add_css_class("lade-window");
-    window
+        .build()
 }
 
 /// An invisible, full-width strip whose allocation reports the window's usable width.

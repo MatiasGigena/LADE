@@ -82,7 +82,6 @@ pub struct Workbench {
 impl Workbench {
     pub fn new(controller: &Rc<Controller>) -> Rc<Self> {
         let root = gtk::Stack::new();
-        root.add_css_class("centre");
         let none = vbox(0);
         none.set_vexpand(true);
         root.add_named(&none, Some("none"));
@@ -128,7 +127,6 @@ impl Workbench {
         let files_scroll = widgets::region_scroll(&files);
         files_scroll.set_vexpand(true);
         files_scroll.set_size_request(192, -1);
-        files_scroll.add_css_class("file-scroll");
         file_column.append(&files_scroll);
         body.append(&file_column);
         let viewer = Viewer::new(controller);
@@ -532,7 +530,7 @@ impl Workbench {
             _ => None,
         };
         let (short, full) = format::version_line(basis, &list.basis_label, status, &list.target);
-        let version_label = label(&short, &["meta", "version-label"]);
+        let version_label = label(&short, &["meta"]);
         version_label.set_hexpand(true);
         version_label.set_tooltip_text(Some(&full));
         set_accessible_label(&version_label, &format!("Inspected version: {full}"));

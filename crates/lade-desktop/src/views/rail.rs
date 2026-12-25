@@ -42,7 +42,6 @@ impl Rail {
         let content = vbox(space::PAGE);
         outer.append(&content);
         let root = widgets::region_scroll(&outer);
-        root.add_css_class("rail-scroll");
         set_accessible_label(&root, "Objectives");
         let rail = Rc::new(Self {
             root,
@@ -89,7 +88,6 @@ impl Rail {
 
     fn row(objective: &ObjectiveSummary) -> gtk::ListBoxRow {
         let row = gtk::ListBoxRow::new();
-        row.add_css_class("objective-row");
         set_focus_key(
             &row,
             &format!("objective:{}", objective.objective_id.as_str()),

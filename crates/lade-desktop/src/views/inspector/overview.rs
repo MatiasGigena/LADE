@@ -52,7 +52,6 @@ impl Inspector {
     /// The next step for the Objective, with the errors, refusals and notes that bear on it.
     fn render_next_area(self: &Rc<Self>, detail: &ObjectiveDetail) -> Option<PanelAction> {
         let next_area = vbox(space::ITEM);
-        next_area.add_css_class("next-action");
         if let Some(approval) = &detail.approval {
             next_area.append(&label(format::approval_label(approval.state), &["meta"]));
         }

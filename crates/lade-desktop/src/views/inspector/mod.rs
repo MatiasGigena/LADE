@@ -72,7 +72,6 @@ fn group_separator() -> gtk::Separator {
 impl Inspector {
     pub fn new(controller: &Rc<Controller>) -> Rc<Self> {
         let pages = gtk::Notebook::new();
-        pages.add_css_class("inspector-pages");
         pages.add_css_class("sheet");
         pages.set_show_tabs(false);
         pages.set_show_border(false);

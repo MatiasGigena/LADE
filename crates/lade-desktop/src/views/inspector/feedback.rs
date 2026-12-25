@@ -125,7 +125,6 @@ impl Inspector {
 
     fn draft_widgets(self: &Rc<Self>, draft_id: &DraftId) -> DraftWidgets {
         let root = vbox(space::ITEM);
-        root.add_css_class("draft");
         let reference = label("", &["meta", "draft-reference"]);
         root.append(&reference);
         let excerpt = label("", &["mono", "excerpt"]);

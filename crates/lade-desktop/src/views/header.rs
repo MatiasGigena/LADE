@@ -178,7 +178,6 @@ fn nav_tabs() -> (
     gtk::ToggleButton,
 ) {
     let strip = widgets::pane_tabs("Main view", &["Workbench", "Activity", "Terminal"]);
-    strip.root.add_css_class("nav");
     let [workbench_tab, activity_tab, terminal_tab] = [0, 1, 2].map(|i| strip.tabs[i].clone());
     workbench_tab.set_active(true);
     (strip.root, workbench_tab, activity_tab, terminal_tab)
@@ -214,7 +213,6 @@ fn results_popover(search: &gtk::Box) -> (gtk::Popover, gtk::Label, gtk::ListBox
 /// The user's initials and name, as the profile box and the name label.
 fn profile() -> (gtk::Box, gtk::Label) {
     let profile = hbox(space::ITEM);
-    profile.add_css_class("profile");
     profile.set_valign(gtk::Align::Center);
     let real_name = gtk::glib::real_name().to_string_lossy().into_owned();
     let display_name = if real_name.trim().is_empty() || real_name == "Unknown" {
@@ -298,7 +296,6 @@ impl Header {
         search.add_css_class("search");
         search.set_valign(gtk::Align::Center);
         let scope = gtk::DropDown::from_strings(&SCOPES.map(format::scope_label));
-        scope.add_css_class("search-scope");
         scope.set_tooltip_text(Some("Search scope"));
         set_accessible_label(&scope, "Search scope");
         let search_entry = gtk::SearchEntry::builder()
