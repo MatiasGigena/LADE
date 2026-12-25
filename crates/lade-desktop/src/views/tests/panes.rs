@@ -909,3 +909,38 @@ fn the_search_box_returns_to_its_first_width_after_a_narrow_window() {
         app.window.close();
     });
 }
+
+#[test]
+#[ignore = "requires a graphical display"]
+fn a_check_error_goes_when_the_corrected_command_runs() {
+    gtk::test_synced(|| {
+        let (app, sink) = connected(1440, 900);
+        app.controller.set_inspector_tab(InspectorTab::Evidence);
+        let root = app.inspector.root.upcast_ref::<gtk::Widget>();
+        settle_until("the evidence is shown", || {
+            button_named(root, "Run check").is_some()
+        });
+        let entry = widgets::find_named(
+            root,
+            &format!("{}evidence:command", widgets::FOCUS_KEY_PREFIX),
+        )
+        .and_downcast::<gtk::Entry>()
+        .unwrap();
+        entry.set_text("npm 'test");
+        button_named(root, "Run check").unwrap().emit_clicked();
+        settle_until("the unclosed quote is explained", || {
+            shows(&app.inspector.root, "quote")
+        });
+        entry.set_text("npm test");
+        button_named(root, "Run check").unwrap().emit_clicked();
+        assert!(
+            sink.intents
+                .borrow()
+                .iter()
+                .any(|i| matches!(i, Intent::Verify { .. }))
+        );
+        assert!(!shows(&app.inspector.root, "quote"));
+        assert_eq!(entry.tooltip_text(), None);
+        app.window.close();
+    });
+}

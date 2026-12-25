@@ -77,11 +77,7 @@ impl Inspector {
         let entry = self.check_entry.clone();
         let start = action_row("Run check", &verify, &[], move |_| {
             if let Some(this) = this.upgrade() {
-                let result = this.controller.verify(&entry.text());
-                this.report_check(result.clone());
-                if let Err(message) = result {
-                    entry.set_tooltip_text(Some(&message));
-                }
+                this.report_check(this.controller.verify(&entry.text()));
             }
         });
         widgets::explain_action(
