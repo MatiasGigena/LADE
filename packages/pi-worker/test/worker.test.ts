@@ -158,7 +158,7 @@ test("an invalid frame terminates the worker without echoing input", () => withW
   assert.equal(worker.stderr.includes(secret), false);
 }));
 
-test("frames before worker.start and unknown fields are protocol errors", () => withWorker(async worker => {
+test("a frame before worker.start is a protocol error", () => withWorker(async worker => {
   worker.sendRaw(envelope({ kind: "input.deliver", input_id: randomUUID(), mode: "prompt", text: "x" }));
   assert.equal(await worker.exited, 2);
   assert.equal(worker.kinds("worker.error")[0]?.code, "protocol_violation");
