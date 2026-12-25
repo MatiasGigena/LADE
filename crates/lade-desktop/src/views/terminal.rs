@@ -513,7 +513,6 @@ impl TerminalPane {
         let opening = session
             .as_ref()
             .is_some_and(|s| s.status == TerminalStatus::Opening);
-        let exists = session.is_some() && !opening;
         let enabled = availability == Some(ActionAvailability::Enabled);
         let can_open = connected && enabled && !open && !opening;
         let unavailable = match availability {
@@ -522,7 +521,7 @@ impl TerminalPane {
             Some(ActionAvailability::NotOffered) => Some(NOT_OFFERED.to_owned()),
             Some(ActionAvailability::Enabled) | None => None,
         };
-        if !exists {
+        let Some(session) = session.filter(|_| !opening) else {
             self.show_problem(refusal.filter(|_| unavailable.is_none()));
             self.show_header(None, false, false);
             self.set_text("");
@@ -537,17 +536,16 @@ impl TerminalPane {
                 None => Empty::CanOpen { note },
             });
             return;
-        }
+        };
         self.show_problem(refusal);
         self.shown_empty.replace(None);
         self.body.set_visible_child_name("terminal");
-        let status = session
-            .as_ref()
-            .map_or_else(String::new, |s| match &s.status {
-                TerminalStatus::Opening => "Opening the sandboxed shell…".to_owned(),
-                TerminalStatus::Open => s.mode.map_or("Open", TerminalMode::label).to_owned(),
-                TerminalStatus::Ended(end) => end.message(),
-            });
+        let status = match &session.status {
+            TerminalStatus::Opening | TerminalStatus::Open => {
+                session.mode.map_or("Open", TerminalMode::label).to_owned()
+            }
+            TerminalStatus::Ended(end) => end.message(),
+        };
         self.show_header(Some(&status), !open, can_open);
         let hint = unavailable.or(note).unwrap_or_default();
         self.reopen_button
@@ -555,7 +553,7 @@ impl TerminalPane {
         set_accessible_description(&self.reopen_button, &hint);
         set_accessible_label(
             &self.view,
-            &match session.as_ref().and_then(|s| s.mode) {
+            &match session.mode {
                 Some(TerminalMode::ReadOnly) => {
                     format!("Terminal output, read-only, {}", summary.title)
                 }
@@ -563,16 +561,16 @@ impl TerminalPane {
                 None => "Terminal output".to_owned(),
             },
         );
-        self.show_screen(session.as_ref(), open);
+        self.show_screen(&session, open);
     }
 
     /// Shows the session's screen and, while it is open, keeps its cursor in view unless the
     /// program hid it. An ended terminal always has one, to read and select with the keyboard.
-    fn show_screen(&self, session: Option<&TerminalSession>, open: bool) {
-        let (text, cursor) = session.map(|s| s.screen.render()).unwrap_or_default();
+    fn show_screen(&self, session: &TerminalSession, open: bool) {
+        let (text, cursor) = session.screen.render();
         self.set_text(&text);
         self.view
-            .set_cursor_visible(!open || session.is_none_or(|s| s.screen.cursor_visible));
+            .set_cursor_visible(!open || session.screen.cursor_visible);
         if open {
             let buffer = self.view.buffer();
             let at_cursor = buffer.iter_at_offset(i32::try_from(cursor).unwrap_or(i32::MAX));
