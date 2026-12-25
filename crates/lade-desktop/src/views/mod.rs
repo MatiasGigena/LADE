@@ -226,10 +226,6 @@ impl App {
         app
     }
 
-    pub fn load_initial(&self) {
-        self.controller.reload_viewer();
-    }
-
     pub fn present(&self) {
         self.window.present();
     }

@@ -173,7 +173,6 @@ fn main() -> glib::ExitCode {
         if transport.start(config.clone(), updates).is_err() {
             eprintln!("lade-desktop: could not start the transport thread");
         }
-        window.load_initial();
         window.present();
         windows.borrow_mut().push(window);
     });
