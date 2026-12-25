@@ -95,19 +95,16 @@ impl App {
             self.notice.set_visible(false);
             return;
         };
-        let sign = match notice.level {
-            NoticeLevel::Info => "i",
-            NoticeLevel::Warning => "⚠",
-            NoticeLevel::Error => "✕",
+        let (sign, class) = match notice.level {
+            NoticeLevel::Info => ("i", None),
+            NoticeLevel::Warning => ("⚠", Some("notice-warning")),
+            NoticeLevel::Error => ("✕", Some("notice-error")),
         };
-        self.notice.add_css_class("notice-bar");
         for class in ["notice-warning", "notice-error"] {
             self.notice.remove_css_class(class);
         }
-        match notice.level {
-            NoticeLevel::Warning => self.notice.add_css_class("notice-warning"),
-            NoticeLevel::Error => self.notice.add_css_class("notice-error"),
-            NoticeLevel::Info => {}
+        if let Some(class) = class {
+            self.notice.add_css_class(class);
         }
         self.notice.append(&gtk::Label::new(Some(sign)));
         let text = widgets::label(&notice.message, &[]);
