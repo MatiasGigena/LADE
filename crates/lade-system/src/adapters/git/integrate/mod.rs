@@ -6,9 +6,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use super::{
-    ChangeStatus, ChangedFile, CommitSpec, Diagnostics, GitError, GitId, InProgress,
-    MIN_MERGE_TREE_VERSION, RepoPath, Repository, Result, TargetBusyReason, Worktree,
-    validate_branch_name,
+    ChangeStatus, ChangedFile, CommitSpec, Diagnostics, GitError, GitId, MIN_MERGE_TREE_VERSION,
+    RepoPath, Repository, Result, TargetBusyReason, Worktree, validate_branch_name,
 };
 use crate::fault;
 
@@ -23,8 +22,7 @@ pub struct CheckoutInfo {
     pub path: PathBuf,
     pub worktree: Option<Worktree>,
     pub dirty: bool,
-    pub untracked: bool,
-    pub in_progress: Vec<InProgress>,
+    pub in_progress: bool,
     pub index_locked: bool,
 }
 
@@ -144,14 +142,13 @@ impl Repository {
                 path: entry.path.clone(),
                 worktree: worktree.clone(),
                 dirty: false,
-                untracked: false,
-                in_progress: Vec::new(),
+                in_progress: false,
                 index_locked: false,
             };
             if let Some(wt) = &worktree {
                 info.in_progress = in_progress(wt.admin_dir());
                 info.index_locked = wt.admin_dir().join("index.lock").exists();
-                (info.dirty, info.untracked) = worktree_status(wt)?;
+                info.dirty = has_tracked_changes(wt)?;
             }
             checkouts.push(info);
         }
@@ -278,13 +275,13 @@ impl Repository {
                 .ok_or_else(|| GitError::TargetWorktreeUnavailable {
                     worktree: info.path.clone(),
                 })?;
-        if !info.in_progress.is_empty() || info.index_locked {
+        if info.in_progress || info.index_locked {
             return Err(GitError::TargetBusy {
                 worktree: info.path.clone(),
                 reason: if info.index_locked {
                     TargetBusyReason::IndexLocked
                 } else {
-                    TargetBusyReason::InProgress(info.in_progress.clone())
+                    TargetBusyReason::InProgress
                 },
             });
         }
@@ -426,8 +423,8 @@ fn checked_out_worktree(info: &CheckoutInfo) -> Result<Worktree> {
         worktree: info.path.clone(),
         reason,
     };
-    if !info.in_progress.is_empty() {
-        return Err(busy(TargetBusyReason::InProgress(info.in_progress.clone())));
+    if info.in_progress {
+        return Err(busy(TargetBusyReason::InProgress));
     }
     if info.index_locked {
         return Err(busy(TargetBusyReason::IndexLocked));
@@ -455,28 +452,23 @@ fn returns_to(admin_dir: &Path, branch: &str) -> bool {
     })
 }
 
-fn in_progress(admin_dir: &Path) -> Vec<InProgress> {
+/// Whether an operation that spans several commands is under way in this work tree.
+fn in_progress(admin_dir: &Path) -> bool {
     [
-        ("MERGE_HEAD", InProgress::Merge),
-        ("rebase-merge", InProgress::Rebase),
-        ("rebase-apply", InProgress::Rebase),
-        ("CHERRY_PICK_HEAD", InProgress::CherryPick),
-        ("REVERT_HEAD", InProgress::Revert),
-        ("BISECT_LOG", InProgress::Bisect),
-        ("sequencer", InProgress::Sequencer),
+        "MERGE_HEAD",
+        "rebase-merge",
+        "rebase-apply",
+        "CHERRY_PICK_HEAD",
+        "REVERT_HEAD",
+        "BISECT_LOG",
+        "sequencer",
     ]
     .into_iter()
-    .filter(|(name, _)| admin_dir.join(name).exists())
-    .fold(Vec::new(), |mut acc, (_, state)| {
-        if !acc.contains(&state) {
-            acc.push(state);
-        }
-        acc
-    })
+    .any(|name| admin_dir.join(name).exists())
 }
 
-/// Whether `worktree` has tracked changes and whether it has untracked files.
-fn worktree_status(worktree: &Worktree) -> Result<(bool, bool)> {
+/// Whether `worktree` has tracked changes.
+fn has_tracked_changes(worktree: &Worktree) -> Result<bool> {
     let out = worktree
         .git("status")
         .read_only()
@@ -484,21 +476,12 @@ fn worktree_status(worktree: &Worktree) -> Result<(bool, bool)> {
             "status",
             "--porcelain=v1",
             "-z",
-            "--untracked-files=normal",
+            "--untracked-files=no",
             "--ignore-submodules=none",
             "--no-renames",
         ])
         .run()?;
-    let mut dirty = false;
-    let mut untracked = false;
-    for record in out.split(|b| *b == 0).filter(|r| !r.is_empty()) {
-        if record.starts_with(b"?? ") {
-            untracked = true;
-        } else {
-            dirty = true;
-        }
-    }
-    Ok((dirty, untracked))
+    Ok(!out.is_empty())
 }
 
 #[cfg(test)]

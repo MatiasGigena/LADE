@@ -187,13 +187,13 @@ fn integrate_refuses_dirty_or_busy_target_and_leaves_it_untouched() {
 
     git(&dir, &["checkout", "-q", "--", "README"]);
     fs::write(dir.join(".git/MERGE_HEAD"), format!("{}\n", f.target)).unwrap();
-    match f.repo.integrate_squash(&f.request("main")) {
+    assert!(matches!(
+        f.repo.integrate_squash(&f.request("main")),
         Err(GitError::TargetBusy {
-            reason: TargetBusyReason::InProgress(states),
+            reason: TargetBusyReason::InProgress,
             ..
-        }) => assert!(!states.is_empty()),
-        other => panic!("expected busy refusal, got {other:?}"),
-    }
+        })
+    ));
     fs::remove_file(dir.join(".git/MERGE_HEAD")).unwrap();
     fs::write(dir.join(".git/index.lock"), "").unwrap();
     assert!(matches!(
@@ -422,16 +422,14 @@ fn integrate_refuses_a_target_that_is_being_rebased_or_bisected() {
     git(&dir, &["branch", "other"]);
     git(&dir, &["branch", "elsewhere"]);
     let edit = "sequence.editor=sed -i s/^pick/edit/";
-    for (start, end, state) in [
+    for (start, end) in [
         (
             vec!["-c", edit, "rebase", "-q", "-i", "HEAD~2"],
             ["rebase", "--abort"],
-            InProgress::Rebase,
         ),
         (
             vec!["bisect", "start", "HEAD", "HEAD~3"],
             ["bisect", "reset"],
-            InProgress::Bisect,
         ),
     ] {
         git(&dir, &start);
@@ -442,9 +440,9 @@ fn integrate_refuses_a_target_that_is_being_rebased_or_bisected() {
             match f.repo.integrate_squash(&f.request("main")) {
                 Err(GitError::TargetBusy {
                     worktree,
-                    reason: TargetBusyReason::InProgress(states),
-                }) => assert_eq!((worktree, states), (dir.clone(), vec![state])),
-                other => panic!("expected {state:?} refusal, got {other:?}"),
+                    reason: TargetBusyReason::InProgress,
+                }) => assert_eq!(worktree, dir),
+                other => panic!("expected busy refusal during {start:?}, got {other:?}"),
             }
         }
         assert_eq!(f.repo.target_checkout_state("other").unwrap().checkouts, []);

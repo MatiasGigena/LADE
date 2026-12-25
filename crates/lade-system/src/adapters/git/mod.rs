@@ -45,16 +45,6 @@ pub const MIN_MERGE_TREE_VERSION: GitVersion = GitVersion::new(2, 38, 0);
 pub const MIN_CHECK_ATTR_SOURCE_VERSION: GitVersion = GitVersion::new(2, 40, 0);
 pub const RETENTION_PREFIX: &str = "refs/lade/retain/";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InProgress {
-    Merge,
-    Rebase,
-    CherryPick,
-    Revert,
-    Bisect,
-    Sequencer,
-}
-
 #[derive(Clone, Debug)]
 pub struct Repository {
     work_tree: PathBuf,

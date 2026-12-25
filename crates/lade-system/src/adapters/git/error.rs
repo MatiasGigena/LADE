@@ -3,11 +3,11 @@ use std::io;
 use std::path::PathBuf;
 
 use super::command::Diagnostics;
-use super::{GitId, GitVersion, InProgress, RepoPath};
+use super::{GitId, GitVersion, RepoPath};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TargetBusyReason {
-    InProgress(Vec<InProgress>),
+    InProgress,
     IndexLocked,
     MultipleCheckouts,
 }
