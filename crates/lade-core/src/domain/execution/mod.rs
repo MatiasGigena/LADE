@@ -262,7 +262,7 @@ impl Execution {
             return Err(DomainError::InvalidLifecycle("no live execution to fail"));
         }
         self.state = ExecutionState::Failed {
-            reason: clip(reason, MAX_FAILURE_REASON_BYTES),
+            reason: reason[..reason.floor_char_boundary(MAX_FAILURE_REASON_BYTES)].to_string(),
         };
         Ok(())
     }
@@ -360,12 +360,4 @@ impl Execution {
         });
         Ok(association_revision)
     }
-}
-
-fn clip(text: &str, max: usize) -> String {
-    let mut end = text.len().min(max);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    text[..end].to_string()
 }
