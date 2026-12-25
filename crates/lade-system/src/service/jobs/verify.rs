@@ -14,8 +14,8 @@ use lade_core::domain::review::VerificationEnd;
 use crate::adapters::artifacts::ArtifactStore;
 use crate::adapters::git::{CommitSpec, Repository};
 use crate::adapters::sandbox::{
-    Limits, SandboxCgroups, SandboxError, SandboxTools, VERIFICATION_OUTPUT_LIMIT,
-    VERIFICATION_TIMEOUT, VerificationLaunch, run_bounded_with, verification_spec,
+    SandboxCgroups, SandboxError, SandboxTools, VERIFICATION_OUTPUT_LIMIT, VERIFICATION_TIMEOUT,
+    VerificationLaunch, run_bounded_with, verification_spec,
 };
 use crate::fault;
 use crate::supervision::sweep::{PidRecord, place_sandbox};
@@ -138,8 +138,6 @@ fn run_verification(input: &VerifyInput, tools: &SandboxTools) -> Result<VerifyO
         work_dir: input.copy_dir.clone(),
         argv,
         extra_ro: vec![input.repo.common_dir().to_path_buf()],
-        env: Vec::new(),
-        limits: Limits::VERIFICATION,
     })
     .map_err(built)?;
     spec.marker(&input.marker).map_err(built)?;

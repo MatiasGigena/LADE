@@ -27,8 +27,6 @@ fn sh_spec(script: &str, rw: &Path) -> SandboxSpec {
         work_dir: rw.to_path_buf(),
         argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
         extra_ro: Vec::new(),
-        env: Vec::new(),
-        limits: Limits::VERIFICATION,
     })
     .unwrap();
     spec.env("RW", rw).unwrap();

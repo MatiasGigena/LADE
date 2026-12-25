@@ -116,18 +116,16 @@ pub struct VerificationLaunch {
     pub work_dir: PathBuf,
     pub argv: Vec<OsString>,
     pub extra_ro: Vec<PathBuf>,
-    pub env: Vec<(String, OsString)>,
-    pub limits: Limits,
 }
 
 /// The sandbox for a verification command, with only its work directory writable.
 ///
 /// # Errors
 ///
-/// Returns the errors of [`SandboxSpec::new`], [`SandboxSpec::ro_bind`], [`SandboxSpec::rw_bind`]
-/// and [`SandboxSpec::env`] for an invalid command, path or variable.
+/// Returns the errors of [`SandboxSpec::new`], [`SandboxSpec::ro_bind`] and
+/// [`SandboxSpec::rw_bind`] for an invalid command or path.
 pub fn verification_spec(launch: &VerificationLaunch) -> Result<SandboxSpec, SandboxError> {
-    let mut spec = SandboxSpec::new(launch.argv.clone(), &launch.work_dir, launch.limits)?;
+    let mut spec = SandboxSpec::new(launch.argv.clone(), &launch.work_dir, Limits::VERIFICATION)?;
     for path in &launch.extra_ro {
         spec.ro_bind(path)?;
     }
@@ -136,9 +134,6 @@ pub fn verification_spec(launch: &VerificationLaunch) -> Result<SandboxSpec, San
         .env("PATH", SANDBOX_PATH)?
         .env("LANG", "C.UTF-8")?
         .env("TERM", "dumb")?;
-    for (name, value) in &launch.env {
-        spec.env(name, value)?;
-    }
     Ok(spec)
 }
 

@@ -13,7 +13,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use adapters_support::{TempDir, sandbox_tools, sleepers, wait_until};
-use lade_system::adapters::sandbox::{Limits, VerificationLaunch, verification_spec};
+use lade_system::adapters::sandbox::{VerificationLaunch, verification_spec};
 use lade_system::supervision::sweep::{
     PidRecord, SweepReport, kill_marked, read_pidfile, sandbox_marker, sweep_stale, write_pidfile,
 };
@@ -47,8 +47,6 @@ fn sweep_kills_recorded_sandbox_and_ignores_recycled_pid() {
         work_dir: tmp.path().to_path_buf(),
         argv: vec!["/bin/sleep".into(), marker.clone().into()],
         extra_ro: Vec::new(),
-        env: Vec::new(),
-        limits: Limits::VERIFICATION,
     })
     .unwrap();
     let mut cmd = spec.command(&tools).unwrap();
@@ -122,8 +120,6 @@ fn forced_supervisor_loss_races_leave_no_survivors() {
             work_dir: tmp.path().to_path_buf(),
             argv: vec!["/bin/sleep".into(), sleep_marker(i).into()],
             extra_ro: Vec::new(),
-            env: Vec::new(),
-            limits: Limits::VERIFICATION,
         })
         .unwrap();
         spec.marker(&sandbox_marker(&run)).unwrap();
