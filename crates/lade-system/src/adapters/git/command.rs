@@ -52,6 +52,20 @@ pub struct Diagnostics {
 }
 
 impl Diagnostics {
+    /// Reads `pipe` to its end and keeps the last [`STDERR_LIMIT`] bytes, because Git
+    /// prints warnings before the error that ends it.
+    pub(super) fn read(mut pipe: impl Read) -> Self {
+        let mut kept = Self::default();
+        let mut buf = [0u8; 4096];
+        while let Ok(n @ 1..) = pipe.read(&mut buf) {
+            kept.bytes.extend_from_slice(&buf[..n]);
+            let excess = kept.bytes.len().saturating_sub(STDERR_LIMIT);
+            kept.bytes.drain(..excess);
+            kept.truncated |= excess > 0;
+        }
+        kept
+    }
+
     #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes
@@ -71,11 +85,10 @@ impl Diagnostics {
 
 impl fmt::Debug for Diagnostics {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{:?}", String::from_utf8_lossy(&self.bytes))?;
         if self.truncated {
             f.write_str("…")?;
         }
-        Ok(())
+        write!(f, "{:?}", String::from_utf8_lossy(&self.bytes))
     }
 }
 
@@ -273,27 +286,10 @@ impl GitCommand {
             })),
             _ => None,
         };
-        let stderr = child.stderr.take().map(|mut pipe| {
-            thread::spawn(move || {
-                let mut kept = Vec::new();
-                let mut truncated = false;
-                let mut buf = [0u8; 4096];
-                loop {
-                    match pipe.read(&mut buf) {
-                        Ok(0) | Err(_) => break,
-                        Ok(n) => {
-                            let room = STDERR_LIMIT.saturating_sub(kept.len());
-                            kept.extend_from_slice(&buf[..n.min(room)]);
-                            truncated |= n > room;
-                        }
-                    }
-                }
-                Diagnostics {
-                    bytes: kept,
-                    truncated,
-                }
-            })
-        });
+        let stderr = child
+            .stderr
+            .take()
+            .map(|pipe| thread::spawn(move || Diagnostics::read(pipe)));
         let stdout = child.stdout.take().ok_or(GitError::Io {
             op,
             kind: io::ErrorKind::BrokenPipe,
@@ -499,6 +495,19 @@ mod tests {
                 .any(|(k, _)| k.starts_with("hookx.") || k == "hook.command")
         );
         assert_eq!(got.len(), 12, "{got:?}");
+    }
+
+    #[test]
+    fn diagnostics_keep_the_end_of_the_output() {
+        let warnings = "warning: noise\n".repeat(1000);
+        let all = format!("{warnings}error: the cause\n");
+        let kept = Diagnostics::read(all.as_bytes());
+        assert!(kept.truncated());
+        assert_eq!(kept.as_bytes().len(), STDERR_LIMIT);
+        assert!(kept.contains("error: the cause\n"));
+        let short = Diagnostics::read(&b"error\n"[..]);
+        assert!(!short.truncated());
+        assert_eq!(short.as_bytes(), b"error\n");
     }
 
     #[test]

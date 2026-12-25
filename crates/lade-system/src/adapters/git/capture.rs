@@ -56,6 +56,7 @@ impl Repository {
                 .config("core.fileMode", "true")
                 .config("core.symlinks", "true")
                 .config("core.ignoreCase", "false")
+                .config("core.safecrlf", "false")
                 .config("core.excludesFile", excludes)
                 .config("advice.addEmbeddedRepo", "false")
                 .args(["add", "--all", "--no-ignore-errors"]);

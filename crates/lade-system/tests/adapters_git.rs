@@ -749,6 +749,28 @@ fn capture_skips_nested_repositories_without_a_commit() {
 }
 
 #[test]
+fn capture_ignores_line_ending_warnings_and_still_skips_nested_repositories() {
+    let tmp = TempDir::new("nested-crlf");
+    let repo_dir = init_repo(tmp.path(), "sha1");
+    let repo = Repository::open(&repo_dir).unwrap();
+    let wt = objective(&repo, tmp.path(), "nest");
+    let w = wt.path();
+    fs::write(w.join(".gitattributes"), "*.txt text eol=crlf\n").unwrap();
+    for i in 0..40 {
+        fs::write(w.join(format!("line-ending-{i}.txt")), "lf\n").unwrap();
+    }
+    fs::create_dir(w.join("zz-empty")).unwrap();
+    git(&w.join("zz-empty"), &["init", "-q"]);
+    let scratch = tmp.path().join("scratch");
+    fs::create_dir(&scratch).unwrap();
+    for safecrlf in ["warn", "true"] {
+        git(&repo_dir, &["config", "core.safecrlf", safecrlf]);
+        let capture = repo.capture_working_tree(&wt, &scratch).unwrap();
+        assert_eq!(capture.skipped_nested, [path(b"zz-empty")], "{safecrlf}");
+    }
+}
+
+#[test]
 fn capture_applies_only_the_configured_user_excludes_file() {
     let tmp = TempDir::new("excludes");
     let repo_dir = init_repo(tmp.path(), "sha1");
