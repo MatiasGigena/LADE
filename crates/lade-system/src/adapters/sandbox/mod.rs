@@ -140,6 +140,14 @@ pub(crate) fn find_program(name: &str) -> Option<PathBuf> {
         })
 }
 
+/// The first of the absolute paths `candidates` that is a file.
+pub(crate) fn first_file(candidates: &[&str]) -> Option<PathBuf> {
+    candidates
+        .iter()
+        .map(PathBuf::from)
+        .find(|path| path.is_file())
+}
+
 /// Runs `true` in a worker sandbox to check that sandboxes work on this machine.
 ///
 /// # Errors

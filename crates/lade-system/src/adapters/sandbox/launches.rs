@@ -5,7 +5,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use super::spec::{ENV_PROGRAMS, SANDBOX_PATH};
-use super::{FIXTURE_SWITCH, Limits, SandboxError, SandboxSpec, TERMINAL_LIMITS};
+use super::{FIXTURE_SWITCH, Limits, SandboxError, SandboxSpec, TERMINAL_LIMITS, first_file};
 
 #[derive(Clone)]
 pub struct WorkerLaunch {
@@ -159,11 +159,7 @@ pub fn terminal_spec(launch: &TerminalLaunch) -> Result<SandboxSpec, SandboxErro
     } else {
         ("read_only", "[lade read-only] \\W\\$ ")
     };
-    let env_program = ENV_PROGRAMS
-        .iter()
-        .map(PathBuf::from)
-        .find(|path| path.is_file())
-        .ok_or(SandboxError::ToolMissing { tool: "env" })?;
+    let env_program = first_file(ENV_PROGRAMS).ok_or(SandboxError::ToolMissing { tool: "env" })?;
     let mut argv = Vec::new();
     if let Some(setsid) = &launch.setsid {
         argv.extend([

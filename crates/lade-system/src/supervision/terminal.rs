@@ -16,7 +16,9 @@ use super::child::{SandboxedChild, lock};
 use super::input::InputQueue;
 use super::safe_id;
 use super::sweep::sandbox_marker;
-use crate::adapters::sandbox::{SandboxCgroups, SandboxTools, TerminalLaunch, terminal_spec};
+use crate::adapters::sandbox::{
+    SandboxCgroups, SandboxTools, TerminalLaunch, first_file, terminal_spec,
+};
 
 pub const RING_BYTES: usize = 1 << 20;
 pub const FULL_WAIT: Duration = Duration::from_millis(100);
@@ -92,13 +94,6 @@ impl Shared {
     }
 }
 
-fn first_existing(candidates: &[&str]) -> Option<PathBuf> {
-    candidates
-        .iter()
-        .map(PathBuf::from)
-        .find(|path| path.is_file())
-}
-
 fn invalid(what: &'static str) -> io::Error {
     io::Error::new(ErrorKind::InvalidInput, what)
 }
@@ -142,11 +137,10 @@ impl Terminal {
             return Err(invalid("terminal identity"));
         }
         let size = winsize(request.cols, request.rows)?;
-        let shell =
-            first_existing(SHELLS).ok_or_else(|| invalid("no shell in /usr/bin or /bin"))?;
+        let shell = first_file(SHELLS).ok_or_else(|| invalid("no shell in /usr/bin or /bin"))?;
         let mut spec = terminal_spec(&TerminalLaunch {
             shell,
-            setsid: first_existing(SETSID),
+            setsid: first_file(SETSID),
             worktree: request.worktree.clone(),
             repo_common_dir: request.repo_common_dir.clone(),
             writable: request.writable,
