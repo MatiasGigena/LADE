@@ -12,6 +12,8 @@ use std::thread;
 use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags, Transaction};
+use rustix::fs::{FlockOperation, flock};
+use rustix::io::Errno;
 
 use schema::{MIGRATIONS, latest};
 
@@ -40,7 +42,7 @@ const LOCK_RETRY: Duration = Duration::from_millis(50);
 ///
 /// # Errors
 ///
-/// Returns the error from creating or opening the lock file, or `ErrorKind::WouldBlock` when
+/// Returns the error from creating, opening or locking the file, or `ErrorKind::WouldBlock` when
 /// another process still holds the lock after the last attempt.
 pub fn lock_state(state: &Path) -> io::Result<File> {
     let file = OpenOptions::new()
@@ -49,11 +51,16 @@ pub fn lock_state(state: &Path) -> io::Result<File> {
         .write(true)
         .mode(0o600)
         .open(state.join(LOCK_FILE))?;
+    wait_for_lock(|| flock(&file, FlockOperation::NonBlockingLockExclusive))?;
+    Ok(file)
+}
+
+fn wait_for_lock(mut lock: impl FnMut() -> rustix::io::Result<()>) -> io::Result<()> {
     for _ in 0..LOCK_ATTEMPTS {
-        if rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive).is_ok() {
-            return Ok(file);
+        match lock() {
+            Err(Errno::WOULDBLOCK | Errno::INTR) => thread::sleep(LOCK_RETRY),
+            done => return Ok(done?),
         }
-        thread::sleep(LOCK_RETRY);
     }
     Err(io::ErrorKind::WouldBlock.into())
 }

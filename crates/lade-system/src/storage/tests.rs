@@ -161,6 +161,21 @@ fn restore_refuses_a_missing_or_tampered_backup_and_a_running_service() {
 }
 
 #[test]
+fn only_a_held_or_interrupted_lock_is_retried() {
+    let mut calls = 0;
+    let error = wait_for_lock(|| {
+        calls += 1;
+        Err(Errno::NOLCK)
+    })
+    .expect_err("the filesystem cannot lock");
+    assert_eq!(error.raw_os_error(), Some(Errno::NOLCK.raw_os_error()));
+    assert_eq!(calls, 1);
+
+    let mut answers = [Err(Errno::WOULDBLOCK), Err(Errno::INTR), Ok(())].into_iter();
+    wait_for_lock(|| answers.next().expect("stops once locked")).expect("locked");
+}
+
+#[test]
 fn backups_are_bounded() {
     let state = temp_state("bounded");
     let db = state.join(backup::DATABASE);

@@ -237,7 +237,7 @@ pub fn start(
     let paths = service_paths(config)?;
     let lock = storage::lock_state(&paths.state).map_err(|e| match e.kind() {
         io::ErrorKind::WouldBlock => StartError::AlreadyRunning,
-        kind => StartError::StateDir(format!("lock: {kind}")),
+        _ => StartError::StateDir(format!("lock: {e}")),
     })?;
     transport::ensure_not_running(&config.runtime_dir).map_err(StartError::Transport)?;
     let store = Store::open(&paths.state.join("lade.db")).map_err(StartError::Store)?;

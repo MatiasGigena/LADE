@@ -26,7 +26,7 @@ pub struct Backup {
 
 #[derive(Debug)]
 pub enum BackupError {
-    Io(&'static str, io::ErrorKind),
+    Io(&'static str, io::Error),
     Sql(String),
     Busy,
     NoBackup(i64),
@@ -37,7 +37,7 @@ pub enum BackupError {
 impl std::fmt::Display for BackupError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Io(what, kind) => write!(f, "{what}: {kind}"),
+            Self::Io(what, e) => write!(f, "{what}: {e}"),
             Self::Sql(e) => write!(f, "database error: {e}"),
             Self::Busy => f.write_str(
                 "a LADE service is using the state directory; stop it first \
@@ -67,7 +67,7 @@ impl From<rusqlite::Error> for BackupError {
 }
 
 fn io_err(what: &'static str) -> impl Fn(io::Error) -> BackupError {
-    move |e| BackupError::Io(what, e.kind())
+    move |e| BackupError::Io(what, e)
 }
 
 fn backup_dir(state: &Path) -> PathBuf {
@@ -123,7 +123,7 @@ pub fn backups(state: &Path) -> Result<Vec<Backup>, BackupError> {
     let journal = match fs::read_to_string(backup_dir(state).join(JOURNAL)) {
         Ok(text) => text,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(BackupError::Io("read migration journal", e.kind())),
+        Err(e) => return Err(BackupError::Io("read migration journal", e)),
     };
     let mut list: Vec<Backup> = Vec::new();
     for line in journal.lines() {
@@ -210,7 +210,7 @@ fn prune(state: &Path, dir: &Path) -> Result<(), BackupError> {
         match fs::remove_file(dir.join(&old.file)) {
             Ok(()) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(BackupError::Io("remove old backup", e.kind())),
+            Err(e) => return Err(BackupError::Io("remove old backup", e)),
         }
         append_journal(dir, &["pruned", &old.file])?;
     }
@@ -270,7 +270,7 @@ pub struct Restored {
 pub fn restore(state: &Path, schema: i64) -> Result<Restored, BackupError> {
     let _lock = super::lock_state(state).map_err(|e| match e.kind() {
         io::ErrorKind::WouldBlock => BackupError::Busy,
-        kind => BackupError::Io("lock state directory", kind),
+        _ => BackupError::Io("lock state directory", e),
     })?;
     let db = state.join(DATABASE);
     let database_schema = database_schema(&db)?.ok_or(BackupError::Invalid(
@@ -337,7 +337,7 @@ pub fn restore(state: &Path, schema: i64) -> Result<Restored, BackupError> {
         match fs::rename(&side, &kept_side) {
             Ok(()) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(BackupError::Io("keep the newer database", e.kind())),
+            Err(e) => return Err(BackupError::Io("keep the newer database", e)),
         }
     }
     sync_dir(&dir)?;
