@@ -18,7 +18,7 @@ pub mod worker;
 
 pub use chunks::Reassembler;
 pub use client::{ClientBody, ClientEnvelope};
-pub use framing::{Decoder, Deframer, Framing, encode};
+pub use framing::{Deframer, Framing, encode};
 pub use io::{FrameIoError, FrameReader, FrameWriter};
 pub use json::{bounded_json, json_len};
 pub use schema::Contract;

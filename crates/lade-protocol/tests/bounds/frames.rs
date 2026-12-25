@@ -1,37 +1,11 @@
-use super::{id, message, typed_id};
+use super::{id, typed_id};
 use lade_protocol::{
-    ClientBody, ClientEnvelope, Decoder, Framing, MAX_FRAME, Message, WireError, WorkerBody,
-    WorkerEnvelope,
+    ClientBody, ClientEnvelope, Framing, MAX_FRAME, Message, WireError, WorkerBody, WorkerEnvelope,
     client::{Reply, ReplyData, ReplyResult},
     encode,
 };
 use serde_json::{Value, json};
 
-#[test]
-fn downstream_backpressure_stops_decoding_without_delivering_later_frames() {
-    let hello = message(json!({"kind":"hello"}));
-    for framing in [Framing::Client, Framing::Worker] {
-        let mut bytes = encode(&hello, framing).unwrap();
-        bytes.extend(encode(&hello, framing).unwrap());
-        let mut decoder = Decoder::<ClientEnvelope>::new(framing);
-        let mut calls = 0;
-        assert_eq!(
-            decoder
-                .push(&bytes, |_| {
-                    calls += 1;
-                    Err(WireError::LimitReached)
-                })
-                .unwrap_err()
-                .as_str(),
-            "limit_reached"
-        );
-        assert_eq!(calls, 1);
-        assert_eq!(
-            decoder.push(&bytes, |_| Ok(())).unwrap_err().as_str(),
-            "closed"
-        );
-    }
-}
 #[test]
 fn oversized_outbound_content_is_rejected() {
     let text = "\u{1}".repeat(lade_protocol::MAX_STRING);

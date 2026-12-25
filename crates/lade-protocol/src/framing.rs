@@ -1,5 +1,4 @@
 use crate::{MAX_FRAME, Message, WireError};
-use std::marker::PhantomData;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Framing {
@@ -130,64 +129,6 @@ impl Deframer {
         } else {
             Ok(())
         }
-    }
-}
-
-pub struct Decoder<M> {
-    deframer: Deframer,
-    failed: bool,
-    message: PhantomData<fn() -> M>,
-}
-impl<M: Message> Decoder<M> {
-    #[must_use]
-    pub fn new(framing: Framing) -> Self {
-        Self {
-            deframer: Deframer::new(framing),
-            failed: false,
-            message: PhantomData,
-        }
-    }
-    /// Decodes every complete frame in `input` and hands each message to `emit`. A refusal,
-    /// including one returned by `emit`, poisons the decoder.
-    ///
-    /// # Errors
-    ///
-    /// - `WireError::Closed` after an earlier refusal.
-    /// - Any refusal from deframing, from `Message::decode`, or from `emit`.
-    pub fn push(
-        &mut self,
-        mut input: &[u8],
-        mut emit: impl FnMut(M) -> Result<(), WireError>,
-    ) -> Result<(), WireError> {
-        if self.failed {
-            return Err(WireError::Closed);
-        }
-        let result = (|| {
-            while !input.is_empty() {
-                if let Some(frame) = self.deframer.next_frame(&mut input)? {
-                    emit(M::decode(&frame)?)?;
-                }
-            }
-            Ok(())
-        })();
-        if result.is_err() {
-            self.failed = true;
-            let _ = self.deframer.finish();
-        }
-        result
-    }
-    /// Ends the stream; the decoder accepts nothing afterwards.
-    ///
-    /// # Errors
-    ///
-    /// - `WireError::Closed` after an earlier refusal.
-    /// - `WireError::TruncatedFrame` when the stream ended inside a frame.
-    pub fn finish(&mut self) -> Result<(), WireError> {
-        if self.failed {
-            return Err(WireError::Closed);
-        }
-        self.failed = true;
-        self.deframer.finish()
     }
 }
 

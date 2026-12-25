@@ -2,7 +2,7 @@ use std::fmt::Write as _;
 
 use super::{id, message, scope};
 use lade_protocol::{
-    ClientEnvelope, Decoder, Framing, MAX_CHUNK, MAX_TRANSFER, Reassembler, encode,
+    ClientEnvelope, FrameReader, Framing, MAX_CHUNK, MAX_TRANSFER, Reassembler, encode,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -35,14 +35,12 @@ fn logical_content_larger_than_a_frame_is_preserved_at_reassembly_limit() {
         let data = message(
             json!({"kind":"chunk.data","transfer_id":id(4),"index":index.to_string(),"hex":"61".repeat(MAX_CHUNK)}),
         );
-        let mut decoder = Decoder::<ClientEnvelope>::new(Framing::Worker);
-        decoder
-            .push(&encode(&data, Framing::Worker).unwrap(), |envelope| {
-                assert!(chunks.accept(&envelope.body)?.is_none());
-                Ok(())
-            })
+        let encoded = encode(&data, Framing::Worker).unwrap();
+        let envelope: ClientEnvelope = FrameReader::new(&encoded[..], Framing::Worker)
+            .read()
+            .unwrap()
             .unwrap();
-        decoder.finish().unwrap();
+        assert!(chunks.accept(&envelope.body).unwrap().is_none());
     }
     let end = message(json!({"kind":"chunk.end","transfer_id":id(4)}));
     assert_eq!(chunks.accept(&end.body).unwrap().unwrap(), bytes);

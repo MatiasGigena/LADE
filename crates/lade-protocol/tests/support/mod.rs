@@ -2,14 +2,14 @@ mod history;
 
 use history::RequestHistory;
 use lade_protocol::{
-    ClientEnvelope, Decoder, Framing, Message, Reassembler, WireError, WorkerEnvelope,
-    bounded_json,
+    ClientEnvelope, FrameIoError, FrameReader, Framing, Message, Reassembler, WireError,
+    WorkerEnvelope, bounded_json,
     client::{ClientBody, ErrorCode, Rejection, ReplyResult, SafeAction, Scope},
     encode,
     types::Counter,
 };
 use serde_json::{Value, json};
-use std::fmt::Debug;
+use std::{fmt::Debug, io::Read};
 
 pub fn corpus() -> Vec<Value> {
     serde_json::from_str(include_str!("../../../../contracts/v1/fixtures.json")).unwrap()
@@ -67,43 +67,51 @@ pub fn valid_frame<M: Message>() -> Vec<u8> {
     serde_json::to_vec(&json!({"protocol":1,"bundle":lade_protocol::BUNDLE,"body":body})).unwrap()
 }
 
+/// Hands out at most a stride of bytes per read, so frames arrive split at every offset.
+struct Strided<'a>(&'a [u8], usize);
+impl Read for Strided<'_> {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.1.min(out.len());
+        self.0.read(&mut out[..n])
+    }
+}
+
+fn read<M: Message>(reader: &mut FrameReader<impl Read>) -> Result<Option<M>, WireError> {
+    reader.read().map_err(|error| match error {
+        FrameIoError::Wire(error) => error,
+        FrameIoError::Io(error) => panic!("reading from memory failed: {error}"),
+    })
+}
+
 fn stream<M: Message + PartialEq + Debug>(
     bytes: &[u8],
     framing: Framing,
     stride: usize,
     expected_count: usize,
 ) -> Result<(), WireError> {
-    let mut decoder = Decoder::<M>::new(framing);
+    let mut reader = FrameReader::new(Strided(bytes, stride), framing);
     let mut count = 0;
-    for part in bytes.chunks(stride) {
-        if let Err(error) = decoder.push(part, |message| {
-            count += 1;
-            let encoded = encode(&message, framing)?;
-            let mut other = Decoder::<M>::new(framing);
-            other.push(&encoded, |decoded| {
-                assert_eq!(message, decoded);
-                Ok(())
-            })?;
-            other.finish()
-        }) {
-            assert_eq!(count, 0, "invalid input must not emit a command");
-            let valid = framed(&valid_frame::<M>(), framing);
-            assert_eq!(
-                decoder.push(&valid, |_| {
-                    count += 1;
-                    Ok(())
-                }),
-                Err(WireError::Closed)
-            );
-            assert_eq!(decoder.finish(), Err(WireError::Closed));
-            assert_eq!(
-                count, 0,
-                "a failed connection must not deliver later valid messages"
-            );
-            return Err(error);
+    loop {
+        match read::<M>(&mut reader) {
+            Ok(Some(message)) => {
+                count += 1;
+                let encoded = encode(&message, framing).unwrap();
+                let mut other = FrameReader::new(&encoded[..], framing);
+                assert_eq!(read(&mut other), Ok(Some(message)));
+                assert_eq!(read::<M>(&mut other), Ok(None));
+            }
+            Ok(None) => break,
+            Err(error) => {
+                assert_eq!(count, 0, "invalid input must not emit a command");
+                assert_eq!(
+                    read::<M>(&mut reader),
+                    Err(WireError::Closed),
+                    "a failed connection must not deliver later valid messages"
+                );
+                return Err(error);
+            }
         }
     }
-    decoder.finish()?;
     assert_eq!(count, expected_count);
     Ok(())
 }
