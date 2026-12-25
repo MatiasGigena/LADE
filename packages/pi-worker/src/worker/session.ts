@@ -16,9 +16,6 @@ import type { ChangedBody, CommandBody, DeliverBody, ResultBody, StartBody } fro
 
 const WORKER_TOOLS = ["read", "bash", "edit", "write"];
 
-// Every thinking level, checked against the generated union: a new level fails type-checking until it is listed.
-const THINKING_LEVELS = { off: true, minimal: true, low: true, medium: true, high: true, xhigh: true, max: true } as const satisfies Record<ThinkingLevel, true>;
-
 type Bindings = Parameters<AgentSession["bindExtensions"]>[0];
 
 type RuntimeOptions = Parameters<CreateAgentSessionRuntimeFactory>[0];
@@ -31,10 +28,6 @@ export class StartError extends Error {
   readonly name = "StartError";
   readonly code: WorkerErrorCode;
   constructor(code: WorkerErrorCode, message: string) { super(message); this.code = code; }
-}
-
-function isThinking(level: string): level is ThinkingLevel {
-  return Object.hasOwn(THINKING_LEVELS, level);
 }
 
 /** Refuses a session file whose ids no frame can carry, before the import replaces the open session. */
@@ -253,7 +246,7 @@ export class SessionHost {
       pi_session_id: session.sessionId,
       session_file: this.sessionFile,
       model: { provider: session.model?.provider ?? this.model.provider, id: session.model?.id ?? this.model.id },
-      thinking: isThinking(session.thinkingLevel) ? session.thinkingLevel : "off",
+      thinking: session.thinkingLevel,
     };
 
     const leaf = session.sessionManager.getLeafId();
