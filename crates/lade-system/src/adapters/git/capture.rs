@@ -131,10 +131,7 @@ impl Repository {
         while let (Some(path), Some(_), Some(info)) = (fields.next(), fields.next(), fields.next())
         {
             if !matches!(info, b"unspecified" | b"unset" | b"set") && !path.is_empty() {
-                let path = RepoPath::from_git("check-attr", path)?;
-                if !filtered.contains(&path) {
-                    filtered.push(path);
-                }
+                filtered.push(RepoPath::from_git("check-attr", path)?);
             }
         }
         Ok(filtered)
