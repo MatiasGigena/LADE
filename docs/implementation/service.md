@@ -515,7 +515,7 @@ parent, message, identity and time) and looking for it at the tip or in the hist
 (`reconciled_done`; the checkout is finished only while it is the tip), otherwise `reconciled_aborted`; while the
 repository is unavailable the intent stays open and is checked again on the next start, where a landed squash still
 integrates the Objective although its approval expired, unless it was returned for revision or discarded since (the
-first client sees a `service.notice {code: recovery}` for a postponed check or an Objective left as it is); (3) per Objective `lade_core::application::recover_after_restart`:
+first client sees a `service.notice {code: recovery}` for a postponed check or an Objective left as it is); (3) per Objective `lade_core::domain::recovery::recover_after_restart`:
 live executions → `cancelled` + `interrupted`, unconsumed approvals invalidated (`service_restart`), running
 verifications interrupted, `dispatched` inputs → `uncertain`; nothing resumes; (4) best-effort sweep: the launcher's
 `sweep_stale($STATE/run)` (every `prlimit`/`bwrap` process carrying this run directory's sandbox marker, recorded or

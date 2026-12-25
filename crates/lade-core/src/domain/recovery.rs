@@ -8,12 +8,6 @@ use crate::domain::objectives::Objective;
 use crate::domain::review::Review;
 use crate::error::DomainError;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct RestartRecovery {
-    pub execution_interrupted: bool,
-    pub inputs_uncertain: usize,
-}
-
 /// Applies a service restart to one Objective, its review and its accepted inputs.
 ///
 /// # Errors
@@ -25,19 +19,15 @@ pub fn recover_after_restart(
     review: &mut Review,
     inputs: &mut [AcceptedInput],
     now: Timestamp,
-) -> Result<RestartRecovery, DomainError> {
-    let execution_interrupted = objective.interrupt_after_restart(now)?;
+) -> Result<(), DomainError> {
+    objective.interrupt_after_restart(now)?;
     review.recover_after_restart(objective, now)?;
-    let inputs_uncertain = inputs
-        .iter_mut()
-        .filter(|input| input.objective_id == objective.id())
-        .map(AcceptedInput::mark_worker_lost)
-        .filter(|changed| *changed)
-        .count();
-    Ok(RestartRecovery {
-        execution_interrupted,
-        inputs_uncertain,
-    })
+    for input in inputs {
+        if input.objective_id == objective.id() {
+            input.mark_worker_lost();
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -77,15 +67,7 @@ mod tests {
         .expect("accept");
         let mut inputs = [dispatched, queued];
         let mut review = Review::new(objective.id());
-        let recovery = recover_after_restart(&mut objective, &mut review, &mut inputs, ts(9))
-            .expect("recover");
-        assert_eq!(
-            recovery,
-            RestartRecovery {
-                execution_interrupted: true,
-                inputs_uncertain: 1
-            }
-        );
+        recover_after_restart(&mut objective, &mut review, &mut inputs, ts(9)).expect("recover");
         assert!(matches!(
             inputs[0].delivery,
             DeliveryState::Uncertain { .. }
