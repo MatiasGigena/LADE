@@ -345,10 +345,7 @@ impl Repository {
         for file in self.diff_numstat(old, new)? {
             if matches!(
                 file.status,
-                ChangeStatus::Added
-                    | ChangeStatus::Renamed { .. }
-                    | ChangeStatus::Copied { .. }
-                    | ChangeStatus::TypeChanged
+                ChangeStatus::Added | ChangeStatus::Renamed { .. } | ChangeStatus::TypeChanged
             ) {
                 files_in_the_way(worktree.path(), &file, &mut occupied)?;
             }

@@ -11,7 +11,6 @@ pub enum ChangeStatus {
     Modified,
     Deleted,
     Renamed { similarity: u8 },
-    Copied { similarity: u8 },
     TypeChanged,
 }
 
@@ -60,10 +59,7 @@ pub struct Hunk {
 pub struct FileDiff {
     pub old_blob: Option<GitId>,
     pub new_blob: Option<GitId>,
-    pub old_mode: Option<u32>,
-    pub new_mode: Option<u32>,
     pub binary: bool,
-    pub too_large: bool,
     pub hunks: Vec<Hunk>,
     pub truncated: bool,
 }
@@ -126,14 +122,11 @@ impl Repository {
                 Some(b'R') => ChangeStatus::Renamed {
                     similarity: score()?,
                 },
-                Some(b'C') => ChangeStatus::Copied {
-                    similarity: score()?,
-                },
                 _ => return Err(bad("status")),
             };
             let first = tokens.next().ok_or(bad("path"))?;
             let (path, old_path) = match status {
-                ChangeStatus::Renamed { .. } | ChangeStatus::Copied { .. } => {
+                ChangeStatus::Renamed { .. } => {
                     let second = tokens.next().ok_or(bad("path"))?;
                     (
                         RepoPath::from_git("diff-tree", second)?,
@@ -213,10 +206,7 @@ impl Repository {
         let mut diff = FileDiff {
             old_blob: old_entry.as_ref().map(|e| e.id.clone()),
             new_blob: new_entry.as_ref().map(|e| e.id.clone()),
-            old_mode: old_entry.as_ref().map(|e| e.mode),
-            new_mode: new_entry.as_ref().map(|e| e.mode),
             binary: false,
-            too_large: false,
             hunks: Vec::new(),
             truncated: false,
         };
@@ -234,7 +224,6 @@ impl Repository {
         };
         let (old_bytes, new_bytes) = match (load(&diff.old_blob)?, load(&diff.new_blob)?) {
             (Some(None), _) | (_, Some(None)) => {
-                diff.too_large = true;
                 diff.truncated = true;
                 return Ok(diff);
             }

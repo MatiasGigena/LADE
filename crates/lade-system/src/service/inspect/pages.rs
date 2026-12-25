@@ -24,7 +24,7 @@ use super::{MAX_DIFF_LINES, MAX_DIFF_TEXT, MAX_FILES, MAX_PAGE_JSON, Resolved};
 
 pub(super) fn wire_status(status: git::ChangeStatus) -> ChangeStatus {
     match status {
-        git::ChangeStatus::Added | git::ChangeStatus::Copied { .. } => ChangeStatus::Added,
+        git::ChangeStatus::Added => ChangeStatus::Added,
         git::ChangeStatus::Modified => ChangeStatus::Modified,
         git::ChangeStatus::Deleted => ChangeStatus::Deleted,
         git::ChangeStatus::Renamed { .. } => ChangeStatus::Renamed,
@@ -312,7 +312,7 @@ pub(super) fn read_diff(
     };
     let old_digest = side_digest(&resolved.old, old_path.as_ref().unwrap_or(&path))?;
     let new_digest = side_digest(&resolved.new, &path)?;
-    let mut truncated = diff.truncated || diff.too_large;
+    let mut truncated = diff.truncated;
     let mut lines_left = MAX_DIFF_LINES;
     let mut text_left = MAX_DIFF_TEXT;
     let mut hunks = Vec::new();
