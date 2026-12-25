@@ -30,10 +30,7 @@ impl WirePath {
         if bytes.is_empty() || bytes.len() > MAX_PATH_BYTES {
             return Err(WireError::InvalidSchema);
         }
-        let display = String::from_utf8_lossy(&bytes)
-            .chars()
-            .take(MAX_DISPLAY_CHARS)
-            .collect();
+        let display = String::from_utf8_lossy(&bytes).into_owned();
         Ok(Self { bytes, display })
     }
     /// # Errors

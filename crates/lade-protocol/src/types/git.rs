@@ -11,12 +11,12 @@ pub enum GitAlgorithm {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
-#[serde(try_from = "RawGitId", into = "RawGitId")]
+#[serde(try_from = "RawGitId")]
 pub struct GitId {
     algorithm: GitAlgorithm,
     hex: String,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawGitId {
     algorithm: GitAlgorithm,
@@ -69,14 +69,6 @@ impl TryFrom<RawGitId> for GitId {
             })
         } else {
             Err(WireError::InvalidSchema)
-        }
-    }
-}
-impl From<GitId> for RawGitId {
-    fn from(id: GitId) -> Self {
-        Self {
-            algorithm: id.algorithm,
-            hex: id.hex,
         }
     }
 }

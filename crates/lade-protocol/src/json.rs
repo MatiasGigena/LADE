@@ -62,12 +62,6 @@ impl<'de> Visitor<'de> for Seed<'_> {
         }
         Ok(v.into())
     }
-    fn visit_string<E: de::Error>(mut self, v: String) -> Result<Value, E> {
-        if v.len() > MAX_STRING {
-            return Err(self.reject(WireError::LimitReached));
-        }
-        Ok(Value::String(v))
-    }
     fn visit_seq<A: SeqAccess<'de>>(mut self, mut seq: A) -> Result<Value, A::Error> {
         if self.depth >= MAX_DEPTH {
             return Err(self.reject(WireError::LimitReached));
