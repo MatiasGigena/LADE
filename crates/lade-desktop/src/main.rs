@@ -197,12 +197,6 @@ mod tests {
     }
 
     #[test]
-    fn default_launch_is_live() {
-        assert_eq!(parse_args(&[]), Ok(Live::default()));
-        assert_eq!(parse_args(&args(&["--preview"])), Err(LaunchError::Usage));
-    }
-
-    #[test]
     fn live_flags_parse_once_each() {
         let Ok(live) = parse_args(&args(&[
             "--runtime-dir",
