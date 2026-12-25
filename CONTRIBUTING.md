@@ -10,7 +10,8 @@ issues.
 
 ## Setup
 
-Full details are in [build.md](docs/implementation/build.md).
+The supported versions, the reasons for them and notes on the pre-commit hook are in
+[build.md](docs/implementation/build.md#supported-development-inputs).
 
 Prerequisites: Linux x86_64, Node 22.23.1 / npm 10.9.8, Python 3.11+, curl, `sha256sum`, a C compiler/linker,
 pkg-config, and the GTK 4.14 and GtkSourceView 5.12 development headers (on Ubuntu/Mint: `libgtk-4-dev`,

@@ -6,16 +6,7 @@ Build and verification instructions for the service, native workbench and pi wor
 
 `contracts/toolchain.json`, `rust-toolchain.toml`, `.node-version`, `Cargo.lock` and `packages/pi-worker/package-lock.json` fix the tested input set. Mint 22.3/Cinnamon/X11/x86_64, GTK 4.14.5/GLib 2.80.0, Rust 1.98.1, Node 22.23.1/npm 10.9.8. gtk4-rs is 0.11.4; sourceview5 is 0.11.2 (features `v5_12`, `gtk_v4_14`) for GtkSourceView 5.12, the reviewed read-only diff and file viewer of the desktop client — chosen over a custom text widget because it supplies custom gutters, paragraph fills and native keyboard selection without subclassing (the crate forbids `unsafe`). The native Debian package revisions are recorded, not automatically installed/downgraded. A baseline mismatch needs review, not disabling host security or downgrading a security update.
 
-Prerequisites: Node/npm at those versions, Python 3.11+, curl, `sha256sum`, C compiler/linker, pkg-config and GTK4 development headers. On Mint, native package installation is an explicit host-setup action; these scripts never run sudo or change services. The CI runner installs its own disposable Ubuntu prerequisites and does **not** certify the supported Mint environment.
-
-Explicit one-time local toolchain setup (downloads checksum-pinned rustup 1.29.1 and installs the exact Rust toolchain into ignored `.tools/`; does not edit shell profiles):
-
-```sh
-./scripts/bootstrap-rust
-npm --prefix packages/pi-worker ci --ignore-scripts --no-audit --no-fund
-git config core.hooksPath .githooks
-python3 scripts/check-pins.py
-```
+The prerequisites and the one-time setup commands are in [CONTRIBUTING.md](../../CONTRIBUTING.md#setup). On Mint, native package installation is an explicit host-setup action; these scripts never run sudo or change services. The CI runner installs its own disposable Ubuntu prerequisites and does **not** certify the supported Mint environment. `scripts/bootstrap-rust` downloads checksum-pinned rustup 1.29.1, installs the exact Rust toolchain into the ignored `.tools/` and does not edit shell profiles.
 
 The tracked pre-commit hook runs only the worker's anti-slop lint command against the **working directory**, not an exact snapshot of staging. Partially staged changes can therefore differ from what the hook checks; CI verifies the published content with `scripts/verify`. Hook activation is an explicit per-clone action; package installation does not modify Git configuration. The hook does not stash, stage, autofix, install dependencies or require the whole test suite. No package-install scripts, pi loading, providers or repository tools run during these steps. Build scripts/procedural macros of the pinned Rust dependencies are trusted build inputs, not sandboxed worker execution.
 
