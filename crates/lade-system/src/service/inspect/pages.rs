@@ -378,7 +378,7 @@ pub(super) fn search_tree(
     let (results, truncated) = match query.scope {
         SearchScope::Files => {
             let needle = query.query.as_bytes().to_ascii_lowercase();
-            let entries = repo.ls_tree(tree, None, true).map_err(git_rejection)?;
+            let entries = repo.ls_tree(tree).map_err(git_rejection)?;
             let mut matched: Vec<SearchResult> = entries
                 .iter()
                 .filter(|e| e.kind == ObjectKind::Blob)

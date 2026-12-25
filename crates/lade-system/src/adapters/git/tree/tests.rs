@@ -39,12 +39,10 @@ fn blob_pages_and_tree_listing() {
     let star = repo.read_blob(&commit, &path(b"dir/*"), 0, 100).unwrap();
     assert_eq!(star.data, b"literal star\n");
 
-    let listing = repo.ls_tree(&commit, Some(&path(b"dir")), false).unwrap();
+    let listing = repo.ls_tree(&commit).unwrap();
     let names: Vec<_> = listing.iter().map(|e| e.path.display()).collect();
-    assert_eq!(names, ["dir/*", "dir/data.bin"]);
-    assert_eq!(listing[1].size, Some(3000));
-    let all = repo.ls_tree(&commit, None, true).unwrap();
-    assert_eq!(all.len(), 3);
+    assert_eq!(names, ["README", "dir/*", "dir/data.bin"]);
+    assert_eq!(listing[2].size, Some(3000));
 }
 
 #[test]

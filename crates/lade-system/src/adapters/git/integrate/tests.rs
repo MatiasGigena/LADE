@@ -31,7 +31,7 @@ fn merge_tree_clean_and_conflict() {
     {
         MergeOutcome::Clean { tree } => {
             let names: Vec<_> = repo
-                .ls_tree(&tree, None, true)
+                .ls_tree(&tree)
                 .unwrap()
                 .into_iter()
                 .map(|e| e.path.display())

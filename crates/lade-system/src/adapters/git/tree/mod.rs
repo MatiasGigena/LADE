@@ -1,6 +1,4 @@
-use std::ffi::OsStr;
 use std::io::{self, BufRead, BufReader, Read};
-use std::os::unix::ffi::OsStrExt;
 
 use super::diff::line_starts;
 use super::{GitError, GitId, RepoPath, Repository, Result};
@@ -59,35 +57,18 @@ pub struct GrepResults {
 }
 
 impl Repository {
-    /// The entries of `tree`, limited to `dir` when given and descending into subtrees when
-    /// `recursive` is set.
+    /// The entries of `tree` and its subtrees; the subtrees themselves are not listed.
     ///
     /// # Errors
     ///
     /// Returns a command error when `git ls-tree` fails, or [`GitError::Parse`] when its output is
     /// malformed.
-    pub fn ls_tree(
-        &self,
-        tree: &GitId,
-        dir: Option<&RepoPath>,
-        recursive: bool,
-    ) -> Result<Vec<TreeEntry>> {
-        let mut cmd = self
+    pub fn ls_tree(&self, tree: &GitId) -> Result<Vec<TreeEntry>> {
+        let out = self
             .git("ls-tree")
             .read_only()
-            .args(["ls-tree", "-z", "-l", "--full-tree"]);
-        if recursive {
-            cmd = cmd.arg("-r");
-        }
-        cmd = cmd.arg(tree.hex());
-        if let Some(dir) = dir {
-            let mut spec = dir.as_bytes().to_vec();
-            if !recursive {
-                spec.push(b'/');
-            }
-            cmd = cmd.arg("--").arg(OsStr::from_bytes(&spec));
-        }
-        let out = cmd.run()?;
+            .args(["ls-tree", "-z", "-l", "--full-tree", "-r", tree.hex()])
+            .run()?;
         out.split(|b| *b == 0)
             .filter(|r| !r.is_empty())
             .map(|r| self.parse_tree_entry(r))
