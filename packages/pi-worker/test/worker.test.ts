@@ -172,7 +172,7 @@ test("a fixture provider failure reports worker.error and the worker stays usabl
   const error = worker.kinds("worker.error").at(-1);
   assert.equal(error?.code, "provider_failed");
   assert.match(text(error?.message), /scripted provider failure/);
-  assert.equal(text(error?.message).includes("lade-fixture: fail\n"), false);
+  assert.equal(text(error?.message).includes("lade-fixture: fail"), false);
 
   const next = worker.frames.length;
   worker.send(deliverBody("prompt", "recover"));

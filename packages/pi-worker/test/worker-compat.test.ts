@@ -337,8 +337,9 @@ test("reload starts a new generation, closes open dialogs and rejects their late
   await worker.waitFor(frame => frame.kind === "activity.item" && frame.title === "Dialog answer refused", mark);
   assert.equal(assistant(worker, mark).some(line => line.includes("picked=red")), false, "a late answer never reaches the replaced extension");
 
+  const approved = resources(found);
   writeFileSync(found.extension, `${EXTENSION}\n// edited\n`);
-  const stale = await command(worker, { op: "reload", resources: resources(found, "1".repeat(64)) });
+  const stale = await command(worker, { op: "reload", resources: approved });
   assert.equal(stale.ok, true);
   const loaded = await worker.waitFor(frame => frame.kind === "resources.loaded" && frame.generation === "3", mark);
   const extension = list(loaded.resources).find(entry => entry.kind === "extension");
