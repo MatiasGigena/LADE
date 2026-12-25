@@ -204,11 +204,6 @@ systemctl_user() {
     command -v systemctl >/dev/null 2>&1 && systemctl --user "$@"
 }
 
-version_ge() {
-    printf '%s\n%s\n' "$2" "$1" | sort -V -C
-}
-
-
 activate_service() {
     if [ "$enable" = 1 ]; then
         systemctl_user daemon-reload || die "systemctl --user is not available; start laded manually (see the user guide)"
@@ -294,7 +289,7 @@ find_tool prlimit >/dev/null || problem "prlimit not found: install 'util-linux'
 [ -x /usr/bin/bash ] || [ -x /bin/bash ] || problem "bash not found in /usr/bin or /bin: install 'bash' (the sandbox launch gate needs it)"
 if git=$(find_tool git); then
     gv=$("$git" --version | sed -n 's/^git version \([0-9][0-9.]*\).*/\1/p')
-    version_ge "${gv:-0}" 2.38 || problem "git ${gv:-unknown} is too old: 2.38 or newer is required"
+    printf '2.38\n%s\n' "${gv:-0}" | sort -V -C || problem "git ${gv:-unknown} is too old: 2.38 or newer is required"
 else
     problem "git not found"
 fi

@@ -1,7 +1,6 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-root=$PWD
 
 die() { printf 'test-install: FAIL: %s\n' "$*" >&2; exit 1; }
 ok() { printf 'test-install: ok: %s\n' "$*"; }
@@ -160,9 +159,7 @@ if [ -z "$real" ] && command -v ssh-keygen >/dev/null 2>&1; then
     manifest "$bt"
     if sig_install --bundle "$bt" --allowed-signers "$keys/allowed"; then die "re-manifested tampered bundle was installed"; fi
     grep -q 'BAD signature' "$work/out" || die "bad-signature refusal: $(cat "$work/out")"
-    bu="$work/bu"
-    cp -R "$b1" "$bu"; rm -f "$bu/MANIFEST.sha256.sig"
-    if sig_install --bundle "$bu" --allowed-signers "$keys/allowed"; then die "unsigned bundle installed despite a trust root"; fi
+    if sig_install --bundle "$b1" --allowed-signers "$keys/allowed"; then die "unsigned bundle installed despite a trust root"; fi
     grep -q 'not signed but a trust root is configured' "$work/out" || die "unsigned refusal: $(cat "$work/out")"
     [ ! -e "$sp/lib" ] && [ ! -e "$unit" ] || die "a refused signature check wrote files"
     sig_install --bundle "$bs" --allowed-signers "$keys/allowed" || { cat "$work/out" >&2; die "signed install"; }
@@ -179,7 +176,7 @@ if [ -z "$real" ] && command -v ssh-keygen >/dev/null 2>&1; then
     grep -q 'signature verified: release@lade' "$work/out" || die "configured trust root not used"
     rm "$HOME/.config/lade/allowed_signers"
     "$sp/lib/lade/current/uninstall" --prefix "$sp" >/dev/null 2>&1 || die "uninstall of the signed test install"
-    rm -rf "$bs" "$bw" "$bt" "$bu"
+    rm -rf "$bs" "$bw" "$bt"
     ok "signatures: verified, foreign key, re-manifested tamper and unsigned-with-trust-root refused, untrusted signature warned, configured trust root and its mode"
 else
     [ -n "$real" ] || printf 'test-install: skip: ssh-keygen not available (signature checks)\n'
@@ -357,7 +354,7 @@ FAKE_FAILS=disable PATH="$fake:$PATH" "$libdir/current/uninstall" --prefix "$wor
     && [ ! -e "$prefix/share/applications/dev.lade.Lade.desktop" ] && [ ! -e "$prefix/share/fonts/lade" ] \
     || die "uninstall left files"
 [ -f "$HOME/.local/state/lade/lade.db" ] || die "uninstall deleted user data"
-if setsid -w "$root/scripts/uninstall" --prefix "$prefix" --purge-data </dev/null >"$work/out" 2>&1; then
+if setsid -w ./scripts/uninstall --prefix "$prefix" --purge-data </dev/null >"$work/out" 2>&1; then
     die "purge without a terminal succeeded"
 fi
 grep -q 'needs an interactive terminal' "$work/out" || die "purge refusal message: $(cat "$work/out")"
