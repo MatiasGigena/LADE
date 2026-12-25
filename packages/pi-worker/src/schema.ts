@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Counter, Id, ServiceToWorker, WorkerBody, WorkerToService } from "./dto.ts";
+import type { Counter, Id, ServiceToWorker, WorkerBody } from "./dto.ts";
 import { WireError } from "./json.ts";
 import type { JsonObject, JsonValue } from "./json.ts";
 
@@ -206,10 +206,6 @@ export function isServiceToWorker(body: WorkerBody): body is ServiceToWorker {
   return Object.hasOwn(SERVICE_KINDS, body.kind);
 }
 
-export function isWorkerToService(body: WorkerBody): body is WorkerToService {
-  return !isServiceToWorker(body);
-}
-
 export function parseId(text: string): Id {
   if (!matchesFormat(text, "uuid-v4")) throw new WireError("invalid_schema");
 
@@ -222,10 +218,8 @@ export function newId(): Id {
 }
 
 export function counter(value: number): Counter {
-  const text = String(value);
+  if (!Number.isSafeInteger(value) || value < 0) throw new WireError("invalid_schema");
 
-  if (!Number.isSafeInteger(value) || value < 0 || !matchesFormat(text, "u64")) throw new WireError("invalid_schema");
-
-  // SAFETY: the u64 format check above is the brand's defining invariant.
-  return text as Counter;
+  // SAFETY: a non-negative safe integer prints as a canonical decimal below 2^64, the brand's defining invariant.
+  return String(value) as Counter;
 }

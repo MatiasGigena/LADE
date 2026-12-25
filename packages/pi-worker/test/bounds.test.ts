@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decode } from "./reference/protocol.ts";
-import { BUNDLE, isServiceToWorker, isWorkerToService, parseId } from "../src/schema.ts";
+import { BUNDLE, isServiceToWorker, parseId } from "../src/schema.ts";
 import { decodeWorkerFrame } from "../src/worker/contract.ts";
 import { decoder, encode, encodeWorkerBody } from "./reference/framing.ts";
 import { boundedJson, MAX_NODES, WireError } from "../src/json.ts";
@@ -21,7 +21,6 @@ test("downstream backpressure stops before later frames", () => {
 test("worker API distinguishes directions and rejects client bodies", () => {
   const start = decodeWorkerFrame(encodeWorkerBody({ kind: "session.abort" }).subarray(0, -1));
   assert.ok(isServiceToWorker(start.body));
-  assert.equal(isWorkerToService(start.body), false);
   assert.throws(() => decodeWorkerFrame(Buffer.from(JSON.stringify({ protocol: 1, bundle: BUNDLE, body: { kind: "hello" } }))), { code: "invalid_schema" });
   assert.throws(() => parseId("ABCDEF00-0000-4000-8000-000000000000"), { code: "invalid_schema" });
 });
