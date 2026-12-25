@@ -234,7 +234,6 @@ fn kill_ends_detached_descendants_and_removes_the_pidfile() {
     );
     let pidfile = terminal.pidfile().to_path_buf();
     assert!(pidfile.exists(), "pidfile recorded for the startup sweep");
-    assert!(terminal.namespace_init().is_some());
     terminal.kill();
     assert!(
         wait_until(Duration::from_secs(5), || sleepers(&marker) == 0),

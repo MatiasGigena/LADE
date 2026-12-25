@@ -291,11 +291,6 @@ impl Terminal {
     pub fn pidfile(&self) -> &Path {
         self.shared.child.pidfile()
     }
-
-    #[must_use]
-    pub fn namespace_init(&self) -> Option<u32> {
-        self.shared.child.namespace_init()
-    }
 }
 
 impl Drop for Terminal {

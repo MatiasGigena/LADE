@@ -81,10 +81,6 @@ impl SandboxedChild {
         &self.pidfile
     }
 
-    pub(crate) fn namespace_init(&self) -> Option<u32> {
-        lock(&self.init).map(|record| record.pid)
-    }
-
     pub(crate) fn poll_exit(&self) -> Option<ExitStatus> {
         lock(&self.child).try_wait().ok().flatten()
     }
@@ -195,7 +191,7 @@ mod tests {
         assert!(stdio.stdin.is_some() && stdio.stdout.is_some());
         assert!(stdio.stderr.is_none(), "only piped streams are handed over");
         assert_eq!(child.pidfile(), pidfile);
-        let init = child.namespace_init().expect("the init was discovered");
+        let init = lock(&child.init).expect("the init was discovered").pid;
         let recorded = std::fs::read_to_string(&pidfile).expect("pidfile");
         assert!(recorded.contains(&init.to_string()), "{recorded}");
         assert!(child.poll_exit().is_none());
