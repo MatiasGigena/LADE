@@ -9,10 +9,12 @@ use super::{MAX_COLS, MAX_PARAMS, MAX_ROWS, MIN_COLS, MIN_ROWS, SCROLLBACK_LINES
 enum Parse {
     Ground,
     Escape,
-    Charset,
+    /// After an intermediate byte such as `(`, until the byte that ends the sequence.
+    EscapeIntermediate,
     Csi,
     Osc,
-    OscEscape,
+    /// A device control or other string that only an escape ends.
+    ControlString,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -160,15 +162,21 @@ impl Screen {
         match self.state {
             Parse::Ground => self.ground(c),
             Parse::Escape => self.escape(c),
-            Parse::Charset => self.state = Parse::Ground,
+            Parse::EscapeIntermediate => match c {
+                ' '..='/' => {}
+                '\x1b' => self.state = Parse::Escape,
+                _ => self.state = Parse::Ground,
+            },
             Parse::Csi => self.csi_char(c),
             Parse::Osc => match c {
                 '\x07' => self.state = Parse::Ground,
-                '\x1b' => self.state = Parse::OscEscape,
+                '\x1b' => self.state = Parse::Escape,
                 _ => {}
             },
-            Parse::OscEscape => {
-                self.state = if c == '\\' { Parse::Ground } else { Parse::Osc };
+            Parse::ControlString => {
+                if c == '\x1b' {
+                    self.state = Parse::Escape;
+                }
             }
         }
     }
@@ -242,7 +250,9 @@ impl Screen {
                 self.state = Parse::Csi;
             }
             ']' => self.state = Parse::Osc,
-            '(' | ')' | '*' | '+' => self.state = Parse::Charset,
+            'P' | 'X' | '^' | '_' => self.state = Parse::ControlString,
+            ' '..='/' => self.state = Parse::EscapeIntermediate,
+            '\x1b' => self.state = Parse::Escape,
             '7' => self.saved_cursor = (self.row, self.col),
             '8' => self.restore_cursor(),
             'D' => self.line_feed(),
@@ -269,7 +279,7 @@ impl Screen {
 
     fn csi_char(&mut self, c: char) {
         match c {
-            '0'..='9' | ';' | '?' | '>' | '!' | ' ' | '"' | '\'' | '$' => {
+            ' '..='?' => {
                 if self.params.len() < MAX_PARAMS * 6 {
                     self.params.push(c);
                 }
@@ -285,19 +295,20 @@ impl Screen {
     }
 
     fn csi(&mut self, raw: &str, command: char) {
-        let private = raw.starts_with('?');
-        let values: Vec<usize> = raw
-            .trim_start_matches(['?', '>', '!'])
+        let (private, params) = match raw.strip_prefix('?') {
+            Some(params) => (true, params),
+            None => (false, raw),
+        };
+        // A prefix or intermediate byte makes it a different command from the plain one.
+        if params.contains(|c| matches!(c, ' '..='/' | '<'..='?'))
+            || (private && !matches!(command, 'h' | 'l' | 'J' | 'K'))
+        {
+            return;
+        }
+        let values: Vec<usize> = params
             .split(';')
             .take(MAX_PARAMS)
-            .map(|p| {
-                p.chars()
-                    .filter(char::is_ascii_digit)
-                    .collect::<String>()
-                    .parse::<usize>()
-                    .unwrap_or(0)
-                    .min(9999)
-            })
+            .map(|p| p.parse::<usize>().unwrap_or(0).min(9999))
             .collect();
         let arg = |i: usize, default: usize| -> usize {
             match values.get(i).copied() {

@@ -134,6 +134,41 @@ fn modes_are_tracked() {
 }
 
 #[test]
+fn unsupported_sequences_leave_the_screen_as_it_was() {
+    for sequence in [
+        "\x1b[4:3m",
+        "\x1b[>1u",
+        "\x1b[<u",
+        "\x1b[=1;1u",
+        "\x1b[?u",
+        "\x1b[>4;2m",
+        "\x1b[?1049s",
+        "\x1b[2 @",
+        "\x1b[?2026$p",
+        "\x1b[5*x",
+        "\x1b%G",
+        "\x1b#3",
+        "\x1b$(C",
+        "\x1b\x1b[1m",
+        "\x1bP$q\x07m\x1b\\",
+        "\x1b_payload\x1b\\",
+        "\x1b^payload\x1b\\",
+        "\x1bXpayload\x1b\\",
+        "\x1b]0;title\x1b\\",
+    ] {
+        let s = screen(&format!("ab{sequence}c"));
+        assert_eq!(s.screen_lines()[0], "abc", "{sequence:?}");
+        assert_eq!(s.cursor(), (0, 3), "{sequence:?}");
+    }
+}
+
+#[test]
+fn an_escape_sequence_ends_an_unterminated_string() {
+    let s = screen("\x1bPpayload\x1b[2;1Hafter");
+    assert_eq!(s.screen_lines()[..2], ["", "after"]);
+}
+
+#[test]
 fn hostile_sequences_stay_bounded() {
     let mut s = Screen::new(20, 5);
     let long = format!("\x1b[{}m", "1;".repeat(100_000));
