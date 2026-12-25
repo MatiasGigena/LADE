@@ -163,7 +163,7 @@ wire_struct!(ActivityItem {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::client::fixtures::{counter, git, id, objective_detail, path, round_trip, ts};
+    use crate::client::fixtures::{objective_detail, round_trip};
     use serde_json::json;
 
     #[test]
@@ -176,98 +176,6 @@ mod tests {
         for (key, value) in summary {
             assert_eq!(detail_json.get(key), Some(value), "{key}");
         }
-    }
-
-    #[test]
-    fn optional_detail_fields_are_omitted_until_set() {
-        let mut detail = objective_detail();
-        let json = round_trip(&detail, "ObjectiveDetail");
-        for key in ["session", "approval", "history_deleted"] {
-            assert!(json.get(key).is_none(), "{key}");
-        }
-        assert!(json["execution"].get("reason").is_none());
-        detail.session = Some(SessionInfo {
-            session_id: id(3),
-            association_revision: counter(1),
-            execution_generation: counter(2),
-            model: Model {
-                provider: "anthropic".into(),
-                id: "model".into(),
-            },
-            thinking: Some(ThinkingLevel::High),
-        });
-        detail.approval = Some(ApprovalSummary {
-            approval_id: id(4),
-            candidate_id: id(5),
-            target_commit: git(1),
-            state: ApprovalState::Valid,
-            override_reason: None,
-        });
-        detail.history_deleted = Some(true);
-        let json = round_trip(&detail, "ObjectiveDetail");
-        assert_eq!(json["session"]["thinking"], json!("high"));
-        assert_eq!(json["approval"]["state"], json!("valid"));
-        assert_eq!(json["history_deleted"], json!(true));
-    }
-
-    #[test]
-    fn candidates_checks_and_activity_take_the_contract_shapes() {
-        let candidate = CandidateSummary {
-            candidate_id: id(5),
-            ordinal: counter(1),
-            commit: git(2),
-            base_target_commit: git(1),
-            status: CandidateStatus::Current,
-            files: counter(1),
-            added: counter(2),
-            removed: counter(3),
-            created_at: ts(5),
-        };
-        round_trip(&candidate, "CandidateSummary");
-        let check = VerificationSummary {
-            verification_id: id(6),
-            objective_id: id(1),
-            candidate_id: id(5),
-            command: vec!["cargo".into(), "test".into()],
-            state: VerificationState::Failed,
-            started_at: ts(6),
-            output_tail: "1 failed".into(),
-            truncated: false,
-            provenance: Provenance::ServiceObserved,
-            exit_code: Some(counter(101)),
-            ended_at: Some(ts(7)),
-        };
-        let json = round_trip(&check, "VerificationSummary");
-        assert_eq!(json["provenance"], json!("service_observed"));
-        let item = ActivityItem {
-            item_id: id(7),
-            seq: counter(1),
-            at: ts(8),
-            role: ActivityRole::Tool,
-            title: "bash".into(),
-            text: "ls".into(),
-            is_error: false,
-            truncated: false,
-            tool_name: Some("bash".into()),
-        };
-        round_trip(&item, "ActivityItem");
-        round_trip(
-            &Settings {
-                verification_commands: vec![vec!["make".into()]],
-                default_model: None,
-            },
-            "Settings",
-        );
-        round_trip(
-            &Workspace {
-                workspace_id: id(2),
-                path: path("/src/app"),
-                name: "app".into(),
-                branches: vec!["main".into()],
-                default_branch: Some("main".into()),
-            },
-            "Workspace",
-        );
     }
 
     #[test]

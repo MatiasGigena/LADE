@@ -6,7 +6,7 @@ use super::{
     Lifecycle, ObjectiveDetail, TargetRef,
 };
 use crate::schema::{self, Contract};
-use crate::types::{Counter, Digest, GitId, Id, Timestamp, WirePath};
+use crate::types::{Counter, GitId, Id, Timestamp};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::fmt::Debug;
@@ -25,14 +25,6 @@ pub(super) fn ts(ms: i64) -> Timestamp {
 
 pub(super) fn git(n: u8) -> GitId {
     GitId::from_hex(&format!("{n:02x}").repeat(20)).expect("fixture git id")
-}
-
-pub(super) fn digest(n: u8) -> Digest {
-    Digest::from_bytes([n; 32])
-}
-
-pub(super) fn path(text: &str) -> WirePath {
-    WirePath::from_bytes(text.as_bytes()).expect("fixture path")
 }
 
 /// Serializes `value`, checks the JSON against the client contract's definition `name`, decodes it
