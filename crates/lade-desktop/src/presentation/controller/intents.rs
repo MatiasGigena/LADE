@@ -120,7 +120,6 @@ pub enum Intent {
         association_revision: u64,
         drafts: Vec<DraftRevisionRef>,
         mode: DeliveryMode,
-        note: Option<String>,
     },
     Freeze {
         objective_id: ObjectiveId,

@@ -199,7 +199,6 @@ fn review_intents() -> Vec<(Intent, Option<RequestName>)> {
                     revision: 2,
                 }],
                 mode: DeliveryMode::Steer,
-                note: None,
             },
             Some(N::FeedbackSubmit),
         ),

@@ -334,7 +334,6 @@ fn a_ready_batch_is_submitted_to_its_own_objective_and_session_in_the_chosen_mod
                 })
                 .collect(),
             mode: DeliveryMode::FollowUp,
-            note: None,
         }]
     );
 }

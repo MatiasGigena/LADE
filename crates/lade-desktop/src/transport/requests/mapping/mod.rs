@@ -340,7 +340,6 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
             association_revision,
             drafts,
             mode,
-            note,
         } => (
             Request::FeedbackSubmit(wire::FeedbackSubmitCommand {
                 objective_id: id(objective_id.as_str(), "objective id")?,
@@ -356,7 +355,7 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
                     })
                     .collect::<Result<_, Invalid>>()?,
                 mode: convert::to_delivery_mode(*mode),
-                note: note.clone(),
+                note: None,
             }),
             Context::Command {
                 label,

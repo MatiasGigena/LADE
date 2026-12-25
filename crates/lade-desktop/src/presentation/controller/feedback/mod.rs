@@ -345,7 +345,6 @@ impl Controller {
                 })
                 .collect(),
             mode: batch.mode,
-            note: None,
         });
         Ok(())
     }
