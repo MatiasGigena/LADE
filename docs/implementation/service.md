@@ -252,13 +252,8 @@ command and output-tail previews share the remaining encoded byte/node budget; s
 argv previews set `truncated`, while stored execution argv and output are unchanged. The same preview
 bound applies to individual verification replies, events and recovered outcomes.
 
-`drafts.list` and `inputs.list` take `limit` (1–200) and an optional `after` cursor. Every page is
-bounded by the complete encoded reply, including its envelope and next cursor; `next_after` is
-returned only when another record remains. Drafts use the ascending immutable pair
-`(created_at, draft_id)`, so equal timestamps and a deleted cursor anchor do not skip the remaining
-drafts. Inputs use their durable acceptance sequence in ascending order. Clients follow the chain
-to retrieve the whole history; there is no 512-record retrieval ceiling or truncation of record text.
-An existing record that cannot fit even by itself is refused explicitly rather than omitted.
+`drafts.list` and `inputs.list` return bounded pages that a client follows to the end of the history; the cursors, order
+and bounds are in [protocol-v1.md](protocol-v1.md#draft-and-input-pages).
 
 Commands (all journaled; a duplicate `operation_id` with the same canonical digest returns the recorded reply without
 re-executing, a different digest is `duplicate_conflict`, a duplicate while pending is `conflict`/`query_operation`,
