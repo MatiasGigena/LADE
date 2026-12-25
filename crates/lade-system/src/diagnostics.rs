@@ -140,10 +140,10 @@ fn redact_token(token: &str, value_next: &mut bool) -> String {
 }
 
 fn replace_home(line: &str, home: &str) -> String {
-    if home.len() < 2 || !home.starts_with('/') {
+    let home = home.trim_end_matches('/');
+    if !home.starts_with('/') {
         return line.to_owned();
     }
-    let home = home.trim_end_matches('/');
     let mut out = String::with_capacity(line.len());
     let mut rest = line;
     while let Some(at) = rest.find(home) {
@@ -602,6 +602,13 @@ mod tests {
             "panicked at crates/lade-system/src/service/Recovery.rs:12:5:",
         ] {
             assert_eq!(redact(line, None), line);
+        }
+    }
+
+    #[test]
+    fn a_home_that_is_the_root_directory_is_not_replaced() {
+        for home in ["/", "//", "///"] {
+            assert_eq!(redact("open /srv//x", Some(home)), "open /srv//x");
         }
     }
 
