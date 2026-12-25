@@ -477,19 +477,18 @@ test("the catalogue without an output path fails with its usage", () => {
   assert.match(run.stderr, /usage: catalog\.ts <out\.json>/);
 });
 
+function ids(value: JsonValue | undefined): string[] {
+  assert.ok(Array.isArray(value));
+
+  return value.map(entry => text(record(entry).id));
+}
+
 test("the pinned compatibility manifest matches the SDK catalogue", () => {
   const box = sandbox();
 
   try {
     const catalog = runCatalog(box, "catalog.json", {});
     const manifest = record(JSON.parse(readFileSync(join(dirname(WORKER), "..", "..", "..", "docs", "implementation", "pi-compatibility.json"), "utf8")));
-
-    const ids = (value: JsonValue | undefined): string[] => {
-      assert.ok(Array.isArray(value));
-
-      return value.map(entry => text(record(entry).id));
-    };
-
     assert.equal(record(manifest.sdk).version, catalog.sdk_version, "manifest is pinned to the installed SDK version");
     assert.deepEqual(ids(manifest.providers), ids(catalog.providers), "every catalogue provider is classified, none extra");
     assert.equal(catalog.error, null);
@@ -500,14 +499,8 @@ test("the catalogue lists the fixture provider only with the test switch", () =>
   const box = sandbox();
 
   try {
-    const providers = (catalog: JsonObject): string[] => {
-      assert.ok(Array.isArray(catalog.providers));
-
-      return catalog.providers.map(entry => text(record(entry).id));
-    };
-
-    assert.ok(!providers(runCatalog(box, "off.json", {})).includes(FIXTURE_PROVIDER), "absent without the switch");
+    assert.ok(!ids(runCatalog(box, "off.json", {}).providers).includes(FIXTURE_PROVIDER), "absent without the switch");
     const on = runCatalog(box, "on.json", { [FIXTURE_SWITCH]: "1" });
-    assert.ok(providers(on).includes(FIXTURE_PROVIDER), "present with the switch");
+    assert.ok(ids(on.providers).includes(FIXTURE_PROVIDER), "present with the switch");
   } finally { cleanup(box); }
 });
