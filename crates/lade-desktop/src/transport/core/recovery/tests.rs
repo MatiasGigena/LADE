@@ -20,7 +20,7 @@ fn lost_command_reply_is_recovered_with_the_same_operation_id() {
     let sent = core.submit(send_message()).frames.remove(0);
     let operation_id = sent.operation_id.clone().unwrap();
     core.on_link_lost();
-    assert_eq!(core.uncertain().len(), 1);
+    assert_eq!(core.uncertain.len(), 1);
     let refused = core.submit(Intent::Freeze {
         objective_id: oid(),
     });
@@ -82,7 +82,7 @@ fn lost_command_reply_is_recovered_with_the_same_operation_id() {
     assert!(
         matches!(&current.updates[..], [StoreUpdate::Inputs { inputs, .. }] if inputs.len() == 1)
     );
-    assert!(core.uncertain().is_empty());
+    assert!(core.uncertain.is_empty());
 }
 
 #[test]

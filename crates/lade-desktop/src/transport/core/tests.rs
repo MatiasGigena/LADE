@@ -47,7 +47,7 @@ pub(super) fn send_message() -> Intent {
 #[test]
 fn welcome_requests_a_snapshot_and_reports_connected() {
     let (core, step) = connected();
-    assert!(core.is_connected());
+    assert!(core.connected);
     assert_eq!(names(&step), ["snapshot"]);
     assert_eq!(
         step.updates,
@@ -141,11 +141,11 @@ fn sequence_gap_triggers_resnapshot_and_requery_of_the_open_objective() {
         objective_id: oid(),
     });
     core.on_reply(ok(&snapshot, snapshot_data(10)));
-    assert_eq!(core.last_sequence(), Some(10));
+    assert_eq!(core.last_sequence, Some(10));
     let step = core.on_event(event(11));
     assert!(step.frames.is_empty());
     assert_eq!(step.updates.len(), 1);
-    assert_eq!(core.last_sequence(), Some(11));
+    assert_eq!(core.last_sequence, Some(11));
     assert!(core.on_event(event(11)).updates.is_empty());
     let step = core.on_event(event(13));
     assert_eq!(
@@ -380,7 +380,7 @@ fn rejected_query_reaches_its_surface() {
         [StoreUpdate::ChangesFailed { message, .. }]
             if message == "Couldn't load Change Set. No worktree yet."
     ));
-    assert_eq!(core.pending_count(), 1, "only the welcome snapshot remains");
+    assert_eq!(core.pending.len(), 1, "only the welcome snapshot remains");
 }
 
 #[test]

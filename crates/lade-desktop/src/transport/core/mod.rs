@@ -138,19 +138,9 @@ impl Core {
         }
     }
 
-    #[cfg(test)]
-    pub fn is_connected(&self) -> bool {
-        self.connected
-    }
-
     /// Whether losing the connection now means the service stopped as asked.
     pub fn is_stopping(&self) -> bool {
         self.stopping
-    }
-
-    #[cfg(test)]
-    pub fn uncertain(&self) -> &[Operation] {
-        &self.uncertain
     }
 
     /// Frames a read-only request. Queries never carry an operation id; `send` routes every
@@ -657,16 +647,6 @@ impl Core {
             });
         }
         step
-    }
-
-    #[cfg(test)]
-    pub fn last_sequence(&self) -> Option<u64> {
-        self.last_sequence
-    }
-
-    #[cfg(test)]
-    pub fn pending_count(&self) -> usize {
-        self.pending.len()
     }
 }
 
