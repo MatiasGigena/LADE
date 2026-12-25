@@ -48,6 +48,7 @@ case "\$1 \${2:-}" in
         [ ! -f "\$state/backups.stub" ] || cat "\$state/backups.stub" ;;
     "store restore")
         [ ! -e "\$state/held" ] || { echo "laded: a LADE service is using the state directory" >&2; exit 75; }
+        [ ! -e "\$state/damaged" ] || exit 1
         grep -q "^backup schema=\$4 " "\$state/backups.stub" 2>/dev/null || exit 1
         mv "\$state/lade.db" "\$state/lade.db.newer"
         echo "\$4" >"\$state/lade.db"
@@ -96,6 +97,14 @@ id2="$id1-second"
 probe=
 bwrap --unshare-all --die-with-parent --new-session --ro-bind / / --proc /proc --dev /dev true 2>/dev/null \
     || probe=--no-sandbox-probe
+
+fake="$work/fake"
+mkdir "$fake"
+cat >"$fake/systemctl" <<'STUB'
+#!/bin/sh
+case " $FAKE_FAILS " in *" $2 "*) echo "fake systemctl: $2 failed" >&2; exit 1 ;; esac
+STUB
+chmod 755 "$fake/systemctl"
 
 try_install() { "$b1/install" --prefix "$prefix" $probe "$@" >"$work/out" 2>&1; }
 run_install() { try_install "$@" || { cat "$work/out" >&2; return 1; }; }
@@ -284,7 +293,14 @@ if [ -z "$real" ]; then
     touch "$st/held"
     if rollback --yes; then die "restore while a service holds the state"; fi
     grep -q 'still uses' "$work/out" || die "busy refusal: $(cat "$work/out")"
+    if PATH="$fake:$PATH" rollback --yes; then die "restore while another service holds the state"; fi
+    grep -q 'still uses.*lade.service is stopped' "$work/out" || die "busy refusal after a stop: $(cat "$work/out")"
     rm "$st/held"
+    touch "$st/damaged"
+    if PATH="$fake:$PATH" rollback --yes; then die "rollback although the restore failed"; fi
+    grep -q 'restoring the backup failed.*lade.service is stopped' "$work/out" || die "failed restore: $(cat "$work/out")"
+    ! grep -q 'nothing changed' "$work/out" || die "a failed restore claims that nothing changed"
+    rm "$st/damaged"
     [ "$(readlink "$libdir/current")" = "$id2" ] && [ "$(cat "$st/lade.db")" = 2 ] || die "refused restores changed state"
     rollback --yes || { cat "$work/out" >&2; die "rollback with restore"; }
     grep -q 'restores the pre-migration backup taken 2026-01-01T00:00:00.000Z' "$work/out" || die "restore not explained"
