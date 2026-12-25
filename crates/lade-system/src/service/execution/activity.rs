@@ -99,7 +99,7 @@ impl Service {
             is_error,
             truncated: truncated || cut,
         };
-        Self::persisted(
+        let written = Self::persisted(
             "the activity item",
             oid,
             sql(storage::upsert_activity(self.store.conn(), oid, &row)),
@@ -111,7 +111,7 @@ impl Service {
             LiveItem {
                 objective: oid,
                 row,
-                dirty: false,
+                dirty: !written,
                 touched: Instant::now(),
             },
         );

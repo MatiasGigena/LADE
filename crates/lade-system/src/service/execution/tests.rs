@@ -636,3 +636,42 @@ fn byte_counts_read_in_the_largest_whole_unit() {
     assert_eq!(human_bytes(2 << 30), "2.0 GiB");
     assert_eq!(human_bytes(u64::MAX), "1717986918.3 GiB");
 }
+
+fn assistant_item(item: &Id, text: &str) -> WorkerEvent {
+    WorkerEvent::Body(WorkerBody::ActivityItem {
+        item_id: item.clone(),
+        role: lade_protocol::types::ActivityRole::Assistant,
+        title: "Assistant".into(),
+        text: text.into(),
+        is_error: false,
+        truncated: false,
+        tool_name: None,
+    })
+}
+
+fn stored_text(harness: &Harness, item: &Id) -> Option<String> {
+    storage::load_activity_item(harness.service.store.conn(), item)
+        .expect("load")
+        .map(|(_, row)| row.text)
+}
+
+#[test]
+fn an_activity_item_whose_write_failed_is_written_by_the_next_flush() {
+    let mut harness = Harness::new("execution-activity-retry");
+    let (_, oid) = running(&mut harness, "Activity retry");
+    let item = Id::from_random_bytes([9; 16]);
+    let refuse_writes = |harness: &Harness, on: bool| {
+        harness
+            .service
+            .store
+            .conn()
+            .pragma_update(None, "query_only", on)
+            .expect("pragma");
+    };
+    refuse_writes(&harness, true);
+    harness.worker_event(oid, assistant_item(&item, "final text"));
+    refuse_writes(&harness, false);
+    assert_eq!(stored_text(&harness, &item), None);
+    harness.service.flush_activity();
+    assert_eq!(stored_text(&harness, &item).as_deref(), Some("final text"));
+}
