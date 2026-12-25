@@ -83,6 +83,11 @@ mod tests {
             (Approved, Discarded),
         ];
         for from in Lifecycle::ALL {
+            assert_eq!(
+                from.is_terminal(),
+                matches!(from, Integrated | CompletedNoChanges | Discarded),
+                "{from:?}"
+            );
             for to in Lifecycle::ALL {
                 assert_eq!(
                     from.permits(to),
@@ -91,34 +96,6 @@ mod tests {
                 );
             }
         }
-        for terminal in [Integrated, CompletedNoChanges, Discarded] {
-            assert!(terminal.is_terminal());
-            assert!(Lifecycle::ALL.iter().all(|to| !terminal.permits(*to)));
-        }
-    }
-
-    #[test]
-    fn every_non_terminal_state_can_still_be_discarded_or_reach_a_terminal_state() {
-        for from in Lifecycle::ALL.iter().filter(|state| !state.is_terminal()) {
-            assert!(from.permits(Lifecycle::Discarded), "{from:?}");
-            assert!(!from.permits(*from), "{from:?} never loops onto itself");
-        }
-        let terminal: Vec<Lifecycle> = Lifecycle::ALL
-            .into_iter()
-            .filter(|state| state.is_terminal())
-            .collect();
-        assert_eq!(
-            terminal,
-            [
-                Lifecycle::Integrated,
-                Lifecycle::CompletedNoChanges,
-                Lifecycle::Discarded
-            ]
-        );
-        assert!(
-            !Lifecycle::Approved.permits(Lifecycle::CompletedNoChanges),
-            "an approved candidate has changes"
-        );
     }
 
     #[test]
