@@ -113,14 +113,17 @@ pub(crate) fn forward_stderr(mut from: impl Read, label: &str, out: &mut impl Wr
     let mut window = Instant::now();
     let mut emitted = 0u32;
     let mut dropped = 0u64;
+    let report_dropped = |out: &mut dyn Write, dropped: u64| {
+        if dropped > 0 {
+            let _ = writeln!(
+                out,
+                "lade-worker[{label}]: ({dropped} stderr lines dropped)"
+            );
+        }
+    };
     let mut emit = |line: &[u8], cut: bool| {
         if window.elapsed() >= Duration::from_secs(1) {
-            if dropped > 0 {
-                let _ = writeln!(
-                    out,
-                    "lade-worker[{label}]: ({dropped} stderr lines dropped)"
-                );
-            }
+            report_dropped(out, dropped);
             window = Instant::now();
             emitted = 0;
             dropped = 0;
@@ -163,6 +166,7 @@ pub(crate) fn forward_stderr(mut from: impl Read, label: &str, out: &mut impl Wr
     if !line.is_empty() {
         emit(&line, cut);
     }
+    report_dropped(out, dropped);
 }
 
 pub struct SandboxWorker {
@@ -271,6 +275,10 @@ mod tests {
         assert_eq!(lines[0], "lade-worker[o/1]: hello?[31m");
         assert!(lines[1].ends_with(" …"));
         assert!(lines[1].len() < STDERR_LINE_BYTES + 40);
-        assert_eq!(lines.len(), STDERR_LINES_PER_SECOND as usize);
+        assert_eq!(lines.len(), STDERR_LINES_PER_SECOND as usize + 1);
+        assert_eq!(
+            lines.last(),
+            Some(&"lade-worker[o/1]: (202 stderr lines dropped)")
+        );
     }
 }
