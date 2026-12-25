@@ -203,9 +203,7 @@ impl Activity {
     }
 
     pub(super) fn render_items(&self) {
-        while let Some(row) = self.list.row_at_index(0) {
-            self.list.remove(&row);
-        }
+        self.list.remove_all();
         self.text_labels.borrow_mut().clear();
         let state = self.controller.store.state();
         let log = state

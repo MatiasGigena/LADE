@@ -580,9 +580,7 @@ impl Header {
 
     fn refresh_search(&self) {
         let state = self.controller.store.state();
-        while let Some(row) = self.results.row_at_index(0) {
-            self.results.remove(&row);
-        }
+        self.results.remove_all();
         let mut shown = Vec::new();
         let status = match &state.search {
             Load::NotLoaded => String::new(),
