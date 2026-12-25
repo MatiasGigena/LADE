@@ -343,7 +343,7 @@ fn make_launcher(config: &ServiceConfig) -> Arc<dyn WorkerLauncher> {
         Err(e) => {
             eprintln!(
                 "laded: worker launcher unavailable ({}); execution is blocked \
-                 (retried at each agent start)",
+                 (built again at each request until it can be)",
                 Unavailable::new(e).0
             );
             let config = config.clone();
