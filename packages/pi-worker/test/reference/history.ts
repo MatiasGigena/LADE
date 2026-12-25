@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Body, Id, Reply } from "../../src/dto.ts";
-import { compareCodeUnits, WireError } from "../../src/json.ts";
+import { WireError } from "../../src/json.ts";
 import type { JsonValue } from "../../src/json.ts";
 import { isRecord } from "../../src/schema.ts";
 
@@ -8,7 +8,7 @@ function canonical(value: JsonValue): JsonValue {
   if (Array.isArray(value)) return value.map(canonical);
 
   if (isRecord(value)) {
-    return Object.fromEntries(Object.keys(value).sort(compareCodeUnits).map(key => {
+    return Object.fromEntries(Object.keys(value).sort().map(key => {
       const entry = value[key];
 
       if (entry === undefined) throw new WireError("invalid_schema");
