@@ -4,11 +4,15 @@ use lade_protocol::client::{
 use lade_protocol::types::{Counter, Id};
 
 use crate::presentation::state::drafts::DraftEditor;
-use crate::presentation::state::model::{DeliveryState, DraftId, DraftState, ModelRef, ReportCode};
+use crate::presentation::state::model::{
+    CandidateId, DeliveryState, DraftId, DraftState, ModelRef, ReportCode, VerificationState,
+};
 use crate::presentation::state::store::PresentationState;
 use crate::transport::core::tests::*;
 use crate::transport::core::*;
-use crate::transport::requests::tests::{O, epoch, input_summary, oid, wire_detail, wire_draft};
+use crate::transport::requests::tests::{
+    C, O, epoch, input_summary, oid, timestamp, wire_detail, wire_draft,
+};
 
 #[test]
 fn lost_command_reply_is_recovered_with_the_same_operation_id() {
@@ -556,4 +560,57 @@ fn a_save_refused_while_the_link_is_down_can_be_retried_after_the_reconnect() {
         core.on_reply(ok(&list, draft_list(vec![draft], false))),
     );
     assert!(retry_sends(&mut state));
+}
+
+#[test]
+fn a_recovered_check_does_not_reopen_one_that_finished_while_disconnected() {
+    let (mut core, _) = connected();
+    let accepted = wire::VerificationSummary {
+        verification_id: Id::from_random_bytes([0x55; 16]),
+        objective_id: Id::parse(O).unwrap(),
+        candidate_id: Id::parse(C).unwrap(),
+        command: vec!["make".into()],
+        state: wire::VerificationState::Running,
+        started_at: timestamp(),
+        output_tail: String::new(),
+        truncated: false,
+        provenance: wire::Provenance::ServiceObserved,
+        exit_code: None,
+        ended_at: None,
+    };
+    let mut finished = detail_at(5, "checked");
+    finished.verifications = vec![wire::VerificationSummary {
+        state: wire::VerificationState::Passed,
+        exit_code: Some(Counter::new(0)),
+        ended_at: Some(timestamp()),
+        ..accepted.clone()
+    }];
+    core.submit(Intent::Verify {
+        objective_id: oid(),
+        candidate_id: CandidateId::new(C),
+        argv: accepted.command.clone(),
+    });
+    core.on_link_lost();
+    let recover = core.on_welcome(epoch()).frames.last().unwrap().clone();
+    let mut state = PresentationState::new(ConnectionState::Connected);
+    state.apply(StoreUpdate::ObjectiveDetail(Box::new(convert::detail(
+        &finished,
+    ))));
+    let step = core.on_reply(ok(
+        &recover,
+        status(
+            OperationState::Completed,
+            Some(Outcome::Ok(Box::new(ReplyData::ReviewVerify(accepted)))),
+        ),
+    ));
+    assert_eq!(
+        names(&step),
+        ["objective.get"],
+        "the check's state is reloaded"
+    );
+    apply(&mut state, step);
+    assert_eq!(
+        state.detail(&oid()).unwrap().verifications[0].state,
+        VerificationState::Passed
+    );
 }

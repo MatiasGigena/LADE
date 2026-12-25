@@ -188,11 +188,11 @@ pub fn reply_effects(context: &Context, data: &ReplyData) -> Effects {
 /// The effects of a command outcome recovered after the connection dropped, when they differ
 /// from [`reply_effects`]; this is the one place that decides which recovered replies are stale.
 ///
-/// A saved or readdressed draft or an accepted input carries its record as it was when the
-/// command completed, while pages and events loaded since may already hold a later state of it,
-/// even at the same draft revision. That record is left out and reloaded from current service state instead.
-/// Every other outcome (`None`) is applied like a current reply: a deletion is final, and the
-/// store drops an Objective older than the one it already holds.
+/// A saved or readdressed draft, an accepted input or a started check carries its record as it
+/// was when the command completed, while pages and events loaded since may already hold a later
+/// state of it, even at the same draft revision. That record is left out and reloaded from
+/// current service state instead. Every other outcome (`None`) is applied like a current reply:
+/// a deletion is final, and the store drops an Objective older than the one it already holds.
 pub fn recovered_effects(context: &Context, data: &ReplyData) -> Option<Effects> {
     let mut effects = command_settled(context);
     match data {
@@ -206,6 +206,9 @@ pub fn recovered_effects(context: &Context, data: &ReplyData) -> Option<Effects>
             consumed_drafts(context, &objective_id, &mut effects);
             effects.follow_ups.push(Intent::LoadInputs { objective_id });
         }
+        ReplyData::ReviewVerify(check) => effects.follow_ups.push(refresh_objective(
+            &ObjectiveId::new(check.objective_id.as_str()),
+        )),
         _ => return None,
     }
     Some(effects)
