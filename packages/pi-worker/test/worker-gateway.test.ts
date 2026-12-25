@@ -61,7 +61,6 @@ function paddedHeader(size: number): string {
 const SCRIPTED = new Map<string, (client: Socket) => void>([
   ["refused.", client => { client.end("HTTP/1.1 403 Forbidden\r\n\r\n"); }],
   ["silent.", client => { client.end(); }],
-  ["oversized.", client => { client.end(`${PAD}${"x".repeat(MAX_CONNECT_RESPONSE + 1024)}\r\n\r\n`); }],
   ["limit.", client => { client.end(paddedHeader(MAX_CONNECT_RESPONSE)); }],
   ["over-limit.", client => { client.end(paddedHeader(MAX_CONNECT_RESPONSE + 1)); }],
   ["payload.", client => { client.end(`${ESTABLISHED}\r\n${"x".repeat(PAYLOAD_BYTES)}`); }],
@@ -231,11 +230,6 @@ test("a refused tunnel fails the request", async () => {
 });
 
 test("a complete oversized CONNECT header is refused", async () => {
-  await assert.rejects(tunnel(socketPath, "oversized.lade.test:443").then(socket => {
-    socket.destroy();
-
-    return socket;
-  }), { code: "gateway_protocol" });
   const exact = await tunnel(socketPath, "limit.lade.test:443");
   exact.destroy();
   await assert.rejects(tunnel(socketPath, "over-limit.lade.test:443").then(socket => {

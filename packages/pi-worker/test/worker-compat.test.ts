@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { FIXTURE_PROVIDER, FIXTURE_SWITCH } from "../src/worker/fixture.ts";
@@ -415,7 +415,6 @@ test("export writes the current branch; import restores conversation metadata on
   assert.ok(assistant(worker, after).some(line => line.includes("1 of 1 tool call(s) succeeded")));
   assert.equal(readFileSync(join(box.cwd, "proof.txt"), "utf8"), "here", "the imported session works in the Objective worktree");
   assert.equal((await command(worker, { op: "import", path: exportPath })).ok, false, "imports are read only from the import directory");
-  copyFileSync(exportPath, join(box.root, "unused.jsonl"));
 }));
 
 test("an import whose ids do not fit the protocol is refused and the session stays usable", () => withProfile(async (worker, box) => {
