@@ -3,7 +3,7 @@
 use super::{Lifecycle, Objective};
 use crate::domain::execution::ExecutionState;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Attention {
     NeedsAttention,
     ReadyForReview,
@@ -12,20 +12,7 @@ pub enum Attention {
     Archived,
 }
 
-impl Attention {
-    #[must_use]
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::NeedsAttention => "needs_attention",
-            Self::ReadyForReview => "ready_for_review",
-            Self::Working => "working",
-            Self::Idle => "idle",
-            Self::Archived => "archived",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Badge {
     Interrupted,
     Failed,
@@ -36,23 +23,6 @@ pub enum Badge {
     StaleTarget,
     Cancelled,
     CleanedUp,
-}
-
-impl Badge {
-    #[must_use]
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::Interrupted => "interrupted",
-            Self::Failed => "failed",
-            Self::DeliveryUncertain => "delivery_uncertain",
-            Self::StaleFeedback => "stale_feedback",
-            Self::VerificationFailed => "verification_failed",
-            Self::IntegrationConflict => "integration_conflict",
-            Self::StaleTarget => "stale_target",
-            Self::Cancelled => "cancelled",
-            Self::CleanedUp => "cleaned_up",
-        }
-    }
 }
 
 /// Facts the service observes outside the Objective record. Each is independent and read on its
@@ -243,29 +213,6 @@ mod tests {
     }
 
     #[test]
-    fn board_order_sorts_by_precedence() {
-        let mut board = vec![
-            Attention::Archived,
-            Attention::Idle,
-            Attention::Working,
-            Attention::ReadyForReview,
-            Attention::NeedsAttention,
-        ];
-        board.sort();
-        assert_eq!(
-            board,
-            vec![
-                Attention::NeedsAttention,
-                Attention::ReadyForReview,
-                Attention::Working,
-                Attention::Idle,
-                Attention::Archived
-            ]
-        );
-        assert_eq!(Attention::NeedsAttention.code(), "needs_attention");
-    }
-
-    #[test]
     fn closed_objectives_are_archived_whatever_the_facts_and_show_only_clean_up() {
         let all = AttentionFacts {
             delivery_uncertain: true,
@@ -331,36 +278,5 @@ mod tests {
             derive_attention(&starting, &changed).attention,
             Attention::Working
         );
-    }
-
-    #[test]
-    fn attention_and_badge_codes_are_distinct() {
-        let attention = [
-            Attention::NeedsAttention,
-            Attention::ReadyForReview,
-            Attention::Working,
-            Attention::Idle,
-            Attention::Archived,
-        ]
-        .map(Attention::code);
-        let badges = [
-            Badge::Interrupted,
-            Badge::Failed,
-            Badge::DeliveryUncertain,
-            Badge::StaleFeedback,
-            Badge::VerificationFailed,
-            Badge::IntegrationConflict,
-            Badge::StaleTarget,
-            Badge::Cancelled,
-            Badge::CleanedUp,
-        ]
-        .map(Badge::code);
-        for codes in [&attention[..], &badges[..]] {
-            for (index, code) in codes.iter().enumerate() {
-                assert!(!codes[..index].contains(code), "{code} repeated");
-                assert!(code.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'));
-            }
-        }
-        assert_eq!(Badge::StaleTarget.code(), "stale_target");
     }
 }
