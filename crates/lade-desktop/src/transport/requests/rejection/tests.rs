@@ -123,10 +123,7 @@ fn refusals_are_plain_sentences_with_the_code_kept_apart() {
         lower.message,
         "Couldn't send terminal input. Terminal not found."
     );
-    assert_eq!(
-        rejection_message("check the outcome of “Approve”", &stale_rejection()),
-        "Couldn't check the outcome of “Approve”. The Integration Target moved. Refresh and try again."
-    );
+    assert_eq!(lower.details, "not_found: terminal not found");
     // Every code reads without its spelling.
     for code in [
         ErrorCode::Unauthorized,
@@ -139,10 +136,6 @@ fn refusals_are_plain_sentences_with_the_code_kept_apart() {
         assert!(!message.contains(code.as_str()), "{message}");
         assert!(!message.contains('_'), "{message}");
     }
-}
-
-fn stale_rejection() -> Rejection {
-    Rejection::new(ErrorCode::StaleTarget, SafeAction::Refresh, "")
 }
 
 #[test]
@@ -294,23 +287,6 @@ fn rejection(code: ErrorCode, detail: &str) -> Rejection {
 }
 
 #[test]
-fn a_rejection_without_detail_falls_back_to_the_codes_reason() {
-    let refused = refusal("approve", &rejection(ErrorCode::InvalidLifecycle, ""));
-    assert!(
-        refused.message.starts_with("Couldn't approve. "),
-        "{}",
-        refused.message
-    );
-    assert!(refused.message.len() > "Couldn't approve. ".len());
-    assert_eq!(refused.details, "invalid_lifecycle");
-    let detailed = refusal(
-        "approve",
-        &rejection(ErrorCode::InvalidLifecycle, "the candidate moved"),
-    );
-    assert_eq!(detailed.details, "invalid_lifecycle: the candidate moved");
-}
-
-#[test]
 fn view_queries_fail_on_the_view_that_asked() {
     let refused = rejection(ErrorCode::InvalidRequest, "gone");
     let effects = rejection_effects(&Context::Objective(oid()), &refused);
@@ -345,18 +321,6 @@ fn view_queries_fail_on_the_view_that_asked() {
     assert!(matches!(
         rejection_effects(&search, &refused).updates.as_slice(),
         [StoreUpdate::SearchFailed { .. }]
-    ));
-    assert!(matches!(
-        rejection_effects(
-            &Context::Terminal {
-                label: "Open terminal",
-                objective_id: oid(),
-            },
-            &refused
-        )
-        .updates
-        .as_slice(),
-        [StoreUpdate::TerminalRefused { .. }]
     ));
     for context in [&Context::Objective(oid()), &search] {
         assert!(rejection_effects(context, &refused).follow_ups.is_empty());

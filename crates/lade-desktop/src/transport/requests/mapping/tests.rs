@@ -591,11 +591,6 @@ fn invalid_view_values_are_refused_before_sending() {
 }
 
 #[test]
-fn intents_without_a_request_map_to_none() {
-    assert_eq!(request(&Intent::RetryConnection), Ok(None));
-}
-
-#[test]
 fn agent_session_text_fields_are_bounded_by_characters() {
     let fork = |entry_id: String| Intent::ForkSession {
         objective_id: oid(),

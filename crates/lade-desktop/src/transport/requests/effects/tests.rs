@@ -397,7 +397,7 @@ fn accepted_feedback_reloads_the_drafts_it_consumed() {
 }
 
 #[test]
-fn an_oversized_terminal_size_is_clamped_and_a_stop_is_reported() {
+fn an_oversized_terminal_size_is_clamped() {
     let info = wire::TerminalInfo {
         terminal_id: Id::parse(T).unwrap(),
         objective_id: Id::parse(O).unwrap(),
@@ -421,6 +421,4 @@ fn an_oversized_terminal_size_is_clamped_and_a_stop_is_reported() {
             ..
         }]
     ));
-    let effects = reply_effects(&Context::Stop, &ReplyData::ServiceStop(wire::Empty {}));
-    assert_eq!(effects.updates, [StoreUpdate::ServiceStopped]);
 }

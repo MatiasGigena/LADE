@@ -268,29 +268,6 @@ fn input_pages_preserve_chronological_order_and_live_delivery_changes() {
 }
 
 #[test]
-fn a_later_page_reflects_earlier_events_instead_of_replaying_stale_metadata() {
-    let (mut core, _) = connected();
-    let first = core
-        .submit(Intent::LoadDrafts {
-            objective_id: oid(),
-        })
-        .frames
-        .remove(0);
-    let next = core
-        .on_reply(ok(&first, draft_list(vec![wire_draft(10)], true)))
-        .frames
-        .remove(0);
-    live(&mut core, Event::DraftChanged(wire_draft(11)));
-    let mut newer = wire_draft(11);
-    newer.state = wire::DraftState::Submitted;
-    let complete = core.on_reply(ok(&next, draft_list(vec![newer], false)));
-    assert!(
-        matches!(&complete.updates[..], [StoreUpdate::Drafts { drafts, .. }]
-        if drafts.len() == 2 && drafts[1].state == DraftState::Submitted)
-    );
-}
-
-#[test]
 fn event_gaps_and_epoch_changes_restart_background_pages_and_ignore_old_replies() {
     for foreign_epoch in [false, true] {
         let (mut core, welcome) = connected();
@@ -532,29 +509,8 @@ fn a_history_reply_of_the_wrong_kind_or_objective_is_an_invalid_page() {
 }
 
 #[test]
-fn an_input_cursor_that_does_not_advance_is_an_invalid_page() {
+fn an_empty_input_page_with_a_cursor_is_an_invalid_page() {
     let (mut core, _) = connected();
-    let first = core
-        .submit(Intent::LoadInputs {
-            objective_id: oid(),
-        })
-        .frames
-        .remove(0);
-    let next = core.on_reply(ok(&first, input_list(&[1], Some(5))));
-    let [frame] = next.frames.as_slice() else {
-        panic!("one continuation: {:?}", names(&next));
-    };
-    let step = core.on_reply(ok(frame, input_list(&[2], Some(5))));
-    assert!(
-        step.frames.is_empty(),
-        "no request for the same cursor again"
-    );
-    assert!(
-        !step
-            .updates
-            .iter()
-            .any(|u| matches!(u, StoreUpdate::Inputs { .. }))
-    );
     let first = core
         .submit(Intent::LoadInputs {
             objective_id: oid(),

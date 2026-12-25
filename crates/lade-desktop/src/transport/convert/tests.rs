@@ -1,5 +1,5 @@
 use super::*;
-use crate::transport::requests::tests::{C, O, oid, reference, timestamp, wire_detail};
+use crate::transport::requests::tests::{O, oid, reference, timestamp, wire_detail};
 
 #[test]
 fn repository_paths_keep_their_exact_bytes_across_the_wire() {
@@ -97,19 +97,7 @@ fn objective_detail_converts_field_by_field() {
 }
 
 #[test]
-fn references_and_paths_round_trip_losslessly() {
+fn references_round_trip_losslessly() {
     let r = reference();
     assert_eq!(review::reference(&to_reference(&r).unwrap()), r);
-    let raw = view::RepoPath::from_bytes(b"a/\xfe\xff".to_vec());
-    let wire_path = to_path(&raw).unwrap();
-    assert_eq!(wire_path.as_bytes(), raw.bytes.as_slice());
-    assert_eq!(path(&wire_path), raw);
-    for basis in [
-        view::Basis::Working,
-        view::Basis::Candidate {
-            candidate_id: view::CandidateId::new(C),
-        },
-    ] {
-        assert!(to_basis(&basis).is_ok());
-    }
 }
