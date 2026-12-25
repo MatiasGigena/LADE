@@ -242,7 +242,6 @@ pub fn disclosure(
     on_toggled: impl Fn(bool) + 'static,
 ) -> gtk::Box {
     let root = vbox(space::TIGHT);
-    root.add_css_class("disclosure");
     let toggle = gtk::ToggleButton::new();
     toggle.add_css_class("quiet");
     toggle.add_css_class("disclosure-toggle");
@@ -400,7 +399,6 @@ pub fn heading(text: &str, class: &str) -> gtk::Label {
 
 pub fn sign_text(sign: &str, text: &str) -> gtk::Box {
     let row = hbox(space::TIGHT);
-    row.add_css_class("status-text");
     row.set_valign(gtk::Align::Center);
     let sign_label = gtk::Label::new(Some(sign));
     sign_label.add_css_class("status-sign");
@@ -469,7 +467,6 @@ pub fn list_action_row(
     on_click: impl Fn(&gtk::Button) + 'static,
 ) -> gtk::Box {
     let row = vbox(0);
-    row.add_css_class("list-action");
     let button = gtk::Button::new();
     let child = label(text, &[]);
     button.set_child(Some(&child));

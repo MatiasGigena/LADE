@@ -199,7 +199,6 @@ fn byte_range(
 impl Viewer {
     pub fn new(controller: &Rc<Controller>) -> Rc<Self> {
         let root = vbox(0);
-        root.add_css_class("viewer");
 
         let toolbar = hbox(space::GROUP);
         toolbar.add_css_class("viewer-toolbar");
@@ -247,7 +246,6 @@ impl Viewer {
             .min_content_height(180)
             .overlay_scrolling(false)
             .build();
-        scroll.add_css_class("code-scroll");
         let message = vbox(space::GROUP);
         message.add_css_class("viewer-message");
         message.set_valign(gtk::Align::Start);

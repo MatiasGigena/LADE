@@ -221,7 +221,6 @@ pub fn text_field(
     max: i32,
 ) -> gtk::Box {
     let unit = vbox(space::TIGHT);
-    unit.add_css_class("text-field");
     unit.append(&label(label_text, &["field-label"]));
     set_accessible_label(view, label_text);
     unit.append(&placeholder_text(view, placeholder, min, max));

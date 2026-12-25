@@ -149,7 +149,6 @@ impl TerminalPane {
             .hexpand(true)
             .min_content_height(160)
             .build();
-        scroll.add_css_class("terminal-frame");
         let body = gtk::Stack::new();
         body.add_named(&empty, Some("empty"));
         body.add_named(&scroll, Some("terminal"));
