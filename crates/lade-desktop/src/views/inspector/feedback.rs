@@ -430,7 +430,6 @@ impl Inspector {
     }
 }
 
-/// Shows `status` on a draft's save-state label: its text, its details and its style.
 fn show_save_status(status_label: &gtk::Label, status: &SaveStatus) {
     status_label.set_text(&status.label());
     let details = match status {

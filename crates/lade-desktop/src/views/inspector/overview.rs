@@ -132,7 +132,6 @@ impl Inspector {
         }
     }
 
-    /// The Objective's intent and the command that edits it.
     fn render_intent(self: &Rc<Self>, detail: &ObjectiveDetail) {
         let intent = section("Intent");
         for (key, value) in [
@@ -167,7 +166,6 @@ impl Inspector {
         self.overview.append(&intent);
     }
 
-    /// The Objective's details rows in their disclosure.
     fn render_details(self: &Rc<Self>, detail: &ObjectiveDetail) {
         let rows = vbox(space::ITEM);
         for row in objective::details_rows(detail) {
