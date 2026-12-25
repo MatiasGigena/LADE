@@ -175,11 +175,49 @@ fn a_failed_import_entry_leaves_nothing_behind_and_uses_no_budget() {
 
     let report = import(&source, &profile).unwrap();
     assert_eq!(report.copied, ["skills/small"]);
-    assert_eq!(report.skipped, ["skills/big: file too large"]);
+    assert_eq!(report.skipped, ["skills/big: profile too large"]);
     assert!(!profile.join("skills/big").exists());
 
     blob.set_len(1).unwrap();
     let report = import(&source, &profile).unwrap();
     assert_eq!(report.copied, ["skills/big"]);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_import_skips_too_deep_entries_and_names_what_it_left_out_of_the_others() {
+    let dir = temp("import-whole");
+    let (source, profile) = (dir.join("pi"), dir.join("profile"));
+    let nested = |levels: usize| (0..levels).fold(PathBuf::new(), |path, _| path.join("d"));
+    for (name, levels) in [("deepest", MAX_DEPTH), ("too-deep", MAX_DEPTH + 1)] {
+        let last = source.join("skills").join(name).join(nested(levels));
+        fs::create_dir_all(&last).unwrap();
+        fs::write(last.join("file"), "x").unwrap();
+    }
+    let bin = source.join("extensions/tool/node_modules/.bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(source.join("extensions/tool/index.js"), "x").unwrap();
+    std::os::unix::fs::symlink("../a/cli.js", bin.join("a")).unwrap();
+    std::os::unix::fs::symlink("../b/cli.js", bin.join("b")).unwrap();
+
+    let report = import(&source, &profile).unwrap();
+    assert_eq!(report.copied, ["skills/deepest", "extensions/tool"]);
+    assert_eq!(
+        report.skipped,
+        [
+            "skills/too-deep: nested too deeply",
+            "extensions/tool: copied without 2 symbolic links or special files, \
+             such as node_modules/.bin/a",
+        ]
+    );
+    assert!(!profile.join("skills/too-deep").exists());
+
+    let snapshot = dir.join("snapshot");
+    materialize(&profile, &snapshot, |_, _| false).unwrap();
+    let last = Path::new("skills/deepest").join(nested(MAX_DEPTH));
+    assert!(
+        snapshot.join(last).join("file").is_file(),
+        "an imported skill reaches the session whole"
+    );
     fs::remove_dir_all(&dir).unwrap();
 }
