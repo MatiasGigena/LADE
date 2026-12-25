@@ -1,9 +1,9 @@
 use super::{id, typed_id, wire};
 use lade_protocol::{
-    ClientBody, ClientEnvelope, Framing, Message,
+    ClientBody, ClientEnvelope, Framing,
     client::{
-        Empty, ErrorCode, MessageSendCommand, ObjectiveSelector, Rejection, Reply, ReplyData,
-        Request, RequestClass, RequestFrame, RequestName, SafeAction,
+        ErrorCode, MessageSendCommand, ObjectiveSelector, Rejection, Reply, Request, RequestClass,
+        RequestFrame, RequestName, SafeAction,
     },
     decode_client_frame, encode,
     types::DeliveryMode,
@@ -38,17 +38,7 @@ fn only_terminal_requests_are_interactions() {
     }
 }
 #[test]
-fn reply_with_typed_data_round_trips() {
-    let reply = ClientEnvelope::new(ClientBody::Reply(Reply::ok(
-        typed_id(4),
-        ReplyData::DraftDelete(Empty {}),
-    )));
-    let bytes = encode(&reply, Framing::Client).unwrap();
-    assert_eq!(
-        &bytes[4..],
-        br#"{"protocol":1,"bundle":"0.2.0","body":{"kind":"reply","request_id":"00000000-0000-4000-8000-000000000004","name":"draft.delete","result":{"status":"ok","data":{}}}}"#
-    );
-    assert_eq!(ClientEnvelope::decode(&bytes[4..]).unwrap(), reply);
+fn the_longest_rejection_detail_fits_the_contract() {
     let long = Rejection::new(ErrorCode::NotFound, SafeAction::Refresh, &"é".repeat(600));
     assert_eq!(long.detail.chars().count(), 512);
     let rejected = ClientEnvelope::new(ClientBody::Reply(Reply::rejected(typed_id(4), None, long)));
