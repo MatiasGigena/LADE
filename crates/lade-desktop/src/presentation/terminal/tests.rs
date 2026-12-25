@@ -47,6 +47,21 @@ fn a_colour_reset_at_the_right_margin_preserves_pending_wrap() {
 }
 
 #[test]
+fn moving_the_cursor_with_an_escape_cancels_a_pending_wrap() {
+    let line = "x".repeat(20);
+    let s = screen(&format!("\x1b7{line}\x1b8Y"));
+    assert_eq!(
+        s.screen_lines()[..2],
+        [format!("Y{}", "x".repeat(19)), String::new()]
+    );
+    let s = screen(&format!("\r\n{line}\x1bMY"));
+    assert_eq!(
+        s.screen_lines()[..2],
+        [format!("{}Y", " ".repeat(19)), line]
+    );
+}
+
+#[test]
 fn positioning_regions_and_alternate_screen() {
     let s = screen("\x1b[3;4HX\x1b[1;1HY");
     assert_eq!(s.screen_lines()[2], "   X");

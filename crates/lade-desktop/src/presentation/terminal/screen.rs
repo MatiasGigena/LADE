@@ -266,6 +266,7 @@ impl Screen {
                 } else {
                     self.row = self.row.saturating_sub(1);
                 }
+                self.wrap_pending = false;
             }
             'c' => {
                 let (cols, rows) = (self.cols, self.rows);
@@ -426,6 +427,7 @@ impl Screen {
         let (row, col) = self.saved_cursor;
         self.row = row.min(self.rows - 1);
         self.col = col.min(self.cols - 1);
+        self.wrap_pending = false;
     }
 
     fn erase_display(&mut self, mode: usize) {
