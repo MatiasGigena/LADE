@@ -239,6 +239,36 @@ fn terminal_writes_only_in_scope_and_freeze_excludes_it() {
 }
 
 #[test]
+fn output_that_ends_inside_a_character_ends_with_a_replacement() {
+    let env = Env::new("svc-term-partial");
+    let _service = env.start(FakeLauncher::shared());
+    let mut client = env.connect();
+    let objective = started_objective(&env, &mut client, "Terminal partial character");
+    if !sandbox_works() {
+        return;
+    }
+    let term = open(&mut client, &objective);
+    input(
+        &mut client,
+        &term.terminal_id,
+        "printf 'cut\\342\\202'; exec sleep 1",
+    );
+    let mut seen = String::new();
+    loop {
+        let event = client.wait_event("the shell's last output", |e| match e {
+            Event::TerminalOutput(o) => o.terminal_id == term.terminal_id,
+            Event::TerminalClosed(c) => c.terminal_id == term.terminal_id,
+            _ => false,
+        });
+        match event {
+            Event::TerminalOutput(o) => seen.push_str(&o.data),
+            _ => break,
+        }
+    }
+    assert!(seen.ends_with("cut\u{fffd}"), "{seen:?}");
+}
+
+#[test]
 fn concurrent_opens_respect_the_per_objective_bound() {
     let env = Env::new("svc-term-bound");
     let service = env.start(FakeLauncher::shared());
