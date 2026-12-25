@@ -1,10 +1,13 @@
+use std::io::Read;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::PathBuf;
+use std::process::Command;
 use std::sync::mpsc::{self, Receiver};
 
 use lade_protocol::client::{Empty, Request};
 use lade_protocol::types::Capability;
 use lade_protocol::{FrameReader, FrameWriter};
+use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 
 use super::*;
 use crate::support::new_uuid;
@@ -277,5 +280,46 @@ fn a_wrong_capability_or_a_missing_hello_is_never_admitted() {
         served.inbound.try_recv().is_err(),
         "neither link reached the service"
     );
+    served.listener.stop();
+}
+
+/// Runs in a process of its own: the address-space limit that makes thread spawns fail would hit
+/// every other test of this binary.
+#[test]
+fn failed_link_thread_spawns_do_not_use_up_handshake_slots() {
+    const TEST: &str = "transport::tests::failed_link_thread_spawns_do_not_use_up_handshake_slots";
+    if std::env::var_os("LADE_TEST_SPAWN_LIMIT").is_none() {
+        let status = Command::new(std::env::current_exe().expect("test binary"))
+            .args([TEST, "--exact"])
+            .env("LADE_TEST_SPAWN_LIMIT", "1")
+            .env_remove("RUST_MIN_STACK")
+            .status()
+            .expect("run");
+        assert!(status.success());
+        return;
+    }
+    let mut served = served("spawn");
+    let limit = getrlimit(Resource::As);
+    let status = fs::read_to_string("/proc/self/status").expect("status");
+    let used_kib: u64 = status
+        .lines()
+        .find_map(|line| line.strip_prefix("VmSize:")?.strip_suffix("kB"))
+        .and_then(|size| size.trim().parse().ok())
+        .expect("VmSize");
+    // Enough for small allocations, too little for a 2 MiB thread stack.
+    let lowered = Rlimit {
+        current: Some((used_kib + 1024) * 1024),
+        ..limit
+    };
+    setrlimit(Resource::As, lowered).expect("lower");
+    let closed: Vec<bool> = (0..MAX_PENDING_HANDSHAKES)
+        .map(|_| {
+            let mut stream = UnixStream::connect(&served.socket).expect("connect");
+            stream.read(&mut [0]).is_ok_and(|n| n == 0)
+        })
+        .collect();
+    setrlimit(Resource::As, limit).expect("raise");
+    assert_eq!(closed, [true; MAX_PENDING_HANDSHAKES]);
+    hello(&served.socket);
     served.listener.stop();
 }

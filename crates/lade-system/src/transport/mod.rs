@@ -344,12 +344,13 @@ fn accept_loop<T: From<Inbound> + Send + 'static>(
         let conn = NEXT_CONN.fetch_add(1, Ordering::Relaxed);
         let capability = capability.to_owned();
         let tx = tx.clone();
-        let pending = Arc::clone(&pending);
+        let link_pending = Arc::clone(&pending);
         let writers = Arc::clone(writers);
         let spawned = thread::Builder::new()
             .name(format!("laded-conn-{conn}"))
-            .spawn(move || run_link(conn, &stream, &capability, &tx, &pending, &writers));
+            .spawn(move || run_link(conn, &stream, &capability, &tx, &link_pending, &writers));
         if spawned.is_err() {
+            pending.fetch_sub(1, Ordering::SeqCst);
             eprintln!("laded: could not start link thread");
         }
     }
