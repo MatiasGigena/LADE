@@ -3,8 +3,8 @@
 use super::intents::Intent;
 use crate::presentation::layout::Region;
 use crate::presentation::state::model::{
-    Basis, ChangeStatus, Load, ObjectiveId, Reference, ReferenceVersion, RepoPath, SearchResult,
-    SearchResultKind, SearchScope, Side,
+    Basis, ChangeList, ChangeStatus, Load, ObjectiveId, Reference, ReferenceVersion, RepoPath,
+    SearchResult, SearchResultKind, SearchScope, Side,
 };
 use crate::presentation::state::store::{
     Change, MainView, Reveal, ViewerContent, ViewerKey, ViewerMode,
@@ -113,17 +113,15 @@ impl Controller {
         let (basis, mode, side) = {
             let state = self.store.state();
             let ui = state.ui.per_objective.get(id).cloned().unwrap_or_default();
-            let deleted = state
-                .changes
-                .get(id)
-                .and_then(Load::loaded)
-                .and_then(|l| l.files.iter().find(|f| &f.path == path))
-                .is_some_and(|f| f.status == ChangeStatus::Deleted);
-            (
-                ui.basis,
-                ui.mode,
-                if deleted { Side::Old } else { Side::New },
-            )
+            let shown = state.viewer.key.as_ref();
+            let side = match state.changes.get(id).and_then(Load::loaded) {
+                Some(list) => listed_side(list, path),
+                // A refresh empties the list before it reopens the file.
+                None => shown
+                    .filter(|k| &k.objective_id == id && k.basis == ui.basis && &k.path == path)
+                    .map(|k| k.side),
+            };
+            (ui.basis, ui.mode, side.unwrap_or(Side::New))
         };
         self.store.update(|s| {
             s.viewer.key = Some(ViewerKey {
@@ -151,6 +149,28 @@ impl Controller {
                 offset: 0,
             },
         });
+    }
+
+    /// Reopens a full file once its Change Set arrives, if that shows it on the other side than
+    /// the one requested while the list was still loading.
+    pub(super) fn follow_changes(&self, id: &ObjectiveId) {
+        let path = {
+            let state = self.store.state();
+            let list = state.changes.get(id).and_then(Load::loaded);
+            state
+                .viewer
+                .key
+                .as_ref()
+                .filter(|k| &k.objective_id == id && k.mode == ViewerMode::FullFile)
+                .filter(|k| {
+                    list.and_then(|l| listed_side(l, &k.path))
+                        .is_some_and(|side| side != k.side)
+                })
+                .map(|k| k.path.clone())
+        };
+        if let Some(path) = path {
+            self.load_viewer(id, &path);
+        }
     }
 
     pub fn load_more(&self) {
@@ -342,6 +362,16 @@ impl Controller {
             before,
         });
     }
+}
+
+/// The side a full view of `path` shows: a deleted file only has its old one.
+fn listed_side(list: &ChangeList, path: &RepoPath) -> Option<Side> {
+    let file = list.files.iter().find(|f| &f.path == path)?;
+    Some(if file.status == ChangeStatus::Deleted {
+        Side::Old
+    } else {
+        Side::New
+    })
 }
 
 #[cfg(test)]

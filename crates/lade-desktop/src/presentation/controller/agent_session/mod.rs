@@ -69,6 +69,11 @@ impl Controller {
         {
             self.load_objective(&id);
         }
+        for change in changes {
+            if let Change::Changes(id) = change {
+                self.follow_changes(id);
+            }
+        }
     }
 
     /// Chooses a default provider, model and thinking level when the current choice is not in

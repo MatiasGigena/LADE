@@ -142,6 +142,59 @@ fn a_deleted_file_opens_on_its_old_side_and_each_mode_requests_its_projection() 
 }
 
 #[test]
+fn refreshing_a_deleted_file_asks_for_its_old_side_again() {
+    let (controller, sink, id) = main_selected();
+    let deleted = || changes(&id, &[("gone.rs", ChangeStatus::Deleted)]);
+    controller.store.apply(deleted());
+    controller.select_file(&RepoPath::utf8("gone.rs"));
+    controller.set_viewer_mode(ViewerMode::FullFile);
+    sink.intents.borrow_mut().clear();
+    controller.refresh_changes();
+    controller.store.apply(deleted());
+    let open = Intent::OpenFile {
+        objective_id: id.clone(),
+        basis: Basis::Working,
+        path: RepoPath::utf8("gone.rs"),
+        side: Side::Old,
+        offset: 0,
+    };
+    assert_eq!(
+        sink.intents.borrow().as_slice(),
+        [
+            Intent::LoadChanges {
+                objective_id: id.clone(),
+                basis: Basis::Working,
+            },
+            open,
+        ],
+        "opened once, on the side that exists"
+    );
+}
+
+#[test]
+fn a_change_set_that_shows_the_other_side_reopens_the_full_file() {
+    let (controller, sink, id) = main_selected();
+    controller.set_viewer_mode(ViewerMode::FullFile);
+    controller.select_file(&RepoPath::utf8("a.rs"));
+    let mut sides = Vec::new();
+    for status in [
+        ChangeStatus::Modified,
+        ChangeStatus::Deleted,
+        ChangeStatus::Deleted,
+        ChangeStatus::Added,
+    ] {
+        sink.intents.borrow_mut().clear();
+        controller.store.apply(changes(&id, &[("a.rs", status)]));
+        sides.push(match sink.intents.borrow().as_slice() {
+            [] => None,
+            [Intent::OpenFile { side, .. }] => Some(*side),
+            other => panic!("{other:?}"),
+        });
+    }
+    assert_eq!(sides, [None, Some(Side::Old), None, Some(Side::New)]);
+}
+
+#[test]
 fn more_of_a_file_is_requested_only_until_its_end() {
     let (controller, sink, id) = main_selected();
     controller.set_viewer_mode(ViewerMode::FullFile);
