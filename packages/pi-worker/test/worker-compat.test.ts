@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -494,6 +494,12 @@ function runCatalog(box: Sandbox, name: string, env: Record<string, string>): Js
 
   return record(JSON.parse(readFileSync(out, "utf8")));
 }
+
+test("the catalogue without an output path fails with its usage", () => {
+  const run = spawnSync(process.execPath, [join(dirname(WORKER), "catalog.ts")], { encoding: "utf8" });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /usage: catalog\.ts <out\.json>/);
+});
 
 test("the pinned compatibility manifest matches the SDK catalogue", () => {
   const box = sandbox();
