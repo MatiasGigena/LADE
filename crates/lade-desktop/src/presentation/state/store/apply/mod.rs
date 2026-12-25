@@ -202,12 +202,7 @@ impl PresentationState {
                 Some(_) => refusal_changes(objective_id, surface),
                 None => Vec::new(),
             },
-            StoreUpdate::AgentSession(update) => self
-                .agent_session
-                .apply(update)
-                .into_iter()
-                .map(Change::from)
-                .collect(),
+            StoreUpdate::AgentSession(update) => self.agent_session.apply(update),
             StoreUpdate::TerminalOpened {
                 objective_id,
                 terminal_id,

@@ -5,7 +5,7 @@ use std::cell::{Ref, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use super::agent_session::{AgentSessionChange, AgentSessionState};
+use super::agent_session::AgentSessionState;
 use super::drafts::DraftEditor;
 use super::model::{
     ActionSurface, Attention, ChangeList, ConnectionState, DraftId, DraftState, InputSummary, Load,
@@ -60,17 +60,6 @@ pub enum Change {
     DesktopAttention,
     /// The selected Objective is not among those the transport reloads after missed events.
     SelectionOutdated,
-}
-
-impl From<AgentSessionChange> for Change {
-    fn from(change: AgentSessionChange) -> Self {
-        match change {
-            AgentSessionChange::Catalog => Self::Catalog,
-            AgentSessionChange::Session(id) => Self::Session(id),
-            AgentSessionChange::Resources => Self::Resources,
-            AgentSessionChange::Dialogs => Self::Dialogs,
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

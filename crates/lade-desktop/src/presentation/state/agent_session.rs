@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
 use super::model::{ModelRef, ObjectiveId};
+use super::store::Change;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub enum ThinkingLevel {
@@ -547,24 +548,16 @@ pub enum AgentSessionUpdate {
     Choice(ModelChoice),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AgentSessionChange {
-    Catalog,
-    Session(ObjectiveId),
-    Resources,
-    Dialogs,
-}
-
 impl AgentSessionState {
-    pub fn apply(&mut self, update: AgentSessionUpdate) -> Vec<AgentSessionChange> {
+    pub fn apply(&mut self, update: AgentSessionUpdate) -> Vec<Change> {
         match update {
             AgentSessionUpdate::Catalog(catalog) => {
                 self.catalog = Some(catalog);
-                vec![AgentSessionChange::Catalog]
+                vec![Change::Catalog]
             }
             AgentSessionUpdate::Models { provider, models } => {
                 self.models.insert(provider, models);
-                vec![AgentSessionChange::Catalog]
+                vec![Change::Catalog]
             }
             AgentSessionUpdate::Session {
                 objective_id,
@@ -578,22 +571,22 @@ impl AgentSessionState {
                     return Vec::new();
                 }
                 self.sessions.insert(objective_id.clone(), session);
-                vec![AgentSessionChange::Session(objective_id)]
+                vec![Change::Session(objective_id)]
             }
             AgentSessionUpdate::Tree { objective_id, tree } => {
                 self.trees.insert(objective_id.clone(), tree);
-                vec![AgentSessionChange::Session(objective_id)]
+                vec![Change::Session(objective_id)]
             }
             AgentSessionUpdate::Inventory(inventory) => {
                 self.inventory = Some(inventory);
-                vec![AgentSessionChange::Resources]
+                vec![Change::Resources]
             }
             AgentSessionUpdate::DialogOpened(dialog) => {
                 if self.dialogs.iter().any(|d| d.ui_id == dialog.ui_id) {
                     return Vec::new();
                 }
                 self.dialogs.push(dialog);
-                vec![AgentSessionChange::Dialogs]
+                vec![Change::Dialogs]
             }
             AgentSessionUpdate::DialogClosed { ui_id } => {
                 let before = self.dialogs.len();
@@ -601,19 +594,19 @@ impl AgentSessionState {
                 if self.dialogs.len() == before {
                     Vec::new()
                 } else {
-                    vec![AgentSessionChange::Dialogs]
+                    vec![Change::Dialogs]
                 }
             }
             AgentSessionUpdate::Exported { objective_id, path } => {
                 self.exports.insert(objective_id.clone(), path);
-                vec![AgentSessionChange::Session(objective_id)]
+                vec![Change::Session(objective_id)]
             }
             AgentSessionUpdate::Choice(choice) => {
                 if self.choice == choice {
                     return Vec::new();
                 }
                 self.choice = choice;
-                vec![AgentSessionChange::Catalog]
+                vec![Change::Catalog]
             }
         }
     }
@@ -747,7 +740,7 @@ mod tests {
         };
         assert_eq!(
             state.apply(AgentSessionUpdate::DialogOpened(dialog.clone())),
-            [AgentSessionChange::Dialogs]
+            [Change::Dialogs]
         );
         assert!(
             state
@@ -756,7 +749,7 @@ mod tests {
         );
         assert_eq!(
             state.apply(AgentSessionUpdate::DialogClosed { ui_id: "u".into() }),
-            [AgentSessionChange::Dialogs]
+            [Change::Dialogs]
         );
         assert!(state.dialogs.is_empty());
     }
