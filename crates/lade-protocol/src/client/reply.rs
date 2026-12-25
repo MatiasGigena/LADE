@@ -55,7 +55,7 @@ enum RawResult {
 fn raw_result(data: Result<&ReplyData, &Rejection>) -> Result<RawResult, WireError> {
     Ok(match data {
         Ok(data) => RawResult::Ok {
-            data: data.data_value()?,
+            data: data.payload_value()?,
         },
         Err(r) => RawResult::Rejected {
             code: r.code,
