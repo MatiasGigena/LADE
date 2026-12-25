@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use lade_protocol::client::{ClientBody, ClientEnvelope, RequestFrame};
 use lade_protocol::types::{CONTROL_CAPABILITY_NAME, CONTROL_SOCKET_NAME, Id};
-use lade_protocol::{FrameReader, Framing, decode_client_frame, encode};
+use lade_protocol::{FrameReader, FrameWriter, Framing, decode_client_frame};
 
 use crate::support::accept::accept_client;
 use crate::support::fs::service_uid;
@@ -193,9 +193,7 @@ impl Outbound {
     }
 
     pub fn close(&self) {
-        let (lock, wake) = &*self.shared;
-        lock.lock().unwrap_or_else(PoisonError::into_inner).closing = true;
-        wake.notify_one();
+        self.close_with(None);
     }
 
     fn next(&self) -> Option<Vec<u8>> {
@@ -354,11 +352,6 @@ fn accept_loop<T: From<Inbound> + Send + 'static>(
     }
 }
 
-fn write_now(stream: &mut UnixStream, body: ClientBody) -> bool {
-    encode(&ClientEnvelope::new(body), Framing::Client)
-        .is_ok_and(|bytes| stream.write_all(&bytes).is_ok())
-}
-
 fn run_link<T: From<Inbound>>(
     conn: u64,
     stream: &UnixStream,
@@ -431,14 +424,13 @@ fn run_link<T: From<Inbound>>(
 fn handshake(stream: &UnixStream, capability: &str) -> Option<FrameReader<UnixStream>> {
     stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT)).ok()?;
     let mut reader = FrameReader::new(stream.try_clone().ok()?, Framing::Client);
-    let mut write = stream.try_clone().ok()?;
     let first = reader.read_frame().ok()??;
     if !matches!(decode_client_frame(&first).ok()?.body, ClientBody::Hello) {
         return None;
     }
-    if !write_now(&mut write, ClientBody::Hello) {
-        return None;
-    }
+    FrameWriter::new(stream, Framing::Client)
+        .write(&ClientEnvelope::new(ClientBody::Hello))
+        .ok()?;
     let second = reader.read_frame().ok()??;
     let ClientBody::Auth { capability: proof } = decode_client_frame(&second).ok()?.body else {
         return None;

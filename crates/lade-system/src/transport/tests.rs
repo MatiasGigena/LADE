@@ -6,7 +6,7 @@ use std::sync::mpsc::{self, Receiver};
 
 use lade_protocol::client::{Empty, Request};
 use lade_protocol::types::Capability;
-use lade_protocol::{FrameReader, FrameWriter};
+use lade_protocol::{FrameReader, FrameWriter, encode};
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 
 use super::*;
