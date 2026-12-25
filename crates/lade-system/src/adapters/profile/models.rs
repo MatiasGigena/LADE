@@ -12,6 +12,12 @@ use crate::adapters::providers::{built_in_provider, is_non_public};
 
 use super::{CUSTOM_VAR_PREFIX, MAX_MODELS_JSON};
 
+const MODEL_OVERRIDES: [&str; 3] = [
+    "modelOverrides",
+    "imageModelOverrides",
+    "classifierModelOverrides",
+];
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CustomProvider {
     pub id: String,
@@ -166,7 +172,16 @@ pub fn custom_providers(bytes: &[u8]) -> Result<Vec<CustomProvider>, String> {
                     .ok_or(format!("provider {id}: apiKey must be text"))?,
             )?;
         }
-        if let Some(headers) = config.get("headers") {
+        let models = config.get("models").and_then(Value::as_array);
+        let overrides = MODEL_OVERRIDES
+            .iter()
+            .filter_map(|field| config.get(*field)?.as_object());
+        let model_headers = models
+            .into_iter()
+            .flatten()
+            .chain(overrides.flat_map(|models| models.values()))
+            .filter_map(|model| model.get("headers"));
+        for headers in config.get("headers").into_iter().chain(model_headers) {
             let headers = headers
                 .as_object()
                 .ok_or(format!("provider {id}: headers must be an object"))?;

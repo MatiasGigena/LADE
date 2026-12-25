@@ -133,3 +133,31 @@ fn custom_providers_follow_the_trust_rules() {
         assert!(error.contains(why), "{bad}: {error}");
     }
 }
+
+#[test]
+fn per_model_headers_follow_the_provider_header_rules() {
+    for place in [
+        r#""models":[{"id":"ok"},{"id":"m","headers":{"k":"VALUE"}}]"#,
+        r#""modelOverrides":{"m":{"headers":{"k":"VALUE"}}}"#,
+        r#""imageModelOverrides":{"m":{"headers":{"k":"VALUE"}}}"#,
+        r#""classifierModelOverrides":{"m":{"headers":{"k":"VALUE"}}}"#,
+    ] {
+        let parse = |value| {
+            let provider = place.replace("VALUE", value);
+            custom_providers(
+                format!(r#"{{"providers":{{"p":{{"baseUrl":"https://h",{provider}}}}}}}"#)
+                    .as_bytes(),
+            )
+        };
+        assert!(parse("!cmd").unwrap_err().contains("shell"), "{place}");
+        assert!(
+            parse("$OPENAI_API_KEY").unwrap_err().contains("variable"),
+            "{place}"
+        );
+        assert_eq!(
+            parse("$LADE_PROVIDER_TEAM").unwrap()[0].vars,
+            ["LADE_PROVIDER_TEAM"],
+            "{place}"
+        );
+    }
+}
