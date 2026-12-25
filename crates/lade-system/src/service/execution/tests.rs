@@ -675,3 +675,30 @@ fn an_activity_item_whose_write_failed_is_written_by_the_next_flush() {
     harness.service.flush_activity();
     assert_eq!(stored_text(&harness, &item).as_deref(), Some("final text"));
 }
+
+#[test]
+fn streamed_text_continues_after_the_item_is_no_longer_held_in_memory() {
+    let mut harness = Harness::new("execution-activity-pause");
+    let (_, oid) = running(&mut harness, "Activity pause");
+    let (_, other) = harness.create_objective("Other");
+    let item = Id::from_random_bytes([10; 16]);
+    harness.worker_event(oid, assistant_item(&item, "before"));
+    harness.service.flush_activity();
+    // What the flush does to an item untouched for a minute.
+    harness.service.live = activity::LiveActivity::default();
+    harness.take_events();
+
+    harness.service.activity_delta(other, &item, " ignored");
+    harness.service.activity_delta(oid, &item, " after");
+    harness.service.flush_deltas();
+    harness.service.flush_activity();
+    let events = harness.take_events();
+    assert!(
+        matches!(events.as_slice(), [Event::ActivityDelta(d)] if d.append_text == " after"),
+        "{events:?}"
+    );
+    assert_eq!(
+        stored_text(&harness, &item).as_deref(),
+        Some("before after")
+    );
+}
