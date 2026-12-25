@@ -1,6 +1,6 @@
 # Selected graphical client: GTK4 native
 
-**Status: approved decision, since implemented** as `crates/lade-desktop`; open gates are in [acceptance status](../implementation/acceptance-status.md). The maintainer explicitly selected **“Yes—select GTK4 native”** after reviewing the minimal comparison and styling implications. This supersedes the earlier provisional recommendation, not its evidence limitations.
+**Status: approved decision, since implemented** as `crates/lade-desktop`; open gates are in [acceptance status](../implementation/acceptance-status.md), and the accepted resource and latency targets in [performance budgets](performance-budgets.md). The maintainer explicitly selected **“Yes—select GTK4 native”** after reviewing the minimal comparison and styling implications. This supersedes the earlier provisional recommendation, not its evidence limitations.
 
 ## Decision
 
@@ -25,13 +25,3 @@ The published minimal GTK4/Tauri comparison report retained three foreground run
 Retain the tradeoffs: Tauri had steadier recorded input scheduling proxies and lower post-workload idle CPU. Those proxies are not actual compositor presentation latency. The clients had different C/Rust host implementations, plain text rather than a rich diff widget, no real service/workers, and only a small AT-SPI/typing check—not Orca speech or full accessibility. Future production costs cannot be copied from the miniature. No prototype source is promoted into the application by this decision.
 
 The earlier SDK seam and semantic extension UI findings remain adapter handoff evidence, not complete product conformance.
-
-## Open and exact next step
-
-The client planning decision is resolved. After selecting GTK4, the maintainer explicitly approved the [provisional engineering targets and I/R evidence handoff](performance-budgets.md). The service/worker allocations, actual presentation and complete accessibility remain unverified; target acceptance is not production authorization.
-
-**The release-boundary handoff is now accepted**, not another client bake-off. The published resolution ratifies exact context retention, strict-stale batches, draft/save/close behavior, minimum comparison, diagnostics/storage/resource policies, comprehension evaluation and all [implementation/release gate ownership](implementation-readiness.md). The maintainer approved closing the release boundary and the decision map without authorizing production implementation.
-
-Next is separately authorized implementation planning: instantiate concrete protocols/defaults before each code boundary, including approved and enforced hard limits before untrusted execution. The first GTK4 component increment must establish native text/diff, keyboard/Orca/scale feasibility before committing to the rich control; integrated/load/installed validation follows at its explicit boundary. No runtime gate is passed by planning closure.
-
-A future implementation slice should be small and follow existing domain/workflow boundaries. It is not authorized merely because the toolkit is now selected.

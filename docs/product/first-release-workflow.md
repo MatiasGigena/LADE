@@ -1,6 +1,6 @@
 # First-release collaboration workflow
 
-Status: approved product requirements, the release boundary's accepted feedback/reference/draft/comparison policies and derivations of existing contracts, with remaining technical proposals explicitly labeled below. No implemented capability is claimed. See the [vision](vision.md), [UI principles](ui-principles.md), and [readiness gates](../planning/implementation-readiness.md).
+Status: approved product requirements, the release boundary's accepted feedback/reference/draft/comparison policies and derivations of existing contracts, with remaining technical proposals explicitly labeled below. This document states requirements, not what is built: [acceptance status](../implementation/acceptance-status.md) and [known limitations](../implementation/limitations.md) record that. See the [vision](vision.md), [UI principles](ui-principles.md), and [readiness gates](../planning/implementation-readiness.md).
 
 ## Authority and lifecycle sources
 
