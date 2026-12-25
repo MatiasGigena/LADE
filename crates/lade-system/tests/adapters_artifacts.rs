@@ -13,7 +13,14 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 
 use adapters_support::TempDir;
-use lade_system::adapters::artifacts::{ArtifactDigest, ArtifactError, ArtifactIo, ArtifactStore};
+use lade_core::domain::inspection::ArtifactDigest;
+use lade_system::adapters::artifacts::{ArtifactError, ArtifactIo, ArtifactStore};
+use lade_system::support::hex;
+use sha2::{Digest as _, Sha256};
+
+fn digest_of(bytes: &[u8]) -> ArtifactDigest {
+    ArtifactDigest::parse(&hex(&Sha256::digest(bytes))).unwrap()
+}
 
 fn mode(path: &Path) -> u32 {
     fs::metadata(path).unwrap().permissions().mode() & 0o777
@@ -29,10 +36,10 @@ fn publishes_content_addressed_private_immutable_files() {
     let store = store(&tmp);
     let digest = store.put(b"abc").unwrap();
     assert_eq!(
-        digest.to_hex(),
+        digest.hex(),
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     );
-    assert_eq!(ArtifactDigest::parse(&digest.to_hex()).unwrap(), digest);
+    assert_eq!(ArtifactDigest::parse(digest.hex()).unwrap(), digest);
     let path = store.path_of(&digest);
     assert_eq!(
         path,
@@ -58,7 +65,7 @@ fn publishes_content_addressed_private_immutable_files() {
         .map(|i| u8::try_from(i * 7 % 256).unwrap())
         .collect();
     let big_digest = store.put_reader(&mut &big[..]).unwrap();
-    assert_eq!(big_digest, ArtifactDigest::of(&big));
+    assert_eq!(big_digest, digest_of(&big));
     let mut assembled = Vec::new();
     let mut offset = 0;
     loop {
@@ -73,7 +80,7 @@ fn publishes_content_addressed_private_immutable_files() {
     assert_eq!(assembled, big);
     assert!(store.verify(&big_digest).unwrap());
 
-    let missing = ArtifactDigest::of(b"missing");
+    let missing = digest_of(b"missing");
     assert!(!store.contains(&missing));
     assert!(matches!(
         store.read_page(&missing, 0, 10),
@@ -150,7 +157,7 @@ fn injected_faults_leave_prior_artifacts_and_no_partial_publication() {
             other => panic!("{fault:?}: expected failure, got {other:?}"),
         }
         let healthy = ArtifactStore::open(&root, &tmp_dir).unwrap();
-        let new = ArtifactDigest::of(payload);
+        let new = digest_of(payload);
         assert!(
             !healthy.contains(&new),
             "{fault:?}: partial artifact published"
@@ -205,7 +212,7 @@ fn publication_retries_do_not_bypass_directory_sync_failures() {
             );
         }
         let healthy = ArtifactStore::open(&root, &tmp_dir).unwrap();
-        assert_eq!(healthy.put(payload).unwrap(), ArtifactDigest::of(payload));
-        assert!(healthy.verify(&ArtifactDigest::of(payload)).unwrap());
+        assert_eq!(healthy.put(payload).unwrap(), digest_of(payload));
+        assert!(healthy.verify(&digest_of(payload)).unwrap());
     }
 }

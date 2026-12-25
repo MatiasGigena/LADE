@@ -108,9 +108,7 @@ pub fn artifact_rejection(detail: &'static str) -> impl Fn(ArtifactError) -> Rej
                 SafeAction::None,
                 &format!("{detail} ({kind})"),
             ),
-            ArtifactError::Io { .. } | ArtifactError::InvalidDigest | ArtifactError::Corrupt => {
-                durability_failure(detail)
-            }
+            ArtifactError::Io { .. } | ArtifactError::Corrupt => durability_failure(detail),
         }
     }
 }

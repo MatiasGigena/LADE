@@ -2,6 +2,7 @@
 //! lists, file content, diffs and search results, each sized to fit one wire frame.
 
 use lade_core::domain::ids::GitId;
+use lade_core::domain::inspection::ArtifactDigest;
 use lade_protocol::client::{
     ChangeList, ChangeStatus, ChangedFile, ContentNotice, ContentNoticeKind, DiffGetQuery,
     DiffHunk, DiffLine, DiffLineKind, FileContent, FileDiff, FileEncoding, FileReadQuery,
@@ -11,7 +12,7 @@ use lade_protocol::client::{
 use lade_protocol::json_len;
 use lade_protocol::types::{Counter, Digest};
 
-use crate::adapters::artifacts::{ArtifactDigest, ArtifactStore, MAX_ARTIFACT_PAGE};
+use crate::adapters::artifacts::{ArtifactStore, MAX_ARTIFACT_PAGE};
 use crate::adapters::git::{self, GrepQuery, LineKind, ObjectKind, Repository};
 use crate::storage::CaptureRow;
 
@@ -233,7 +234,7 @@ pub(super) fn chunk_page(
         Some(valid[..end].to_string())
     };
     Ok(FileContent {
-        artifact_digest: Digest::parse(digest.to_hex())
+        artifact_digest: Digest::parse(digest.hex())
             .map_err(|_| invalid("the content digest is not canonical"))?,
         total_bytes: Counter::new(page.total_bytes),
         offset: Counter::new(page.offset),
@@ -254,7 +255,7 @@ pub(super) fn retain(artifacts: &ArtifactStore, bytes: &[u8]) -> Result<Digest, 
     let digest = artifacts
         .put(bytes)
         .map_err(artifact_rejection("content could not be retained"))?;
-    Digest::parse(digest.to_hex()).map_err(|_| invalid("the content digest is not canonical"))
+    Digest::parse(digest.hex()).map_err(|_| invalid("the content digest is not canonical"))
 }
 
 pub(super) fn read_file(

@@ -96,7 +96,7 @@ pub fn verify(input: &VerifyInput) -> VerifyOut {
             .artifacts
             .put(message.as_bytes())
             .ok()
-            .map(|d| d.to_hex()),
+            .map(|d| d.hex().to_owned()),
         truncated: false,
         tail: message.to_string(),
     };
@@ -179,7 +179,7 @@ fn run_verification(input: &VerifyInput, tools: &SandboxTools) -> Result<VerifyO
             .artifacts
             .put(&outcome.output_tail)
             .ok()
-            .map(|d| d.to_hex()),
+            .map(|d| d.hex().to_owned()),
         truncated: outcome.truncated,
         tail: tail_text(&outcome.output_tail),
     })

@@ -20,7 +20,6 @@ use lade_protocol::client::{
 use lade_protocol::types::{Counter, Id};
 use lade_protocol::{Framing, MAX_FRAME, encode, json_len};
 
-use crate::adapters::artifacts::ArtifactDigest;
 use crate::storage;
 
 use super::capture::CapturePurpose;
@@ -215,9 +214,8 @@ impl Service {
                 }
             }
         }
-        let digest = ArtifactDigest::parse(reference.artifact_digest().hex())
-            .map_err(|_| invalid("invalid artifact digest"))?;
-        if !self.artifacts.contains(&digest) {
+        let digest = reference.artifact_digest();
+        if !self.artifacts.contains(digest) {
             return Err(Rejection::new(
                 ErrorCode::NotFound,
                 SafeAction::None,
@@ -228,7 +226,7 @@ impl Service {
         let page = self
             .artifacts
             .read_page(
-                &digest,
+                digest,
                 range.start(),
                 usize::try_from(range.byte_len()).unwrap_or(usize::MAX),
             )

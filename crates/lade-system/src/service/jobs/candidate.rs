@@ -223,7 +223,7 @@ pub fn freeze(input: &FreezeInput) -> Result<FreezeOut, Rejection> {
         tree,
         target,
         counts: counts(&files),
-        manifest_digest: digest.to_hex(),
+        manifest_digest: digest.hex().to_owned(),
         changed: again != captured,
     })
 }
@@ -274,7 +274,7 @@ pub fn refresh(input: &RefreshInput) -> Result<RefreshOut, Rejection> {
                 tree: tree.clone(),
                 target,
                 counts: counts(&files),
-                manifest_digest: digest.to_hex(),
+                manifest_digest: digest.hex().to_owned(),
             })
         }
     }
