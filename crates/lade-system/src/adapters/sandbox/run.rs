@@ -1,14 +1,14 @@
 use std::collections::VecDeque;
 use std::io::{self, Read};
 use std::os::unix::process::CommandExt;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::{SandboxCommand, find_program};
-use crate::support::process::wait_until;
+use super::SandboxCommand;
+use crate::support::process::{kill_group, wait_until};
 
 const DRAIN_GRACE: Duration = Duration::from_secs(2);
 /// How often a run checks whether it was asked to stop.
@@ -139,20 +139,10 @@ pub fn run_bounded_with(
     })
 }
 
-fn kill_group(pgid: u32) {
-    if let Some(kill) = find_program("kill") {
-        let _ = Command::new(kill)
-            .env_clear()
-            .args(["-s", "KILL", "--", &format!("-{pgid}")])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use std::process::Command;
+
     use super::*;
 
     fn sh(script: &str) -> Command {

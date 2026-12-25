@@ -8,11 +8,9 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use rustix::process::{Pid, Signal, kill_process_group};
-
 use super::credentials::Secret;
 use crate::adapters::sandbox::find_program;
-use crate::support::process::wait_until;
+use crate::support::process::{kill_group, wait_until};
 
 pub const SERVICE: &str = "lade";
 pub const LOOKUP_TIMEOUT: Duration = Duration::from_secs(5);
@@ -328,9 +326,7 @@ fn wait_or_kill(child: &mut Child, deadline: Instant) -> Option<ExitStatus> {
     if let Ok(Some(status)) = wait_until(child, deadline) {
         return Some(status);
     }
-    if let Some(group) = i32::try_from(child.id()).ok().and_then(Pid::from_raw) {
-        let _ = kill_process_group(group, Signal::KILL);
-    }
+    kill_group(child.id());
     let _ = child.kill();
     let _ = child.wait();
     None
