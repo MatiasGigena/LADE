@@ -7,7 +7,7 @@ use crate::presentation::state::model::DraftState;
 use crate::transport::core::tests::*;
 use crate::transport::core::*;
 use crate::transport::requests::tests::{
-    epoch, event, input_summary, oid, snapshot_data, wire_draft,
+    epoch, event, input_summary, oid, reference, snapshot_data, wire_draft,
 };
 
 #[test]
@@ -117,18 +117,8 @@ fn failed_later_draft_page_keeps_local_text_and_requires_a_fresh_reconciliation(
 #[test]
 fn disconnect_restarts_both_collections_and_ignores_old_continuations() {
     let (mut core, _) = connected();
-    let first_d = core
-        .submit(Intent::LoadDrafts {
-            objective_id: oid(),
-        })
-        .frames
-        .remove(0);
-    let first_i = core
-        .submit(Intent::LoadInputs {
-            objective_id: oid(),
-        })
-        .frames
-        .remove(0);
+    let first_d = load_drafts(&mut core);
+    let first_i = load_inputs(&mut core);
     let next_d = core
         .on_reply(ok(&first_d, draft_list(vec![wire_draft(10)], true)))
         .frames
@@ -179,12 +169,7 @@ fn disconnect_restarts_both_collections_and_ignores_old_continuations() {
 #[test]
 fn draft_completion_preserves_same_revision_events_additions_and_successful_deletions() {
     let (mut core, _) = connected();
-    let first = core
-        .submit(Intent::LoadDrafts {
-            objective_id: oid(),
-        })
-        .frames
-        .remove(0);
+    let first = load_drafts(&mut core);
     let next = core
         .on_reply(ok(
             &first,
@@ -225,12 +210,7 @@ fn draft_completion_preserves_same_revision_events_additions_and_successful_dele
 #[test]
 fn input_pages_preserve_chronological_order_and_live_delivery_changes() {
     let (mut core, _) = connected();
-    let first = core
-        .submit(Intent::LoadInputs {
-            objective_id: oid(),
-        })
-        .frames
-        .remove(0);
+    let first = load_inputs(&mut core);
     assert!(
         core.submit(Intent::LoadInputs {
             objective_id: oid()
@@ -272,18 +252,8 @@ fn event_gaps_and_epoch_changes_restart_background_pages_and_ignore_old_replies(
     for foreign_epoch in [false, true] {
         let (mut core, welcome) = connected();
         core.on_reply(ok(&welcome.frames[0], snapshot_data(10)));
-        let first = core
-            .submit(Intent::LoadDrafts {
-                objective_id: oid(),
-            })
-            .frames
-            .remove(0);
-        let first_i = core
-            .submit(Intent::LoadInputs {
-                objective_id: oid(),
-            })
-            .frames
-            .remove(0);
+        let first = load_drafts(&mut core);
+        let first_i = load_inputs(&mut core);
         let old = core
             .on_reply(ok(&first, draft_list(vec![wire_draft(10)], true)))
             .frames
@@ -330,12 +300,7 @@ fn event_gaps_and_epoch_changes_restart_background_pages_and_ignore_old_replies(
 fn malformed_or_unsendable_continuations_fail_without_publishing_partial_history() {
     for unsendable in [false, true] {
         let (mut core, _) = connected();
-        let first = core
-            .submit(Intent::LoadInputs {
-                objective_id: oid(),
-            })
-            .frames
-            .remove(0);
+        let first = load_inputs(&mut core);
         let next = core
             .on_reply(ok(&first, input_list(&[10], Some(1))))
             .frames
@@ -426,12 +391,7 @@ fn disconnect_during_deferred_save_keeps_text_and_reenables_saving_after_complet
 #[test]
 fn complete_history_has_no_total_record_quota() {
     let (mut core, _) = connected();
-    let mut frame = core
-        .submit(Intent::LoadInputs {
-            objective_id: oid(),
-        })
-        .frames
-        .remove(0);
+    let mut frame = load_inputs(&mut core);
     let mut expected = Vec::new();
     for page in 0..4_u64 {
         let inputs = (0..200_u64)
@@ -475,12 +435,7 @@ fn complete_history_has_no_total_record_quota() {
 #[test]
 fn a_history_reply_of_the_wrong_kind_or_objective_is_an_invalid_page() {
     let (mut core, _) = connected();
-    let list = core
-        .submit(Intent::LoadDrafts {
-            objective_id: oid(),
-        })
-        .frames
-        .remove(0);
+    let list = load_drafts(&mut core);
     let step = core.on_reply(ok(&list, input_list(&[1], None)));
     assert!(
         !step
@@ -489,12 +444,7 @@ fn a_history_reply_of_the_wrong_kind_or_objective_is_an_invalid_page() {
             .any(|u| matches!(u, StoreUpdate::Drafts { .. })),
         "nothing published from a mismatched reply"
     );
-    let list = core
-        .submit(Intent::LoadInputs {
-            objective_id: oid(),
-        })
-        .frames
-        .remove(0);
+    let list = load_inputs(&mut core);
     let ReplyData::InputsList(mut foreign) = input_list(&[1], None) else {
         unreachable!()
     };
@@ -511,12 +461,7 @@ fn a_history_reply_of_the_wrong_kind_or_objective_is_an_invalid_page() {
 #[test]
 fn an_empty_input_page_with_a_cursor_is_an_invalid_page() {
     let (mut core, _) = connected();
-    let first = core
-        .submit(Intent::LoadInputs {
-            objective_id: oid(),
-        })
-        .frames
-        .remove(0);
+    let first = load_inputs(&mut core);
     let step = core.on_reply(ok(&first, input_list(&[], Some(1))));
     assert!(
         step.frames.is_empty(),

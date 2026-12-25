@@ -7,11 +7,10 @@ use super::*;
 use crate::presentation::controller::intents::StartPoint;
 use crate::presentation::state::model::Basis;
 use crate::presentation::state::model::{
-    ArtifactDigest, CaptureId, DeliveryMode, DraftId, Intent as ObjectiveIntent, Reference,
-    ReferenceVersion, RepoPath, Side, WorkspaceId,
+    DeliveryMode, DraftId, Intent as ObjectiveIntent, WorkspaceId,
 };
 use crate::transport::requests::tests::{
-    O, epoch, event, input_summary, oid, snapshot_data, wire_detail,
+    O, epoch, event, input_summary, oid, reference, snapshot_data, wire_detail,
 };
 
 pub(super) fn ids() -> impl FnMut() -> Id + Send + 'static {
@@ -270,21 +269,6 @@ fn foreign_epoch_event_resyncs() {
     assert!(names(&core.on_event(frame)).contains(&"snapshot"));
 }
 
-pub(super) fn reference() -> Reference {
-    Reference {
-        artifact_digest: ArtifactDigest::new("a".repeat(64)),
-        path: RepoPath::utf8("hello.txt"),
-        version: ReferenceVersion::Working {
-            capture_id: CaptureId::new("6b1c2d3e-4f50-4a61-8b72-839405a6b7c8"),
-        },
-        side: Side::New,
-        byte_start: 0,
-        byte_end: 2,
-        selected_text: "hi".into(),
-        line_hint: Some(1),
-    }
-}
-
 #[test]
 fn draft_saves_wait_for_drafts_list_on_each_connection() {
     let (mut core, _) = connected();
@@ -391,6 +375,22 @@ fn replies_to_unknown_requests_are_ignored() {
         ReplyData::DraftDelete(Empty {}),
     ));
     assert!(step.updates.is_empty() && step.frames.is_empty());
+}
+
+/// Asks for the drafts of [`oid`] and returns the request frame.
+pub(super) fn load_drafts(core: &mut Core) -> RequestFrame {
+    let objective_id = oid();
+    core.submit(Intent::LoadDrafts { objective_id })
+        .frames
+        .remove(0)
+}
+
+/// Asks for the inputs of [`oid`] and returns the request frame.
+pub(super) fn load_inputs(core: &mut Core) -> RequestFrame {
+    let objective_id = oid();
+    core.submit(Intent::LoadInputs { objective_id })
+        .frames
+        .remove(0)
 }
 
 pub(super) fn draft_list(drafts: Vec<wire::Draft>, more: bool) -> ReplyData {

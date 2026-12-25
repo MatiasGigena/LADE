@@ -11,7 +11,7 @@ use crate::presentation::state::store::PresentationState;
 use crate::transport::core::tests::*;
 use crate::transport::core::*;
 use crate::transport::requests::tests::{
-    C, O, epoch, input_summary, oid, timestamp, wire_detail, wire_draft,
+    C, O, epoch, input_summary, oid, reference, timestamp, wire_detail, wire_draft,
 };
 
 #[test]
@@ -88,22 +88,8 @@ fn lost_command_reply_is_recovered_with_the_same_operation_id() {
 #[test]
 fn unknown_operation_is_reported_not_resent() {
     let (mut core, _) = connected();
-    core.submit(send_message());
-    core.on_link_lost();
-    let step = core.on_welcome(epoch());
-    let recover = step
-        .frames
-        .iter()
-        .find(|f| f.request.name() == wire::RequestName::OperationGet)
-        .unwrap()
-        .clone();
-    let step = core.on_reply(ok(
-        &recover,
-        ReplyData::OperationGet(OperationStatus {
-            state: OperationState::Unknown,
-            outcome: None,
-        }),
-    ));
+    let recover = recovering(&mut core);
+    let step = core.on_reply(ok(&recover, status(OperationState::Unknown, None)));
     assert!(!names(&step).contains(&"message.send"));
     assert!(step.updates.iter().any(
         |u| matches!(u, StoreUpdate::Notice(n) if n.message.contains("did not reach the service"))
@@ -113,17 +99,8 @@ fn unknown_operation_is_reported_not_resent() {
 #[test]
 fn running_operation_is_rechecked_on_tick() {
     let (mut core, _) = connected();
-    core.submit(send_message());
-    core.on_link_lost();
-    let step = core.on_welcome(epoch());
-    let recover = step.frames.last().unwrap().clone();
-    let step = core.on_reply(ok(
-        &recover,
-        ReplyData::OperationGet(OperationStatus {
-            state: OperationState::Pending,
-            outcome: None,
-        }),
-    ));
+    let recover = recovering(&mut core);
+    let step = core.on_reply(ok(&recover, status(OperationState::Pending, None)));
     assert!(!names(&step).contains(&"operation.get"));
     assert_eq!(names(&core.tick()), ["operation.get"]);
     assert!(core.tick().frames.is_empty());
@@ -175,12 +152,7 @@ fn recovered_historical_outcomes_do_not_override_newer_paginated_drafts_or_input
     core.submit(Intent::LoadObjective {
         objective_id: oid(),
     });
-    let list = core
-        .submit(Intent::LoadDrafts {
-            objective_id: oid(),
-        })
-        .frames
-        .remove(0);
+    let list = load_drafts(&mut core);
     core.on_reply(ok(&list, draft_list(vec![], false)));
     let historical = wire_draft(10);
     let saved = save_first_revision(&mut core, &historical);
@@ -505,12 +477,7 @@ fn retry_sends(state: &mut PresentationState) -> bool {
 #[test]
 fn a_save_that_never_reached_the_service_can_be_retried_on_an_unfocused_objective() {
     let (mut core, _) = connected();
-    let list = core
-        .submit(Intent::LoadDrafts {
-            objective_id: oid(),
-        })
-        .frames
-        .remove(0);
+    let list = load_drafts(&mut core);
     let draft = wire_draft(10);
     core.on_reply(ok(&list, draft_list(vec![draft.clone()], false)));
     let (mut state, save) = saving_editor(&draft);
