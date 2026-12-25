@@ -149,7 +149,7 @@ provider's reviewed host.
 
 ## Protocol and generations
 
-New client requests (additive to v1): `models.list`, `session.tree`, `resources.list` (queries);
+Client requests: `models.list`, `session.tree`, `resources.list` (queries);
 `session.navigate`, `session.fork`, `session.import`, `session.export`, `session.compact`, `session.reload`,
 `session.configure`, `resource.decide`, `profile.import`, `ui.respond` (mutating). Events: `session.changed`,
 `ui.request`, `ui.closed`, `resources.changed`. Worker bodies: `session.command`, `ui.respond` (service → worker);

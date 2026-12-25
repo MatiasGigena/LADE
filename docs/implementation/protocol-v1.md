@@ -117,7 +117,7 @@ Bodies (`ClientBody`): `hello` (both; version declaration, never authentication)
 | `terminal.resize` | interaction | `TerminalResizeCommand {terminal_id, cols, rows}` | `Empty` |
 | `terminal.close` | interaction | `TerminalSelector {terminal_id}` | `Empty` |
 
-`SessionInfo` and `ExecutionStartCommand` gained an optional `thinking` (`ThinkingLevel`: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`). The IMP-011 rows are additive: no existing name, field or variant changed meaning. `SessionState {objective_id, generation, reason: SessionChangeReason, model, thinking, session_id?, association_revision?, pi_session_id?, leaf_id?}`: `generation` is the worker's pi session generation, and a `fork` or `import` reason comes with a new LADE `session_id` and association revision (input for the previous session is refused as `stale_association`). Semantics and trust rules: [pi-compatibility.md](pi-compatibility.md).
+`SessionInfo` and `ExecutionStartCommand` have an optional `thinking` (`ThinkingLevel`: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`). `SessionState {objective_id, generation, reason: SessionChangeReason, model, thinking, session_id?, association_revision?, pi_session_id?, leaf_id?}`: `generation` is the worker's pi session generation, and a `fork` or `import` reason comes with a new LADE `session_id` and association revision (input for the previous session is refused as `stale_association`). Semantics and trust rules: [pi-compatibility.md](pi-compatibility.md).
 
 Events: `objective.changed` → `ObjectiveSummary`; `objective.detail` → `ObjectiveDetail`; `activity.appended` → `ActivityAppended`; `activity.delta` → `ActivityDelta` (coalescible); `draft.changed` → `Draft`; `input.changed` → `InputSummary`; `worktree.changed` → `WorktreeChanged`; `verification.changed` → `VerificationSummary`; `service.notice` → `ServiceNotice {level, code: NoticeCode, message}` (`NoticeCode`: `lease_held` — the single controlling lease is taken, sent before the link closes —, `link_overflow`, `recovery`, `execution_failed`, `limit_reached`, `worker_error`, `worker_protocol_violation`, `session_command_timeout`, `candidate_invalidated`, `storage_ok`, `storage_low`, `storage_critical`); `terminal.output` →
 `TerminalOutput {objective_id, terminal_id, seq, data (≤ 65,536 code points), dropped_bytes}`; `terminal.closed` →
@@ -126,7 +126,7 @@ signal?}`; `session.changed` → `SessionState`; `ui.request` → `UiRequest {ob
 
 Every command that changes an Objective record is followed, on the same ordered stream, by that Objective's `objective.changed` and `objective.detail` events, so a client keeps its Objective current without re-fetching it after a reply. Agent Session navigation, compaction and reload that do not replace or reconfigure the session send neither.
 
-### Contained terminal and lifetime (IMP-012, additive)
+### Contained terminal and lifetime (IMP-012)
 
 The `terminal.*` names are *interaction* with a service-owned PTY: like queries they carry no `operation_id`
 (the schema forbids it), are never journaled, replayed or resent after a reconnect, and create no durable state; a
@@ -139,19 +139,20 @@ are shown to the developer as an explicit marker, never silently joined. Output 
 `service.stop` is an ordinary journaled command: the reply is sent, then the service stops its workers and
 terminals and exits; a client that sent it neither reconnects nor starts a new service.
 
-### Repository inspection additions (IMP-004/009, additive)
+### Repository inspection and actions (IMP-004/009)
 
-All optional fields, so older peers' frames stay valid and an older client simply ignores what it does not know:
+The fields below are optional. A peer refuses a frame with a field or action name it does not know, so adding one
+needs a new bundle version.
 
 - `ChangedFile.filtered` (`true` only): the path's `filter` attribute names a filter driver (Git LFS,
   `clean`/`smudge`); LADE never runs filters, so raw working-tree bytes are compared — unsupported content.
 - `ChangeList.notices` (≤ 64 `ContentNotice {kind: nested_repository|filtered_content, message ≤ 512, path?}`):
   a nested repository without a commit left out of a working capture (one per path), and one repository-level
   notice when any listed file is filtered.
-- `SearchResult.column` (1-based byte column of the first match in its line) and `byte_end`; `byte_start` (already
-  in the schema, previously unset) is now filled for content results. `[byte_start, byte_end)` addresses the raw
-  file bytes `file.read` retains, so it can be used directly as a feedback reference range; both are omitted when
-  the file exceeds 16 MiB, the per-search 64 MiB offset budget is spent, or the match cannot be confirmed.
+- `SearchResult.column` (1-based byte column of the first match in its line), `byte_start` and `byte_end`, for
+  content results. `[byte_start, byte_end)` addresses the raw file bytes `file.read` retains, so it can be used
+  directly as a feedback reference range. `byte_start` and `byte_end` are omitted when the file exceeds 16 MiB, the
+  per-search 64 MiB offset budget is spent, or the match cannot be confirmed.
 - `FileContent.chunked` (`true` only): the file exceeds the 64 MiB whole-file bound (hard upper bound 1 GiB) and is
   served in chunks of at most `limit` (≤ 256 KiB) through the existing `offset`/`limit` of `FileReadQuery`. The
   `artifact_digest` still names the whole file; encoding is decided by a NUL in the first 8,000 bytes; a text chunk
@@ -175,7 +176,7 @@ raw bytes used by feedback references.
 
 ### Error semantics
 
-`ErrorCode` keeps the IMP-001 codes and adds `not_found`, `invalid_request`, `conflict`, `execution_unavailable`; `SafeAction` is unchanged. A frame that parses as bounded JSON with exact versions and whose body is a `request` with a valid `request_id`, but fails the schema (unknown name, invalid payload, wrong `operation_id` presence), is answered with an unnamed or named `invalid_request` rejection and the link stays open — `decode_client_frame` returns that `request_id` for exactly this case. Every other decode failure (framing, JSON, version, non-request schema failure) closes the link. `auth` failure closes the link without a reply. `Rejection {status, code, action, detail, stale_drafts?}`: `detail` is human-readable prose (or empty when the code says it all) and never carries source, prompt or secret content, codes or identifier lists; a `stale_reference` from a feedback batch names the drafts whose anchors no longer match in `stale_drafts` (1..=256 ids), which clients read instead of parsing `detail`.
+`ErrorCode` and `SafeAction` are closed lists in `contracts/v1/schema.json`. A frame that parses as bounded JSON with exact versions and whose body is a `request` with a valid `request_id`, but fails the schema (unknown name, invalid payload, wrong `operation_id` presence), is answered with an unnamed or named `invalid_request` rejection and the link stays open — `decode_client_frame` returns that `request_id` for exactly this case. Every other decode failure (framing, JSON, version, non-request schema failure) closes the link. `auth` failure closes the link without a reply. `Rejection {status, code, action, detail, stale_drafts?}`: `detail` is human-readable prose (or empty when the code says it all) and never carries source, prompt or secret content, codes or identifier lists; a `stale_reference` from a feedback batch names the drafts whose anchors no longer match in `stale_drafts` (1..=256 ids), which clients read instead of parsing `detail`.
 
 ### Draft and input pages
 
