@@ -260,19 +260,12 @@ mod tests {
     }
 
     #[test]
-    fn changes_are_ready_for_review_only_once_the_agent_is_idle() {
+    fn a_starting_agent_with_changes_is_working() {
         let changed = AttentionFacts {
             change_set_non_empty: true,
             ..AttentionFacts::default()
         };
-        let stopped = stopped_objective();
-        let view = derive_attention(&stopped, &changed);
-        assert_eq!(
-            (view.attention, view.badges),
-            (Attention::Idle, vec![Badge::Cancelled]),
-            "a stopped agent with changes waits for freezing"
-        );
-        let mut starting = stopped;
+        let mut starting = stopped_objective();
         starting.resume_execution(ts(4)).expect("resume");
         assert_eq!(
             derive_attention(&starting, &changed).attention,

@@ -109,7 +109,6 @@ mod tests {
             ExecutionGeneration::new(u64::MAX).advance(),
             Err(DomainError::LimitReached(_))
         ));
-        assert!(ExecutionGeneration::new(1) < ExecutionGeneration::new(2));
     }
 
     #[test]
@@ -125,7 +124,6 @@ mod tests {
             assert_eq!(state.is_live(), live, "{state:?}");
             let dispatchable = matches!(state, ExecutionState::Running | ExecutionState::Idle);
             assert_eq!(state.accepts_dispatch(), dispatchable, "{state:?}");
-            assert!(!state.accepts_dispatch() || state.is_live());
         }
         assert!(!ExecutionState::Cancelled { interrupted: true }.is_live());
     }

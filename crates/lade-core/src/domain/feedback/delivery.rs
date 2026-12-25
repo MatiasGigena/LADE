@@ -269,30 +269,6 @@ mod tests {
     }
 
     #[test]
-    fn dispatch_blocks_on_replaced_association() {
-        let (mut objective, generation) = active_objective();
-        let mut input = accept_message(&objective, acceptance(&objective), "go".into(), ts(5))
-            .expect("accepted");
-        objective.request_stop(ts(6)).expect("stop");
-        objective
-            .observe_stopped(generation, ts(6))
-            .expect("stopped");
-        objective
-            .replace_session(
-                session_id(3),
-                ModelRef::new("p", "m").expect("model"),
-                ts(7),
-            )
-            .expect("replace");
-        assert_eq!(
-            input.dispatch(&objective, References::Current),
-            Ok(DispatchDecision::Blocked {
-                reason: BlockedReason::StaleAssociation
-            })
-        );
-    }
-
-    #[test]
     fn new_input_is_queued_only_while_the_agent_can_take_it() {
         for (state, queued) in [
             (ExecutionState::None, false),

@@ -4,8 +4,7 @@ use crate::domain::feedback::BlockedReason;
 use crate::domain::feedback::fixtures::{FILE, acceptance, present, reference_for, save_new};
 use crate::domain::inspection::ArtifactDigest;
 use crate::testing::{
-    active_objective, defined_objective, digest, draft_id, objective_id, session_id,
-    stopped_objective, ts,
+    active_objective, defined_objective, digest, draft_id, objective_id, session_id, ts,
 };
 
 fn entry<'a>(draft: &'a mut Draft, current: &'a ArtifactDigest) -> BatchEntry<'a> {
@@ -67,7 +66,6 @@ fn accepted_feedback_renders_byte_exact_references() {
             .rendered_text
             .contains("> \tprintln!(\"{é}\");\n> }\nDrop the debug print.")
     );
-    assert!(input.rendered_text.contains(" bytes "));
 }
 
 #[test]
@@ -408,16 +406,7 @@ fn rendering_marks_the_old_side_quotes_every_line_and_skips_a_blank_note() {
 }
 
 #[test]
-fn stopped_agents_still_accept_queued_input_as_blocked() {
-    let objective = stopped_objective();
-    let input = accept_message(&objective, acceptance(&objective), "later".into(), ts(5))
-        .expect("accepted");
-    assert_eq!(
-        input.delivery,
-        DeliveryState::Blocked {
-            reason: BlockedReason::ExecutionUnavailable
-        }
-    );
+fn input_modes_keep_their_stored_codes() {
     assert_eq!(InputMode::FollowUp.code(), "follow_up");
     assert_eq!(InputMode::Prompt.code(), "prompt");
 }

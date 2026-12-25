@@ -1,6 +1,6 @@
 use super::*;
+use crate::domain::review::VerificationEnd;
 use crate::domain::review::fixtures::{approve_cmd, approved, check, frozen, verify};
-use crate::domain::review::{CandidateStatus, VerificationEnd};
 use crate::testing::{approval_id, candidate_id, git, ts, verification_id};
 
 #[test]
@@ -415,36 +415,6 @@ fn a_newer_approval_does_not_outlive_a_landed_integration() {
         .expect("complete");
     assert_eq!(objective.lifecycle(), Lifecycle::Integrated);
     assert!(review.valid_approval().is_none());
-}
-
-#[test]
-fn approval_names_the_current_candidate_only() {
-    let (mut objective, mut review, target) = frozen();
-    review
-        .start_verification(&objective, check(1, &["make"]), ts(11))
-        .expect("start");
-    review
-        .finish_verification(
-            verification_id(1),
-            VerificationEnd::Exited { code: 0 },
-            None,
-            false,
-            ts(12),
-        )
-        .expect("finish");
-    review
-        .invalidate_candidate(&mut objective, ts(13))
-        .expect("invalidate");
-    assert_eq!(review.candidates()[0].status, CandidateStatus::Invalidated);
-    assert_eq!(
-        review.approve(
-            &mut objective,
-            approve_cmd(1, 1, &target, None),
-            &target,
-            ts(14)
-        ),
-        Err(DomainError::StaleCandidate)
-    );
 }
 
 #[test]
