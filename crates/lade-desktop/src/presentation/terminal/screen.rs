@@ -46,7 +46,6 @@ pub struct Screen {
     pub cursor_visible: bool,
     state: Parse,
     params: String,
-    pub skipped_bytes: u64,
 }
 
 fn blank(cols: usize) -> Vec<char> {
@@ -74,7 +73,6 @@ impl Screen {
             cursor_visible: true,
             state: Parse::Ground,
             params: String::new(),
-            skipped_bytes: 0,
         }
     }
 
@@ -142,7 +140,6 @@ impl Screen {
     }
 
     pub fn mark_gap(&mut self, bytes: u64) {
-        self.skipped_bytes += bytes;
         let note = if bytes > 0 {
             format!("[… {bytes} bytes of output skipped …]")
         } else {

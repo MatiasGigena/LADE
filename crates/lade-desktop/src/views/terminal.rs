@@ -234,7 +234,6 @@ impl TerminalPane {
         let mods = Mods {
             control: state.contains(gdk::ModifierType::CONTROL_MASK),
             alt: state.contains(gdk::ModifierType::ALT_MASK),
-            shift: state.contains(gdk::ModifierType::SHIFT_MASK),
         };
         let application_cursor = self.with_session(|s| s.screen.application_cursor);
         let Some(bytes) = encode_key(term, mods, application_cursor.unwrap_or(false)) else {

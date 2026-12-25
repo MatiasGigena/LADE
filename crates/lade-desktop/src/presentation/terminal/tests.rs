@@ -232,7 +232,6 @@ fn gaps_are_marked_visibly() {
     );
     assert!(text.contains("[… output skipped …]"), "{text}");
     assert!(!text.contains("late"));
-    assert_eq!(session.screen.skipped_bytes, 5000);
 }
 
 #[test]

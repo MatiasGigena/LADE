@@ -27,7 +27,6 @@ pub enum TermKey {
 pub struct Mods {
     pub control: bool,
     pub alt: bool,
-    pub shift: bool,
 }
 
 pub fn encode_key(key: TermKey, mods: Mods, application_cursor: bool) -> Option<String> {
@@ -242,11 +241,10 @@ mod tests {
     }
 
     #[test]
-    fn alt_prefixes_escape_to_any_encoded_key_and_shift_changes_nothing() {
+    fn alt_prefixes_escape_to_any_encoded_key() {
         let both = Mods {
             control: true,
             alt: true,
-            shift: false,
         };
         assert_eq!(
             encode_key(TermKey::Char('a'), both, false).as_deref(),
@@ -261,16 +259,8 @@ mod tests {
             Some("\x1b\x1bOD")
         );
         assert_eq!(encode_key(TermKey::Char('1'), both, false), None);
-        let shift = Mods {
-            shift: true,
-            ..Mods::default()
-        };
         assert_eq!(
-            encode_key(TermKey::Delete, shift, false),
-            encode_key(TermKey::Delete, Mods::default(), false)
-        );
-        assert_eq!(
-            encode_key(TermKey::BackTab, shift, false).as_deref(),
+            encode_key(TermKey::BackTab, Mods::default(), false).as_deref(),
             Some("\x1b[Z")
         );
     }
