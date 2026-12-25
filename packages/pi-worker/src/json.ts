@@ -33,7 +33,7 @@ const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 const WHITESPACE = /[\x20\t\r\n]/;
 
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u;
+const LONE_SURROGATE = /\p{Cs}/u;
 
 const INTEGER = /^-?(?:0|[1-9][0-9]*)/;
 

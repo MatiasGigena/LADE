@@ -39,10 +39,6 @@ export function isString<Value>(value: Value): value is Value & string {
   return typeof value === "string";
 }
 
-function isBoolean(value: JsonValue): value is boolean {
-  return typeof value === "boolean";
-}
-
 const U64_MAX = 2n ** 64n - 1n;
 
 const MAX_PAGE_LIMIT = 200n;
@@ -169,7 +165,7 @@ function matchesType(value: JsonValue, definition: Schema, contract: Contract): 
     case "object": return matchesObject(value, definition, contract);
     case "array": return matchesArray(value, definition, contract);
     case "string": return matchesString(value, definition);
-    case "boolean": return isBoolean(value);
+    case "boolean": return value === true || value === false;
     default: return false;
   }
 }
