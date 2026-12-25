@@ -38,6 +38,25 @@ fn corrupt_store_refuses_to_start_and_is_not_reset() {
     assert!(!env.socket().exists());
 }
 
+#[test]
+fn an_unusable_artifact_store_refuses_to_start_and_names_the_system_error() {
+    use std::os::unix::fs::PermissionsExt;
+    let env = Env::new("svc-artifacts");
+    let state = env.root.path().join("state");
+    fs::create_dir_all(&state).unwrap();
+    fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(state.join("artifacts"), b"a file, not a directory").unwrap();
+    let error = lade_system::service::start(&env.config(), FakeLauncher::shared())
+        .err()
+        .expect("refused")
+        .to_string();
+    assert!(error.contains("artifact_io ("), "{error}");
+    assert!(
+        error.ends_with(&std::io::ErrorKind::NotADirectory.to_string()),
+        "{error}"
+    );
+}
+
 fn create_command(workspace: &Id, title: &str) -> Request {
     Request::ObjectiveCreate(ObjectiveCreateCommand {
         workspace_id: workspace.clone(),

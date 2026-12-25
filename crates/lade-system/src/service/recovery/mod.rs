@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::fmt::Display;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -169,7 +170,7 @@ impl Service {
             return Ok(());
         };
         let Some(ws) = self.workspaces.get(&st.row.objective.record().workspace_id) else {
-            self.integration_left_pending(row, "workspace_unavailable");
+            self.integration_left_pending(row, "workspace_unavailable", &"workspace_unavailable");
             return Ok(());
         };
         let probed = ws
@@ -191,7 +192,7 @@ impl Service {
         let (landed, at_tip, commit) = match probed {
             Ok(found) => found,
             Err(e) => {
-                self.integration_left_pending(row, e.code());
+                self.integration_left_pending(row, e.code(), &e);
                 return Ok(());
             }
         };
@@ -213,9 +214,10 @@ impl Service {
         Ok(())
     }
 
-    fn integration_left_pending(&mut self, row: &JournalRow, code: &str) {
+    /// Logs `cause` and tells the user the `code` alone.
+    fn integration_left_pending(&mut self, row: &JournalRow, code: &str, cause: &dyn Display) {
         eprintln!(
-            "laded: integration journal left pending objective={} code={code}",
+            "laded: integration journal left pending objective={} code={cause}",
             row.objective_id
         );
         self.recovery_notes.push(format!(

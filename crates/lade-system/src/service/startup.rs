@@ -238,7 +238,7 @@ pub fn start(
     transport::ensure_not_running(&config.runtime_dir).map_err(StartError::Transport)?;
     let store = Store::open(&paths.state.join("lade.db")).map_err(StartError::Store)?;
     let artifacts = ArtifactStore::open(&paths.state.join("artifacts"), &paths.tmp)
-        .map_err(|e| StartError::StateDir(format!("artifacts: {}", e.code())))?;
+        .map_err(|e| StartError::StateDir(format!("artifacts: {e}")))?;
     let (queue_tx, queue_rx) = mpsc::sync_channel::<Msg>(8192);
     let (supervisor_tx, supervisor_rx) = mpsc::sync_channel::<SupervisorEvent>(1024);
     let pools = jobs::Pools::start().map_err(|e| StartError::Thread("job pool", e))?;

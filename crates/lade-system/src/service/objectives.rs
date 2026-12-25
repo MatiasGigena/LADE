@@ -100,10 +100,7 @@ impl Service {
             Ok(Some(head)) if ws.default_branch.as_ref() != Some(&head) => head,
             Ok(_) => return,
             Err(e) => {
-                eprintln!(
-                    "laded: default branch not checked workspace={id} code={}",
-                    e.code()
-                );
+                eprintln!("laded: default branch not checked workspace={id} code={e}");
                 return;
             }
         };
