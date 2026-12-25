@@ -643,6 +643,28 @@ fn providers_without_credentials_or_policy_are_unavailable() {
 }
 
 #[test]
+fn a_refused_models_json_is_named_as_the_reason_a_custom_provider_is_unavailable() {
+    let Some(node) = prerequisites() else { return };
+    let fx = Fixture::new("models");
+    let launcher = default_launcher(fx.config(node)).unwrap();
+    let profile = fx.tmp.path().join("profile");
+    fs::create_dir(&profile).unwrap();
+    fs::write(
+        profile.join("models.json"),
+        r#"{"providers": {"mine": {"baseUrl": "http://127.0.0.1:1"}, "broken": {}}}"#,
+    )
+    .unwrap();
+    let Err(LaunchError::ProviderUnavailable(message)) = launcher.preflight("mine") else {
+        panic!("expected provider_unavailable");
+    };
+    assert_eq!(
+        message,
+        "no egress policy for provider mine: models.json was refused: \
+         provider broken needs a baseUrl"
+    );
+}
+
+#[test]
 fn the_fixture_provider_is_refused_without_the_test_switch() {
     let Some(node) = prerequisites() else { return };
     let fx = Fixture::new("nofixture");

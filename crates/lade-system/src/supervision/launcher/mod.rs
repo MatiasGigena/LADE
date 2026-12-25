@@ -289,10 +289,9 @@ impl SandboxLauncher {
             .map(|state| state.join("profile"))
     }
 
-    fn custom_providers(&self) -> Vec<CustomProvider> {
+    fn custom_providers(&self) -> Result<Vec<CustomProvider>, String> {
         self.profile_dir()
-            .and_then(|dir| profile::profile_providers(&dir).ok())
-            .unwrap_or_default()
+            .map_or(Ok(Vec::new()), |dir| profile::profile_providers(&dir))
     }
 
     fn resolve_provider(
@@ -314,7 +313,11 @@ impl SandboxLauncher {
             };
             return Ok((policy.clone(), released));
         }
-        let custom = self.custom_providers();
+        let custom = self.custom_providers().map_err(|why| {
+            LaunchError::ProviderUnavailable(format!(
+                "no egress policy for provider {provider}: models.json was refused: {why}"
+            ))
+        })?;
         let Some(found) = custom.iter().find(|p| p.id == provider) else {
             return Err(LaunchError::ProviderUnavailable(format!(
                 "no egress policy for provider {provider}"
@@ -357,7 +360,7 @@ impl WorkerLauncher for SandboxLauncher {
             facts,
             &self.config.policies,
             &self.config.credentials,
-            &self.custom_providers(),
+            &self.custom_providers().unwrap_or_default(),
         )
     }
 
