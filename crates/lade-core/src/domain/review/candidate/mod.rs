@@ -123,9 +123,7 @@ impl Review {
 
     pub(super) fn retire_current(&mut self) {
         for candidate in &mut self.candidates {
-            if candidate.status != CandidateStatus::Historical {
-                candidate.status = CandidateStatus::Historical;
-            }
+            candidate.status = CandidateStatus::Historical;
         }
     }
 

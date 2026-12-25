@@ -85,14 +85,13 @@ impl Execution {
     ///
     /// # Errors
     ///
-    /// - `DomainError::InvalidLifecycle` when the execution has already started.
-    /// - `DomainError::LimitReached` when the generation counter is exhausted.
+    /// `DomainError::InvalidLifecycle` when the execution has already started.
     pub fn start(
         &mut self,
         session_id: SessionId,
         model: ModelRef,
     ) -> Result<ExecutionGeneration, DomainError> {
-        if self.state != ExecutionState::None || self.session.is_some() {
+        if self.state != ExecutionState::None {
             return Err(DomainError::InvalidLifecycle(
                 "The agent has already started. Use Resume instead.",
             ));
