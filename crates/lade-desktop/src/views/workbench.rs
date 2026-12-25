@@ -469,7 +469,7 @@ impl Workbench {
             Load::Loaded(_) => {}
         }
         let Load::Loaded(list) = changes else { return };
-        let n = list.files.len();
+        let n = list.total_files;
         // An empty Change Set says so once, below, instead of "0 files changed +0 −0".
         if n > 0 {
             let summary = hbox(space::GROUP);
@@ -554,6 +554,15 @@ impl Workbench {
             self.version.append(&row);
         }
 
+        if list.truncated {
+            let text = format!(
+                "This Change Set is too large to list in full: {} of its {} changed files are shown. The line totals cover all of them.",
+                list.files.len(),
+                list.total_files
+            );
+            self.version
+                .append(&inline_message(MessageKind::Warning, &text, None));
+        }
         for notice in &list.notices {
             let text = match &notice.path {
                 Some(path) => format!("{}: {}", path.display, notice.message),

@@ -71,6 +71,7 @@ pub fn change_list(
             .map(|c| view::CandidateId::new(c.as_str())),
         files: l.files.iter().map(changed_file).collect(),
         truncated: l.truncated,
+        total_files: l.total_files.value(),
         total_added: l.total_added.value(),
         total_removed: l.total_removed.value(),
         notices: l

@@ -24,6 +24,7 @@ wire_struct!(ChangeList {
     target: TargetRef,
     files: Vec<ChangedFile>,
     truncated: bool,
+    total_files: Counter,
     total_added: Counter,
     total_removed: Counter,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -163,6 +164,7 @@ mod tests {
             },
             files: Vec::new(),
             truncated: false,
+            total_files: counter(0),
             total_added: counter(0),
             total_removed: counter(0),
             capture_id: Some(id(3)),

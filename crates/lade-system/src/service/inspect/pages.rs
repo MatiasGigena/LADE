@@ -77,6 +77,7 @@ pub(super) fn change_list(
         target: resolved.target.clone(),
         files: Vec::new(),
         truncated: false,
+        total_files: Counter::new(files.len() as u64),
         total_added: Counter::new(files.iter().map(|f| f.added).sum()),
         total_removed: Counter::new(files.iter().map(|f| f.removed).sum()),
         capture_id: resolved.capture_id.map(|c| wire_id(c.uuid())),

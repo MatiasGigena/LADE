@@ -13,6 +13,7 @@ use crate::presentation::state::model::{
 };
 use crate::presentation::state::store::{InspectorTab, MainView, PresentationState};
 use crate::presentation::test_fixture;
+use crate::views::tests::capture::populate_changes;
 use crate::views::tests::{button_named, descendants, laid_out, settle_until, shows};
 use crate::views::*;
 
@@ -149,6 +150,32 @@ fn the_inspector_tabs_show_the_objective_its_checks_and_its_drafts() {
         });
         assert_eq!(app.inspector.pages.current_page(), Some(2));
         assert!(!shows(&app.inspector.root, "npm test"));
+        app.window.close();
+    });
+}
+
+#[test]
+#[ignore = "requires a graphical display"]
+fn a_change_set_too_large_to_list_says_how_many_files_are_missing() {
+    gtk::test_synced(|| {
+        let (app, _) = connected(1440, 900);
+        populate_changes(&app);
+        app.store.update(|s| {
+            let id = ObjectiveId::new(test_fixture::MAIN_OBJECTIVE);
+            if let Some(Load::Loaded(list)) = s.changes.get_mut(&id) {
+                list.files.truncate(2);
+                list.total_files = 3000;
+                list.truncated = true;
+            }
+            ((), vec![Change::Changes(id)])
+        });
+        settle_until("the whole Change Set is counted", || {
+            shows(&app.workbench.root, "3000 files changed")
+        });
+        assert!(shows(
+            &app.workbench.root,
+            "2 of its 3000 changed files are shown"
+        ));
         app.window.close();
     });
 }

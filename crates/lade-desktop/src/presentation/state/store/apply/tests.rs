@@ -33,6 +33,7 @@ fn change_list(o: &ObjectiveId, basis: Basis, files: &[&str]) -> ChangeList {
             })
             .collect(),
         truncated: false,
+        total_files: files.len() as u64,
         total_added: 0,
         total_removed: 0,
         notices: Vec::new(),

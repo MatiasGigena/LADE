@@ -53,7 +53,7 @@ fn populate(app: &App) {
 }
 
 /// A working Change Set of five files against the main Objective's target.
-fn populate_changes(app: &App) {
+pub(super) fn populate_changes(app: &App) {
     let target = app
         .store
         .state()
@@ -85,6 +85,7 @@ fn populate_changes(app: &App) {
             file("docs/networking.md", ChangeStatus::Modified, 6, 1),
         ],
         truncated: false,
+        total_files: 5,
         total_added: 83,
         total_removed: 12,
         notices: vec![],

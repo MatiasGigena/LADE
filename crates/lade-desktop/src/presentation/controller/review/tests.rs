@@ -31,6 +31,7 @@ fn changes(id: &ObjectiveId, files: &[(&str, ChangeStatus)]) -> StoreUpdate {
             })
             .collect(),
         truncated: false,
+        total_files: files.len() as u64,
         total_added: 1,
         total_removed: 1,
         notices: Vec::new(),

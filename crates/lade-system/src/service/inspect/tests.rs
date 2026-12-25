@@ -63,6 +63,8 @@ fn change_lists_with_long_renamed_paths_fit_the_wire_frame() {
                 .expect("long paths must yield a bounded change list");
             assert!(!list.files.is_empty());
             assert!(list.truncated);
+            assert!(list.files.len() < MAX_FILES);
+            assert_eq!(list.total_files.value(), MAX_FILES as u64);
             assert_eq!(list.total_added.value(), (MAX_FILES * 2) as u64);
             assert_eq!(list.total_removed.value(), MAX_FILES as u64);
         }

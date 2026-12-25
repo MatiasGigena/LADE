@@ -59,6 +59,8 @@ pub struct ChangeList {
     pub candidate_id: Option<CandidateId>,
     pub files: Vec<ChangedFile>,
     pub truncated: bool,
+    /// How many files changed, which is more than `files` lists when it is `truncated`.
+    pub total_files: u64,
     pub total_added: u64,
     pub total_removed: u64,
     pub notices: Vec<ContentNotice>,

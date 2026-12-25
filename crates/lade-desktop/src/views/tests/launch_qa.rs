@@ -117,6 +117,7 @@ fn launch_qa_narrow_change_set_heading_stays_readable() {
                 filtered: false,
             }],
             truncated: false,
+            total_files: 1,
             total_added: 1,
             total_removed: 0,
             notices: vec![],

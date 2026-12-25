@@ -218,7 +218,9 @@ normally ≤ 768 KiB of serialized activity records per page, including escaped 
 text; a single larger record is returned if its complete reply fits the hard wire limits, otherwise it is
 refused explicitly instead of returning an empty continuation); `changes.list` (working: a fresh capture; candidate:
 candidate tree vs its base target commit; since: tree vs tree; changed files whose `filter` attribute names a driver
-carry `filtered`, and `notices` name nested repositories left out of the capture and filtered/LFS content);
+carry `filtered`, and `notices` name nested repositories left out of the capture and filtered/LFS content; at most
+1,024 files that fit the frame are listed, `truncated` says when some are not, and `total_files`, `total_added` and
+`total_removed` always cover all of them);
 `file.read` and `diff.get` (working uses the latest capture, or captures first; whole file bytes ≤ 64 MiB are
 retained in the artifact store and their digest returned; UTF-8 pages are cut at character boundaries and kept under
 the frame budget, binary content is reported as binary; a file above 64 MiB and up to the hard bound of 1 GiB is

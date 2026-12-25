@@ -179,7 +179,7 @@ export type SnapshotData = { "service_epoch": Id; "sequence": Counter; "workspac
 
 export type ActivityPage = { "items": ActivityItem[]; "has_more": boolean };
 
-export type ChangeList = { "basis_label": Label; "target": TargetRef; "files": ChangedFile[]; "truncated": boolean; "total_added": Counter; "total_removed": Counter; "capture_id"?: Id; "candidate_id"?: Id; "notices"?: ContentNotice[] };
+export type ChangeList = { "basis_label": Label; "target": TargetRef; "files": ChangedFile[]; "truncated": boolean; "total_files": Counter; "total_added": Counter; "total_removed": Counter; "capture_id"?: Id; "candidate_id"?: Id; "notices"?: ContentNotice[] };
 
 export type FileContent = { "artifact_digest": Digest; "total_bytes": Counter; "offset": Counter; "length": Counter; "encoding": "utf8" | "binary"; "eof": boolean; "version_label": Label; "text"?: string; "chunked"?: boolean };
 

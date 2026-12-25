@@ -286,7 +286,8 @@ commits and branch changes are LADE's (freeze and integrate). The prompt starts 
 1. **Inspect.** The Workbench lists the changed files of the Change Set with a diff or full-file view. Each view
    names its version: the selector (*Working inspection*, *Candidate N (current)*, …) and one line with what it
    does not say — *Compared with main@…*, plus *may still change* until it is frozen — with the exact capture and target
-   commit in its tooltip. Ctrl+K searches Objectives, paths or content;
+   commit in its tooltip. At most 1,024 files are listed; a larger Change Set says how many of its files are shown.
+   Ctrl+K searches Objectives, paths or content;
    opening a content result shows the full file with the first match selected, ready for *Add feedback*. Files
    larger than 64 MiB (up to 1 GiB) open in chunks of up to 256 KiB — *Load more* continues; larger files cannot be
    inspected. Syntax is highlighted for languages GtkSourceView recognises by file name; text over 2 MiB or 40,000

@@ -245,7 +245,7 @@ client.update({
     'ActivityPage': obj({'items': array(ref('ActivityItem'), 200), 'has_more': BOOL}),
     'ChangeList': obj({'basis_label': ref('Label'), 'target': ref('TargetRef'),
                        'files': array(ref('ChangedFile'), 1024), 'truncated': BOOL,
-                       'total_added': COUNTER, 'total_removed': COUNTER},
+                       'total_files': COUNTER, 'total_added': COUNTER, 'total_removed': COUNTER},
                       {'capture_id': ID, 'candidate_id': ID, 'notices': array(ref('ContentNotice'), 64)}),
     'FileContent': obj({'artifact_digest': ref('Digest'), 'total_bytes': COUNTER, 'offset': COUNTER,
                         'length': COUNTER, 'encoding': enum('utf8', 'binary'), 'eof': BOOL,

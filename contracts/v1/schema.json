@@ -888,12 +888,13 @@
     "ChangeList": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["basis_label", "target", "files", "truncated", "total_added", "total_removed"],
+      "required": ["basis_label", "target", "files", "truncated", "total_files", "total_added", "total_removed"],
       "properties": {
         "basis_label": {"$ref": "#/$defs/Label"},
         "target": {"$ref": "#/$defs/TargetRef"},
         "files": {"type": "array", "items": {"$ref": "#/$defs/ChangedFile"}, "maxItems": 1024},
         "truncated": {"type": "boolean"},
+        "total_files": {"$ref": "#/$defs/Counter"},
         "total_added": {"$ref": "#/$defs/Counter"},
         "total_removed": {"$ref": "#/$defs/Counter"},
         "capture_id": {"$ref": "#/$defs/Id"},
