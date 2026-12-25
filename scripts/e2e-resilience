@@ -110,11 +110,13 @@ latest_draft() { sql "select id from drafts where deleted = 0 order by created_a
 no_drafts() { [ "$(sql "select count(*) from drafts where deleted = 0")" = 0 ]; }
 has_drafts() { ! no_drafts; }
 
+# kill -9 leaves the socket file behind, so its existence does not show that laded listens.
+listening() { grep -q " $RUN/control.sock\$" /proc/net/unix; }
 start_laded() {
   LADE_TEST_FAULTS_DIR=$FAULTS LADE_TEST_FIXTURE_PROVIDER=1 "$BIN/laded" serve --state-dir "$STATE" --runtime-dir "$RUN" >>"$T/laded.log" 2>&1 &
   LADED=$!
   pids="$pids $LADED"
-  wait_for 10 "control socket" test -S "$RUN/control.sock"
+  wait_for 10 "control socket" listening
 }
 kill_laded() {
   kill -9 "$LADED"
