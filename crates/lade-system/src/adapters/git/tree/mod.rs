@@ -365,16 +365,11 @@ impl Repository {
             let Some(entry) = self.tree_entry(tree, &path)? else {
                 continue;
             };
-            let Some(size) = entry
-                .size
-                .filter(|s| *s <= MAX_GREP_OFFSET_BLOB && *s <= budget)
-            else {
+            let cap = MAX_GREP_OFFSET_BLOB.min(budget);
+            let Some(blob) = self.read_blob_capped(&entry.id, cap)? else {
                 continue;
             };
-            let Some(blob) = self.read_blob_capped(&entry.id, size)? else {
-                continue;
-            };
-            budget -= size;
+            budget -= blob.len() as u64;
             let starts = line_starts(&blob);
             for found in group {
                 let line_start = usize::try_from(found.line)
