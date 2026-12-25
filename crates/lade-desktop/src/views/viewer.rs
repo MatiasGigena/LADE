@@ -66,7 +66,7 @@ pub struct Viewer {
     lines: Rc<RefCell<Vec<ViewLine>>>,
     /// What the text in the buffer was rendered from.
     shown: RefCell<Option<ViewerKey>>,
-    updating: Rc<Cell<bool>>,
+    updating: Cell<bool>,
     on_add_feedback: RefCell<Option<Rc<dyn Fn()>>>,
     highlight: Cell<Highlight>,
 }
@@ -278,7 +278,7 @@ impl Viewer {
             signs,
             lines,
             shown: RefCell::new(None),
-            updating: Rc::new(Cell::new(false)),
+            updating: Cell::new(false),
             on_add_feedback: RefCell::new(None),
             highlight: Cell::new(Highlight::NoLanguage),
         });
