@@ -26,11 +26,6 @@ done
 ./scripts/test-install
 ./target/debug/lade-desktop --version
 ./target/debug/laded --version
-set +e
-./target/debug/laded 2>/dev/null
-status=$?
-set -e
-test "$status" = 64 || { echo "laded without a command did not print usage: $status" >&2; exit 1; }
 smoke=$(mktemp -d)
 trap 'rm -rf "$smoke"' EXIT
 mkdir -m 777 "$smoke/run"

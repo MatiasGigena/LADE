@@ -379,6 +379,7 @@ fn an_interrupted_restore_leaves_the_current_database_in_place() {
 fn maintenance_commands_reject_bad_usage() {
     for args in [
         &["store"][..],
+        &[],
         &["store", "restore"],
         &["store", "restore", "--schema", "x"],
         &["store", "info", "--bogus", "1"],
