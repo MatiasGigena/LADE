@@ -74,7 +74,7 @@ pub struct Board<'a> {
     pub archive: Vec<&'a ObjectiveSummary>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct PresentationState {
     pub connection: ConnectionState,
     pub workspaces: Vec<Workspace>,
@@ -104,42 +104,11 @@ pub struct PresentationState {
     pub notifications_unavailable: Option<String>,
 }
 
-impl Default for PresentationState {
-    fn default() -> Self {
-        Self::new(ConnectionState::Connecting)
-    }
-}
 impl PresentationState {
     pub fn new(connection: ConnectionState) -> Self {
         Self {
             connection,
-            workspaces: Vec::new(),
-            active_workspace: None,
-            settings: Settings::default(),
-            objectives: Vec::new(),
-            details: HashMap::new(),
-            activity: HashMap::new(),
-            changes: HashMap::new(),
-            working_updated: HashSet::new(),
-            drafts: HashMap::new(),
-            inputs: HashMap::new(),
-            drafts_loaded: HashSet::new(),
-            inputs_loaded: HashSet::new(),
-            viewer: ViewerState {
-                key: None,
-                content: ViewerContent::Empty,
-                reveal: None,
-            },
-            search: Load::NotLoaded,
-            notices: Vec::new(),
-            notices_received: 0,
-            command_status: HashMap::new(),
-            refusals: HashMap::new(),
-            ui: UiState::default(),
-            agent_session: AgentSessionState::default(),
-            terminals: Vec::new(),
-            service_stopped: false,
-            notifications_unavailable: None,
+            ..Self::default()
         }
     }
 

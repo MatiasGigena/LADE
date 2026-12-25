@@ -72,13 +72,20 @@ pub struct SearchResults {
     pub truncated: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub enum ConnectionState {
+    #[default]
     Connecting,
     Connected,
-    Reconnecting { attempt: u32 },
-    Disconnected { reason: String },
-    Unavailable { reason: String },
+    Reconnecting {
+        attempt: u32,
+    },
+    Disconnected {
+        reason: String,
+    },
+    Unavailable {
+        reason: String,
+    },
     LeaseHeld,
 }
 
@@ -118,8 +125,9 @@ pub struct Settings {
     pub verification_commands: Vec<Vec<String>>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub enum Load<T> {
+    #[default]
     NotLoaded,
     Loading,
     Loaded(T),
