@@ -331,7 +331,13 @@ impl Activity {
         self.composer_input.text()
     }
 
+    fn clear_composer_error(&self) {
+        widgets::clear(&self.composer_error);
+        fit(&self.composer_error);
+    }
+
     fn store_composer(&self) {
+        self.clear_composer_error();
         let mode = mode_at(self.mode.selected());
         self.controller.set_composer(&self.composer_text(), mode);
     }
@@ -407,6 +413,7 @@ impl Activity {
     }
 
     fn restore_composer(&self) {
+        self.clear_composer_error();
         let (text, mode) = self
             .controller
             .store

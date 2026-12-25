@@ -830,3 +830,30 @@ fn a_full_file_opens_at_its_top_and_keeps_its_place_when_reloaded() {
         assert!(opened < 1.0, "another file opens at its top: {opened}");
     });
 }
+
+#[test]
+#[ignore = "requires a graphical display"]
+fn a_send_error_goes_when_the_message_or_the_objective_changes() {
+    gtk::test_synced(|| {
+        let (app, _) = connected(1440, 900);
+        app.controller.set_view(MainView::Activity);
+        settle_until("the composer is shown", || laid_out(&app.activity.composer));
+        let refused = || shows(&app.activity.root, "Type a message first");
+        app.activity.send();
+        assert!(refused());
+        app.activity.composer.buffer().set_text("Hello");
+        assert!(!refused(), "typing answers the error");
+
+        app.activity.composer.buffer().set_text("");
+        app.activity.send();
+        assert!(refused());
+        for id in [test_fixture::SECOND_OBJECTIVE, test_fixture::MAIN_OBJECTIVE] {
+            app.controller.select_objective(&ObjectiveId::new(id));
+        }
+        settle_until("the composer is shown again", || {
+            laid_out(&app.activity.composer)
+        });
+        assert!(!refused(), "the error belonged to the earlier selection");
+        app.window.close();
+    });
+}
