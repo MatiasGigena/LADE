@@ -1,41 +1,19 @@
-use crate::presentation::controller::intents::RecordingSink;
 use crate::presentation::layout::Region;
 use crate::presentation::state::model::ConnectionState;
 use crate::presentation::state::model::{
     ActivityItem, ActivityItemId, ActivityRole, Basis, ChangeList, ChangeStatus, ChangedFile,
     DiffHunk, DiffLine, DiffLineKind, FileDiff, ObjectiveId, RepoPath,
 };
-use crate::presentation::state::store::{InspectorTab, MainView, PresentationState};
+use crate::presentation::state::store::{InspectorTab, MainView};
 use crate::presentation::test_fixture;
-use crate::views::tests::settle;
+use crate::views::tests::{build, settle, toplevel};
 use crate::views::*;
 
 /// How long each step lets GTK lay out and draw before it is checked.
 const SETTLE: Duration = Duration::from_millis(400);
 
 fn app(width: i32, height: i32) -> Rc<App> {
-    load_css();
-    let application = gtk::Application::builder()
-        .application_id(format!(
-            "dev.lade.Desktop.Capture{}",
-            glib::uuid_string_random().replace('-', "")
-        ))
-        .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
-        .build();
-    application
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
-    let mut state = PresentationState::default();
-    for update in test_fixture::fixture_updates() {
-        state.apply(update);
-    }
-    state.apply(StoreUpdate::Connection(ConnectionState::Connected));
-    let app = App::new(
-        &application,
-        Store::new(state),
-        Rc::new(RecordingSink::default()),
-        Environment::default(),
-    );
+    let (app, _) = build(ConnectionState::Connected);
     app.window.set_default_size(width, height);
     app.present();
     settle(SETTLE);
@@ -243,11 +221,7 @@ fn capture_fixture_views() {
             if width > 1000 {
                 dialogs::new_objective(&app.window, &app.controller);
                 settle(SETTLE);
-                let dialog = gtk::Window::list_toplevels()
-                    .into_iter()
-                    .filter_map(|w| w.downcast::<gtk::Window>().ok())
-                    .find(|w| w.title().as_deref() == Some("New Objective"))
-                    .expect("Objective form");
+                let dialog = toplevel("New Objective").expect("Objective form");
                 shoot(&dialog, &dir, "new-objective");
                 dialog.close();
             }

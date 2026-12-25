@@ -14,39 +14,19 @@ use crate::presentation::state::model::{
     ConnectionState, FileEncoding, FilePage, Load, ObjectiveId, Refusal, RepoPath, ReportCode,
     SessionId, Side, WorkspaceId,
 };
-use crate::presentation::state::store::{InspectorTab, MainView, PresentationState, ViewerMode};
+use crate::presentation::state::store::{InspectorTab, MainView, ViewerMode};
 use crate::presentation::terminal::{TerminalEnd, TerminalMode};
 use crate::presentation::test_fixture;
 use crate::views::tests::capture::populate_changes;
-use crate::views::tests::{button_named, descendants, laid_out, settle, settle_until, shows};
+use crate::views::tests::{
+    build, button_named, descendants, laid_out, settle, settle_until, shows, toplevel,
+};
 use crate::views::*;
 
 /// A presented, connected window over the fixture, with the main Objective selected, and the
 /// intents it has sent.
 fn connected(width: i32, height: i32) -> (Rc<App>, Rc<RecordingSink>) {
-    load_css();
-    let application = gtk::Application::builder()
-        .application_id(format!(
-            "dev.lade.Desktop.Panes{}",
-            glib::uuid_string_random().replace('-', "")
-        ))
-        .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
-        .build();
-    application
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
-    let mut state = PresentationState::new(ConnectionState::Connected);
-    for update in test_fixture::fixture_updates() {
-        state.apply(update);
-    }
-    state.connection = ConnectionState::Connected;
-    let sink = Rc::new(RecordingSink::default());
-    let app = App::new(
-        &application,
-        Store::new(state),
-        sink.clone(),
-        Environment::default(),
-    );
+    let (app, sink) = build(ConnectionState::Connected);
     app.window.set_default_size(width, height);
     app.present();
     app.controller
@@ -55,13 +35,6 @@ fn connected(width: i32, height: i32) -> (Rc<App>, Rc<RecordingSink>) {
         laid_out(&app.workbench.root) && laid_out(&app.inspector.root)
     });
     (app, sink)
-}
-
-fn toplevel(title: &str) -> Option<gtk::Window> {
-    gtk::Window::list_toplevels()
-        .into_iter()
-        .filter_map(|w| w.downcast::<gtk::Window>().ok())
-        .find(|w| w.is_visible() && w.title().as_deref() == Some(title))
 }
 
 #[test]
