@@ -71,7 +71,6 @@ pub fn write_capability(dir: &Path) -> Result<String, TransportError> {
     file.write_all(capability.as_bytes())
         .and_then(|()| file.sync_all())
         .map_err(io_err("write capability"))?;
-    drop(file);
     fs::rename(&tmp, dir.join(CONTROL_CAPABILITY_NAME)).map_err(io_err("publish capability"))?;
     fs::File::open(dir)
         .and_then(|d| d.sync_all())
@@ -135,7 +134,6 @@ struct OutState {
     frames: VecDeque<Vec<u8>>,
     bytes: usize,
     closing: bool,
-    dead: bool,
 }
 
 #[derive(Clone)]
@@ -168,7 +166,7 @@ impl Outbound {
     pub fn push(&self, frame: Vec<u8>) -> Result<(), Overflow> {
         let (lock, wake) = &*self.shared;
         let mut state = lock.lock().unwrap_or_else(PoisonError::into_inner);
-        if state.closing || state.dead {
+        if state.closing {
             return Ok(());
         }
         if state.frames.len() >= MAX_OUTBOUND_FRAMES
@@ -208,7 +206,7 @@ impl Outbound {
                 state.bytes -= frame.len();
                 return Some(frame);
             }
-            if state.closing || state.dead {
+            if state.closing {
                 return None;
             }
             state = wake.wait(state).unwrap_or_else(PoisonError::into_inner);
@@ -227,7 +225,7 @@ impl Outbound {
     fn mark_dead(&self) {
         let (lock, _) = &*self.shared;
         let mut state = lock.lock().unwrap_or_else(PoisonError::into_inner);
-        state.dead = true;
+        state.closing = true;
         state.frames.clear();
         state.bytes = 0;
     }
@@ -459,7 +457,6 @@ fn write_loop(mut stream: UnixStream, out: &Outbound) {
             break;
         }
     }
-    let _ = stream.flush();
     let _ = stream.shutdown(Shutdown::Both);
 }
 
