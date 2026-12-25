@@ -18,7 +18,7 @@ use crate::presentation::state::store::{InspectorTab, MainView, PresentationStat
 use crate::presentation::terminal::{TerminalEnd, TerminalMode};
 use crate::presentation::test_fixture;
 use crate::views::tests::capture::populate_changes;
-use crate::views::tests::{button_named, descendants, laid_out, settle_until, shows};
+use crate::views::tests::{button_named, descendants, laid_out, settle, settle_until, shows};
 use crate::views::*;
 
 /// A presented, connected window over the fixture, with the main Objective selected, and the
@@ -781,5 +781,52 @@ fn the_activity_log_shows_history_and_streamed_text() {
         });
         assert!(shows(&app.activity.root, "Reading retry.ts and its tests"));
         app.window.close();
+    });
+}
+
+#[test]
+#[ignore = "requires a graphical display"]
+fn a_full_file_opens_at_its_top_and_keeps_its_place_when_reloaded() {
+    gtk::test_synced(|| {
+        let (app, _) = connected(1440, 900);
+        let line_count = 400;
+        let show = |path: &str| {
+            let text = format!("{path}\n").repeat(line_count);
+            app.store.apply(StoreUpdate::FilePage(FilePage {
+                objective_id: ObjectiveId::new(test_fixture::MAIN_OBJECTIVE),
+                basis: Basis::Working,
+                path: RepoPath::utf8(path),
+                side: Side::New,
+                artifact_digest: ArtifactDigest::new(path),
+                total_bytes: text.len() as u64,
+                offset: 0,
+                length: text.len() as u64,
+                encoding: FileEncoding::Utf8,
+                text: Some(text),
+                eof: true,
+                version_label: String::new(),
+            }));
+            // Restoring a position is an idle handler, which runs after layout.
+            settle(Duration::from_millis(300));
+        };
+        let position = app.workbench.viewer.view.vadjustment().unwrap();
+        app.controller.set_viewer_mode(ViewerMode::FullFile);
+        app.controller.select_file(&RepoPath::utf8("first.txt"));
+        show("first.txt");
+        settle_until("the first file is laid out", || position.upper() > 3000.0);
+        position.set_value(2000.0);
+
+        app.controller.reload_viewer();
+        show("first.txt");
+        let reloaded = position.value();
+        app.controller.select_file(&RepoPath::utf8("second.txt"));
+        show("second.txt");
+        let opened = position.value();
+        app.window.close();
+        assert!(
+            (reloaded - 2000.0).abs() < 1.0,
+            "a reload keeps the place: {reloaded}"
+        );
+        assert!(opened < 1.0, "another file opens at its top: {opened}");
     });
 }

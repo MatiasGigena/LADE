@@ -64,6 +64,8 @@ pub struct Viewer {
     new_numbers: sourceview5::GutterRendererText,
     signs: sourceview5::GutterRendererText,
     lines: Rc<RefCell<Vec<ViewLine>>>,
+    /// What the text in the buffer was rendered from.
+    shown: RefCell<Option<ViewerKey>>,
     updating: Rc<Cell<bool>>,
     on_add_feedback: RefCell<Option<Rc<dyn Fn()>>>,
     highlight: Cell<Highlight>,
@@ -263,6 +265,7 @@ impl Viewer {
             new_numbers,
             signs,
             lines,
+            shown: RefCell::new(None),
             updating: Rc::new(Cell::new(false)),
             on_add_feedback: RefCell::new(None),
             highlight: Cell::new(Highlight::NoLanguage),
@@ -364,7 +367,7 @@ impl Viewer {
         self.stack.set_visible_child_name("message");
     }
 
-    fn set_lines(&self, lines: Vec<ViewLine>, mode: ViewerMode, side: Side, path: &str) {
+    fn set_lines(&self, lines: Vec<ViewLine>, key: &ViewerKey) {
         self.updating.set(true);
         let text = lines
             .iter()
@@ -372,7 +375,7 @@ impl Viewer {
             .collect::<Vec<_>>()
             .join("\n");
         let language = sourceview5::LanguageManager::default()
-            .guess_language(Some(syntax::file_name(path)), None);
+            .guess_language(Some(syntax::file_name(&key.path.display)), None);
         let highlight = Highlight::decide(language.is_some(), text.len(), lines.len());
         self.highlight.set(highlight);
         self.buffer.set_highlight_syntax(false);
@@ -403,10 +406,11 @@ impl Viewer {
             self.buffer.apply_tag_by_name(tag, &start, &end);
         }
         *self.lines.borrow_mut() = lines;
+        *self.shown.borrow_mut() = Some(key.clone());
         self.buffer.place_cursor(&self.buffer.start_iter());
-        let diff = mode == ViewerMode::Diff;
-        self.old_numbers.set_visible(diff || side == Side::Old);
-        self.new_numbers.set_visible(diff || side == Side::New);
+        let diff = key.mode == ViewerMode::Diff;
+        self.old_numbers.set_visible(diff || key.side == Side::Old);
+        self.new_numbers.set_visible(diff || key.side == Side::New);
         self.signs.set_visible(diff);
         self.view.queue_draw();
         self.updating.set(false);
@@ -510,12 +514,7 @@ impl Viewer {
             );
             return;
         }
-        self.set_lines(
-            map::diff_lines(diff),
-            ViewerMode::Diff,
-            Side::New,
-            &key.path.display,
-        );
+        self.set_lines(map::diff_lines(diff), key);
         self.show_highlight_note();
         if diff.truncated {
             let note = inline_message(
@@ -544,13 +543,13 @@ impl Viewer {
             .stack
             .child_by_name("text")
             .and_downcast::<gtk::ScrolledWindow>();
-        let position = scroll.as_ref().map(|s| s.vadjustment().value());
-        self.set_lines(
-            map::file_lines(content),
-            ViewerMode::FullFile,
-            content.side,
-            &key.path.display,
-        );
+        // Only a reload or another page of the same file keeps the reader's place.
+        let same_file = self.shown.borrow().as_ref() == Some(key);
+        let position = scroll
+            .as_ref()
+            .filter(|_| same_file)
+            .map_or(0.0, |s| s.vadjustment().value());
+        self.set_lines(map::file_lines(content), key);
         if !content.eof {
             let shown = label(
                 &format!(
@@ -588,7 +587,7 @@ impl Viewer {
             self.footer.append(&more);
             self.footer.set_visible(true);
         }
-        if let (Some(position), Some(scroll)) = (position, scroll) {
+        if let Some(scroll) = scroll {
             glib::idle_add_local_once(move || scroll.vadjustment().set_value(position));
         }
         self.schedule_reveal(key, content);
