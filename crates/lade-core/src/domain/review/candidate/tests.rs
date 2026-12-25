@@ -245,10 +245,7 @@ fn each_freeze_takes_the_next_ordinal_and_a_fresh_id() {
         ]
     );
     let current = review.current_candidate().expect("current");
-    assert_eq!(
-        (current.objective_id, current.created_at),
-        (objective.id(), ts(12))
-    );
+    assert_eq!(current.created_at, ts(12));
     assert_eq!(review.latest_candidate(), Some(current));
 }
 

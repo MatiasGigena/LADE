@@ -2,7 +2,7 @@
 //! frozen, returned for revision, invalidated and refreshed onto a moved Integration Target.
 
 use super::{InvalidationReason, Review};
-use crate::domain::ids::{CandidateId, GitId, ObjectiveId, Timestamp};
+use crate::domain::ids::{CandidateId, GitId, Timestamp};
 use crate::domain::inspection::ArtifactDigest;
 use crate::domain::objectives::{Lifecycle, Objective};
 use crate::error::DomainError;
@@ -35,7 +35,6 @@ impl CandidateStatus {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Candidate {
     pub id: CandidateId,
-    pub objective_id: ObjectiveId,
     pub ordinal: u32,
     pub commit: GitId,
     pub tree: GitId,
@@ -108,7 +107,6 @@ impl Review {
         let id = new.id;
         self.candidates.push(Candidate {
             id,
-            objective_id: self.objective_id,
             ordinal,
             commit: new.commit,
             tree: new.tree,

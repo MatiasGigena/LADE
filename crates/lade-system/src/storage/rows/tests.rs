@@ -557,10 +557,9 @@ fn operations_keep_their_digest_and_leave_pending_once_completed() {
     assert_corrupt(load_operation(&conn, &first), "outcome");
 }
 
-fn candidate(n: u8, objective: ObjectiveId, ordinal: u32, status: CandidateStatus) -> Candidate {
+fn candidate(n: u8, ordinal: u32, status: CandidateStatus) -> Candidate {
     Candidate {
         id: CandidateId::new(id(n)),
-        objective_id: objective,
         ordinal,
         commit: sha1('1'),
         tree: sha1('2'),
@@ -607,8 +606,8 @@ fn approval(n: u8, candidate: CandidateId, state: ApprovalState) -> Approval {
 fn reviews_round_trip_and_later_saves_update_only_mutable_state() {
     let conn = memory();
     let objective = objective(&conn, 1);
-    let old = candidate(10, objective, 1, CandidateStatus::Invalidated);
-    let current = candidate(11, objective, 2, CandidateStatus::Current);
+    let old = candidate(10, 1, CandidateStatus::Invalidated);
+    let current = candidate(11, 2, CandidateStatus::Current);
     let review = Review::restore(
         objective,
         vec![old.clone(), current.clone()],
@@ -676,7 +675,7 @@ fn reviews_round_trip_and_later_saves_update_only_mutable_state() {
 fn reviews_with_corrupt_rows_are_reported_by_field() {
     let conn = memory();
     let objective = objective(&conn, 1);
-    let current = candidate(10, objective, 1, CandidateStatus::Current);
+    let current = candidate(10, 1, CandidateStatus::Current);
     let review = Review::restore(
         objective,
         vec![current.clone()],
@@ -710,7 +709,7 @@ fn reviews_with_corrupt_rows_are_reported_by_field() {
 fn verification_tails_are_stored_per_verification() {
     let conn = memory();
     let objective = objective(&conn, 1);
-    let current = candidate(10, objective, 1, CandidateStatus::Current);
+    let current = candidate(10, 1, CandidateStatus::Current);
     let review = Review::restore(
         objective,
         vec![current.clone()],
