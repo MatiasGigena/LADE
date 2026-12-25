@@ -147,23 +147,16 @@ pub fn io_rejection(detail: &'static str) -> impl Fn(io::Error) -> Rejection {
 #[must_use]
 pub fn domain_rejection(error: DomainError) -> Rejection {
     let (code, action) = match error {
-        DomainError::Unauthorized => (ErrorCode::Unauthorized, SafeAction::None),
-        DomainError::StaleService => (ErrorCode::StaleService, SafeAction::Refresh),
         DomainError::StaleAssociation => (ErrorCode::StaleAssociation, SafeAction::Refresh),
         DomainError::StaleExecution => (ErrorCode::StaleExecution, SafeAction::Refresh),
         DomainError::StaleReference { .. } => (ErrorCode::StaleReference, SafeAction::Refresh),
         DomainError::StaleCandidate => (ErrorCode::StaleCandidate, SafeAction::Refresh),
         DomainError::StaleTarget => (ErrorCode::StaleTarget, SafeAction::Refresh),
         DomainError::InvalidLifecycle(_) => (ErrorCode::InvalidLifecycle, SafeAction::Refresh),
-        DomainError::UnsupportedContent => (ErrorCode::UnsupportedContent, SafeAction::None),
         DomainError::DurabilityFailure(_) => {
             (ErrorCode::DurabilityFailure, SafeAction::QueryOperation)
         }
-        DomainError::PermissionDenied => (ErrorCode::PermissionDenied, SafeAction::None),
         DomainError::LimitReached(_) => (ErrorCode::LimitReached, SafeAction::None),
-        DomainError::Interrupted => (ErrorCode::Interrupted, SafeAction::Refresh),
-        DomainError::UnknownOperation => (ErrorCode::UnknownOperation, SafeAction::None),
-        DomainError::DuplicateConflict => (ErrorCode::DuplicateConflict, SafeAction::None),
         DomainError::NotFound(_) => (ErrorCode::NotFound, SafeAction::Refresh),
         DomainError::InvalidRequest(_) => (ErrorCode::InvalidRequest, SafeAction::None),
         DomainError::Conflict(_) => (ErrorCode::Conflict, SafeAction::Refresh),
