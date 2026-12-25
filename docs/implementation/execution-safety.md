@@ -351,7 +351,8 @@ Secret Service lookups:
 - **When:** only for the selected provider, when a worker launches (`resolve`), and in the synchronous start
   preflight (`check`) only when neither the environment nor the file already satisfies the provider. Describing
   providers in the model picker (`is_available`) never asks the keyring — reading every provider's key to draw a
-  list is not acceptable — so a key kept only in the keyring shows *needs credentials* until a start looks it up.
+  list is not acceptable. With a usable keyring, a provider whose key is in neither other source is therefore shown
+  as available, noting that LADE looks for its key when the agent starts; without one it *needs credentials*.
 - **How:** `secret-tool lookup service lade provider <id> variable <NAME>`: only attributes on the command line
   (visible to other local users, like any argument), the value on secret-tool's stdout pipe (64 KiB bound; one
   trailing newline tolerated). secret-tool runs with `env_clear` plus `HOME`, `XDG_RUNTIME_DIR`,
@@ -490,8 +491,8 @@ interrupts it.
   has no per-application access control: any process of the user's unlocked desktop session can read LADE's items.
   The environment and `credentials.env` remain plaintext options; there is no LADE-managed memory-only mode (a
   variable set only in the service's environment, for example `systemctl --user set-environment`, stays out of
-  files but lives in the user manager). A key kept only in the keyring shows *needs credentials* in the picker
-  until a start looks it up, and a locked keyring can delay the synchronous start preflight by up to 5 s.
+  files but lives in the user manager). With a usable keyring, the picker shows a provider with no key at all as
+  available until its start is refused, and a locked keyring can delay the synchronous start preflight by up to 5 s.
 - **Credential refresh**: interactive OAuth logins and refresh-token custody are restricted pending the maintainer's decision (see
   [credential refresh flows](#credential-refresh-flows-restricted)).
 - **Tool network**: `fetch`/undici, the global `WebSocket` and `node:http(s)` clients using the global agents are
