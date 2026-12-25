@@ -42,8 +42,8 @@ pub fn relative_time(now: Timestamp, then: Timestamp) -> String {
     let seconds = (now.0 - then.0).max(0) / 1000;
     match seconds {
         0..=44 => "just now".to_owned(),
-        45..=89 => "1 min ago".to_owned(),
-        90..=3_599 => format!("{} min ago", (seconds + 30) / 60),
+        45..=119 => "1 min ago".to_owned(),
+        120..=3_599 => format!("{} min ago", seconds / 60),
         3_600..=86_399 => {
             let hours = seconds / 3_600;
             if hours == 1 {
@@ -63,16 +63,12 @@ pub fn relative_time(now: Timestamp, then: Timestamp) -> String {
     }
 }
 
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "shown to one decimal; durations are far below 2^52 ms"
-)]
 pub fn duration_label(start: Timestamp, end: Timestamp) -> String {
     let ms = (end.0 - start.0).max(0);
     if ms < 1_000 {
         format!("{ms} ms")
     } else if ms < 60_000 {
-        format!("{:.1} s", ms as f64 / 1_000.0)
+        format!("{}.{} s", ms / 1_000, ms % 1_000 / 100)
     } else {
         format!("{} min {} s", ms / 60_000, (ms % 60_000) / 1_000)
     }
@@ -89,7 +85,8 @@ pub fn byte_size(bytes: u64) -> String {
     }
     let mut value = bytes as f64 / 1024.0;
     let mut unit = 0;
-    while value >= 1024.0 && unit + 1 < UNITS.len() {
+    // From 1023.95 on, one decimal would round up to 1024.0.
+    while value >= 1023.95 && unit + 1 < UNITS.len() {
         value /= 1024.0;
         unit += 1;
     }
@@ -495,6 +492,18 @@ mod tests {
         assert_eq!(byte_size(4096), "4.0 KiB");
         assert_eq!(byte_size((65 << 20) + (1 << 19)), "65.5 MiB");
         assert_eq!(byte_size(1 << 30), "1.0 GiB");
+        assert_eq!(byte_size((1 << 20) - 52), "1023.9 KiB");
+        assert_eq!(byte_size((1 << 20) - 51), "1.0 MiB");
+        assert_eq!(byte_size((1 << 30) - 1), "1.0 GiB");
+    }
+
+    #[test]
+    fn durations_stay_below_the_next_unit() {
+        let label = |ms| duration_label(Timestamp(0), Timestamp(ms));
+        assert_eq!(label(999), "999 ms");
+        assert_eq!(label(1_000), "1.0 s");
+        assert_eq!(label(59_999), "59.9 s");
+        assert_eq!(label(60_000), "1 min 0 s");
     }
 
     #[test]
@@ -527,6 +536,11 @@ mod tests {
         assert_eq!(
             relative_time(now, Timestamp(now.0 - 12 * 60_000)),
             "12 min ago"
+        );
+        assert_eq!(relative_time(now, Timestamp(now.0 - 119_000)), "1 min ago");
+        assert_eq!(
+            relative_time(now, Timestamp(now.0 - 3_599_000)),
+            "59 min ago"
         );
         assert_eq!(
             relative_time(now, Timestamp(now.0 - 2 * 3_600_000)),
