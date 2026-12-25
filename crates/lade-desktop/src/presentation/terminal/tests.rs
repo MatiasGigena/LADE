@@ -1,5 +1,5 @@
 use super::*;
-use crate::presentation::test_fixture::fixture_updates;
+use crate::presentation::test_fixture;
 
 fn screen(text: &str) -> Screen {
     let mut s = Screen::new(20, 5);
@@ -236,18 +236,8 @@ fn gaps_are_marked_visibly() {
 
 #[test]
 fn only_a_defined_objective_points_to_activity_for_its_terminal() {
-    use crate::presentation::state::model::{ConnectionState, ExecutionState};
-    use crate::presentation::state::store::PresentationState;
-    let mut state = PresentationState::new(ConnectionState::Connected);
-    for update in fixture_updates() {
-        state.apply(update);
-    }
-    let mut summary = state
-        .details
-        .values()
-        .find_map(|d| d.loaded().cloned())
-        .unwrap()
-        .summary;
+    use crate::presentation::state::model::ExecutionState;
+    let mut summary = test_fixture::details().remove(0).summary;
     summary.lifecycle = Lifecycle::Defined;
     summary.execution.state = ExecutionState::None;
     assert!(awaits_first_start(&summary));

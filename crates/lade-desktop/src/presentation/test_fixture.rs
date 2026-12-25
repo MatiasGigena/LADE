@@ -20,18 +20,10 @@ fn model() -> ModelRef {
     ModelRef::new("test-provider", "test-model")
 }
 
-fn id(s: &str) -> ObjectiveId {
-    ObjectiveId::new(s)
-}
-
-fn commit(hex: &str) -> GitId {
-    GitId::sha1(hex)
-}
-
 fn target() -> TargetRef {
     TargetRef {
         branch: "main".into(),
-        commit: commit("4f2c9e1a7b3d5f60718293a4b5c6d7e8f9012345"),
+        commit: GitId::sha1("4f2c9e1a7b3d5f60718293a4b5c6d7e8f9012345"),
     }
 }
 
@@ -52,7 +44,7 @@ fn summary(
     updated: Timestamp,
 ) -> ObjectiveSummary {
     ObjectiveSummary {
-        objective_id: id(objective),
+        objective_id: ObjectiveId::new(objective),
         workspace_id: WorkspaceId::new(WORKSPACE),
         title: title.into(),
         outcome: outcome.into(),
@@ -171,7 +163,7 @@ fn verification(
 ) -> VerificationSummary {
     VerificationSummary {
         verification_id: VerificationId::new(vid),
-        objective_id: id(MAIN_OBJECTIVE),
+        objective_id: ObjectiveId::new(MAIN_OBJECTIVE),
         candidate_id: CandidateId::new(candidate),
         command: argv.iter().map(|a| (*a).to_owned()).collect(),
         state,
@@ -189,7 +181,7 @@ fn main_candidates() -> Vec<CandidateSummary> {
         CandidateSummary {
             candidate_id: CandidateId::new(CANDIDATE_2),
             ordinal: 2,
-            commit: commit("e1f2a3b4c5d6e7f80912a3b4c5d6e7f809123456"),
+            commit: GitId::sha1("e1f2a3b4c5d6e7f80912a3b4c5d6e7f809123456"),
             base_target_commit: target().commit,
             status: CandidateStatus::Current,
             files: 6,
@@ -199,7 +191,7 @@ fn main_candidates() -> Vec<CandidateSummary> {
         CandidateSummary {
             candidate_id: CandidateId::new(CANDIDATE_1),
             ordinal: 1,
-            commit: commit("0aa1bb2cc3dd4ee5ff60718293a4b5c6d7e8f901"),
+            commit: GitId::sha1("0aa1bb2cc3dd4ee5ff60718293a4b5c6d7e8f901"),
             base_target_commit: target().commit,
             status: CandidateStatus::Historical,
             files: 3,
@@ -253,7 +245,7 @@ fn main_detail(now: Timestamp, summaries: &[ObjectiveSummary]) -> ObjectiveDetai
         },
         intent_revision: 2,
         integration_target: target(),
-        start_commit: commit("9a8b7c6d5e4f30211234567890abcdef12345678"),
+        start_commit: GitId::sha1("9a8b7c6d5e4f30211234567890abcdef12345678"),
         branch: "lade/7d0c2a3e".into(),
         session: Some(session(3)),
         candidates: main_candidates(),
@@ -346,7 +338,7 @@ fn simple_detail(summary: &ObjectiveSummary) -> ObjectiveDetail {
             vec![CandidateSummary {
                 candidate_id: CandidateId::new("b0000003-3333-4333-8333-333333333333"),
                 ordinal: 1,
-                commit: commit("3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f"),
+                commit: GitId::sha1("3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f"),
                 base_target_commit: target().commit,
                 status: CandidateStatus::Current,
                 files: 2,
@@ -392,7 +384,7 @@ fn reference(path: &str, version: ReferenceVersion, needle: &str, side: Side) ->
 fn draft(n: u8, reference: Reference, body: &str, revision: u64, stale: bool) -> Draft {
     Draft {
         id: DraftId::new(format!("d1000000-0000-4000-8000-00000000000{n}")),
-        objective_id: id(MAIN_OBJECTIVE),
+        objective_id: ObjectiveId::new(MAIN_OBJECTIVE),
         destination_session_id: SessionId::new(SESSION),
         reference,
         body: body.into(),
@@ -476,7 +468,7 @@ fn inputs(now: Timestamp) -> Vec<InputSummary> {
     let input =
         |n: u8, mode: DeliveryMode, text: &str, at: i64, delivery: DeliveryState| InputSummary {
             input_id: InputId::new(format!("{n}e{n}c4a10-0000-4000-8000-00000000000{n}")),
-            objective_id: id(MAIN_OBJECTIVE),
+            objective_id: ObjectiveId::new(MAIN_OBJECTIVE),
             blocked_reason: (delivery == DeliveryState::Blocked)
                 .then(|| "execution generation 2 ended; resume explicitly".to_owned()),
             mode,
@@ -557,11 +549,11 @@ pub fn fixture_updates() -> Vec<StoreUpdate> {
         ))));
     }
     updates.push(StoreUpdate::Drafts {
-        objective_id: id(MAIN_OBJECTIVE),
+        objective_id: ObjectiveId::new(MAIN_OBJECTIVE),
         drafts: drafts(),
     });
     updates.push(StoreUpdate::Inputs {
-        objective_id: id(MAIN_OBJECTIVE),
+        objective_id: ObjectiveId::new(MAIN_OBJECTIVE),
         inputs: inputs(now),
     });
     updates.extend(agent_session_fixture());
@@ -621,7 +613,7 @@ fn agent_session_fixture() -> Vec<StoreUpdate> {
             }],
         }),
         StoreUpdate::AgentSession(AgentSessionUpdate::Session {
-            objective_id: id(MAIN_OBJECTIVE),
+            objective_id: ObjectiveId::new(MAIN_OBJECTIVE),
             session: SessionState {
                 generation: 2,
                 model: model(),
