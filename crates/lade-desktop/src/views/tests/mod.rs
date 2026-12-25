@@ -60,7 +60,7 @@ pub(super) fn descendants(widget: &gtk::Widget) -> Vec<gtk::Widget> {
 }
 
 /// The text of every mapped label under `widget`, in tree order.
-pub(super) fn shown_text(widget: &gtk::Widget) -> Vec<String> {
+fn shown_text(widget: &gtk::Widget) -> Vec<String> {
     descendants(widget)
         .into_iter()
         .filter(gtk::Widget::is_mapped)

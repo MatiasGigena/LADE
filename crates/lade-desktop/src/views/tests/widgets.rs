@@ -280,10 +280,8 @@ fn a_dialog_lists_its_errors_and_cancel_closes_it() {
         dialog.add_button("Rename", &["primary"]);
         dialog.present();
         settle_until("the dialog opens", || dialog.window.is_visible());
-        assert!(dialog.window.is_visible());
         cancel.emit_clicked();
         settle_until("cancel closes the dialog", || !dialog.window.is_visible());
-        assert!(!dialog.window.is_visible());
         opener.close();
     });
 }
