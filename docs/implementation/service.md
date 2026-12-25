@@ -316,7 +316,7 @@ different content is `duplicate_conflict`):
   creates a verification commit of the candidate tree, `worktree add` on a temporary branch into
   `$STATE/verify/<id>`, runs the argv (`argv[0]` resolved in `/usr/bin`, `/bin`) through `verification_spec` +
   `run_bounded` (900 s, 4 MiB tail), stores the output as an artifact, removes the copy and branch, and records the
-  result (`verification.changed`).
+  result (`verification.changed`). A result that cannot be saved is kept and saved again every second.
 - `review.approve`: core rules against the target commit resolved fresh.
 - `review.return`: core return for revision (approval invalidated, candidate historical).
 - `review.refresh`: `merge_tree(current target, candidate commit)` → new candidate (re-verify, re-approve) or conflict

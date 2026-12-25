@@ -241,6 +241,7 @@ pub(crate) struct Service {
     agent_sessions: agent_session::AgentSessions,         // agent_session/
     terminals: terminal::Terminals,                       // terminal.rs
     integrations: review::Integrations, // review/integrate.rs; targets also by projection/
+    unsaved_checks: Vec<review::FinishedCheck>, // review/mod.rs
     storage: limits::StorageState,      // limits.rs (free space), execution/writable.rs (usage)
 }
 
@@ -301,6 +302,7 @@ impl Service {
             limits: config.limits.clone(),
             recovery_notes: Vec::new(),
             integrations: review::Integrations::default(),
+            unsaved_checks: Vec::new(),
             storage: limits::StorageState::new(config.storage_limit_bytes),
             cgroups: config.cgroups.clone(),
             test_fixture_provider: config.test_fixture_provider,
@@ -440,6 +442,7 @@ impl Service {
         self.pump_terminals();
         if self.ticks.is_multiple_of(10) {
             self.flush_activity();
+            self.save_checks();
             self.check_free_space();
         }
         if u128::from(self.ticks).is_multiple_of(STORAGE_CHECK_TICKS) {

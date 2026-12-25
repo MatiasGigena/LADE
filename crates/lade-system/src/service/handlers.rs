@@ -10,8 +10,10 @@ use lade_protocol::types::{Counter, Id};
 use rusqlite::Transaction;
 
 use crate::storage;
+use crate::support::ts_now;
 
 use super::convert::{conflict, not_found, parse_uuid};
+use super::review::FinishedCheck;
 use super::state::{Busy, ObjState, Runtime, WsState};
 use super::{Completed, Flow, ReqCtx, Service, store_failed};
 
@@ -238,7 +240,12 @@ impl Service {
                 oid,
                 verification_id,
                 out,
-            } => self.verify_done(oid, verification_id, &out),
+            } => self.verify_done(FinishedCheck {
+                oid,
+                verification_id,
+                out,
+                at: ts_now(),
+            }),
             Completed::Integrate {
                 oid,
                 ctx,
