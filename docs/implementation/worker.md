@@ -273,9 +273,7 @@ tree normally; `packages/pi-worker/package-lock.json` resolves it to exactly tha
 including its `protobufjs` 7.6.6 override, except for the security fixes in our own `overrides`. There is
 one: `semver` 7.8.6 instead of pi's 7.8.5 (GHSA-rfgr-cjwv-66j6). Each override is recorded with its reason
 in `vendor/pi-coding-agent/manifest.json` (`npm_distribution.overrides`) and names the upstream version it
-replaces, so `test/worker-deps.test.ts` fails when an upgrade makes it obsolete. (0.85.1 shipped a
-shrinkwrap, which npm installs nested and never dedupes, and which made root `overrides` ineffective
-for security fixes inside it.)
+replaces, so `test/worker-deps.test.ts` fails when an upgrade makes it obsolete.
 
 The worker does not depend on pi-ai directly: `src/worker/pi-ai.ts` is the only module that names it,
 re-exporting from the hoisted copy's `.` export target (`node_modules/@earendil-works/pi-ai/dist/index.js`)

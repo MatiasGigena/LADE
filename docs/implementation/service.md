@@ -438,7 +438,7 @@ the worker's `prlimit` quotas.
   whose worktree exists (`invalid_lifecycle` with action `none`, "Start the agent once to create this Objective's worktree." otherwise; after Cleanup it says so) and whose lifecycle
   is `defined`/`active` (read-write) or `frozen`/`approved` (**read-only**: the worktree is bound read-only). Any
   other lifecycle is `invalid_lifecycle`. Without a working sandbox: `execution_unavailable` — there is no
-  unsandboxed terminal. At most 4 terminals per Objective and `--max-terminals` (default 16) across all Objectives (`limit_reached`, naming both counts; before IMP-013 the total was wrongly counted per Objective). The sandbox starts on
+  unsandboxed terminal. At most 4 terminals per Objective and `--max-terminals` (default 16) across all Objectives (`limit_reached`, naming both counts). The sandbox starts on
   the pool; on completion the service revalidates the lease, the lifecycle and writer exclusion and kills a terminal
   whose scope changed meanwhile (`conflict`).
 - **Review writer exclusion.** `review.freeze` kills every writable terminal of the Objective — waiting for its
