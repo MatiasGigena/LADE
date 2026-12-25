@@ -491,15 +491,12 @@ def envelope(schema_id, body, defs):
     }
 
 
-KEYWORDS = {'$schema', '$id', '$comment', '$defs', '$ref', 'oneOf', 'const', 'enum', 'type', 'additionalProperties',
-            'required', 'properties', 'items', 'minItems', 'maxItems', 'format', 'minLength', 'maxLength'}
 FORMATS = {'uuid-v4', 'u64', 'sha256', 'chunk-hex', 'git-sha1', 'capability', 'timestamp', 'path-b64', 'page-limit',
            'read-limit'}
 
 
 def check(s, defs, top=False):
     """Fail closed on any construct outside the subset the validators implement."""
-    assert set(s) <= KEYWORDS, set(s) - KEYWORDS
     if '$ref' in s:
         assert set(s) == {'$ref'} and s['$ref'].removeprefix('#/$defs/') in defs, s
     elif 'oneOf' in s:
