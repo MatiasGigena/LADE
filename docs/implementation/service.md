@@ -20,8 +20,8 @@ Objectives; the effective values are printed at startup (`laded: limits …`).
 
 Defaults: state `$XDG_STATE_HOME/lade` (`~/.local/state/lade`), runtime `$XDG_RUNTIME_DIR/lade` (fallback
 `$STATE/run`). Both must be absolute. Exit statuses: `0` version, `64` usage, `78` refused to start (unsafe directory,
-unopenable/corrupt/newer store, pre-migration backup failed, another instance holds the state directory), `70`
-internal; `store restore`: `75` while a service holds the state directory, `1` refused (no intact backup of that
+unopenable/corrupt/newer store, pre-migration backup failed, another instance holds the state directory);
+`store restore`: `75` while a service holds the state directory, `1` refused (no intact backup of that
 schema, or the database is not newer); `diagnostics export`: `73` the output exists (never overwritten), `74` I/O; `credentials`: `65` the key could not be
 read or is not one non-empty line of at most 64 KiB (under 4,095 bytes at a terminal), `130` the prompt was cancelled with Ctrl-C, `69` the Secret Service is unavailable (the message names the
 `credentials.env` fallback). The process sets umask
@@ -53,9 +53,10 @@ directory (not a symbolic link) owned by the service's effective user with no gr
 existing directory that fails the check is reported, never repaired.
 
 Unix socket paths hold at most 107 bytes. Gateway sockets therefore live under the runtime directory with short
-names, so any state directory length works; at startup `laded` refuses (exit 78, before creating anything) a runtime
-directory whose `control.sock` or widest gateway socket path (generation up to 9,999,999) would not fit, naming the
-path and asking for a shorter `--runtime-dir`.
+names, so any state directory length works; at startup `laded` refuses (exit 78) a runtime directory whose
+`control.sock` or widest gateway socket path (generation up to 9,999,999) would not fit, naming the path and asking for
+a shorter `--runtime-dir`. It refuses before it opens the store or a socket, but the state directory with `run/` and
+`logs/`, and the runtime directory with `g/`, may already exist by then.
 
 Git-side state lives in the Workspace repository: Objective branches `lade/<short-id>` (suffix `-2`… on collision),
 retention refs `refs/lade/retain/{capture-<id>,candidate-<id>,candidate-<id>-tree}` that pin every inspected capture
