@@ -455,13 +455,16 @@ fn unsaved_drafts_name_their_objective_and_sort_by_draft_id() {
         .iter()
         .map(|d| d.draft_id.clone())
         .collect();
-    for draft in ids.iter().rev() {
+    controller.store.update(|s| {
+        s.drafts.get_mut(&id).unwrap().reverse();
+        ((), Vec::new())
+    });
+    for draft in &ids {
         controller.edit_draft(draft, "edited", 1_000);
     }
     let unsaved = controller.unsaved_drafts();
-    let mut sorted = unsaved.clone();
-    sorted.sort_by(|a, b| a.draft_id.as_str().cmp(b.draft_id.as_str()));
-    assert_eq!(unsaved, sorted);
+    let listed: Vec<DraftId> = unsaved.iter().map(|d| d.draft_id.clone()).collect();
+    assert_eq!(listed, ids);
     let title = controller
         .store
         .state()

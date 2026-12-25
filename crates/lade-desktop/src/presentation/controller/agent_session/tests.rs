@@ -1,5 +1,5 @@
 use super::*;
-use crate::presentation::controller::tests::{edit_detail, main_selected};
+use crate::presentation::controller::tests::{edit_detail, main_selected, without_session};
 use crate::presentation::state::agent_session::{
     AgentSessionState, AgentSessionUpdate, Catalog, ModelInfo, ProviderInfo, ProviderStatus,
     UiDialog, UiPrompt,
@@ -178,18 +178,14 @@ fn dialogs_are_answered_explicitly_with_their_generation() {
 #[test]
 fn session_operations_need_a_live_session() {
     let (controller, sink, _) = main_selected();
-    let state = controller
-        .store
-        .state()
-        .selected_detail()
-        .map(|d| d.summary.execution.state);
-    let result = controller.compact_session();
-    if let Some(ExecutionState::Idle) = state {
-        assert!(result.is_ok());
-    } else {
-        assert!(result.is_err());
-        assert!(sink.intents.borrow().is_empty());
-    }
+    controller.compact_session().expect("the agent is idle");
+    sink.intents.borrow_mut().clear();
+    edit_detail(&controller, |d| *d = without_session(d, None));
+    assert_eq!(
+        controller.compact_session().unwrap_err(),
+        "Start the agent first"
+    );
+    assert!(sink.intents.borrow().is_empty());
 }
 
 #[test]
