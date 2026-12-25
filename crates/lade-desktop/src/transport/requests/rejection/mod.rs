@@ -46,10 +46,6 @@ pub fn refusal(action: &str, rejection: &Rejection) -> Refusal {
     }
 }
 
-pub fn rejection_message(action: &str, rejection: &Rejection) -> String {
-    refusal(action, rejection).message
-}
-
 /// Names the submitted drafts the service reported as stale, so the reviewer knows which to fix.
 fn stale_drafts_note(batch: &[DraftId], rejection: &Rejection) -> Option<String> {
     let stale: Vec<&str> = batch

@@ -17,7 +17,7 @@ mod rejection;
 
 pub use effects::{recovered_effects, reply_effects};
 pub use mapping::request;
-pub use rejection::{rejection_effects, rejection_message};
+pub use rejection::{refusal, rejection_effects};
 
 pub const ACTIVITY_PAGE: u32 = 100;
 pub const SEARCH_LIMIT: u32 = 100;

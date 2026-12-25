@@ -44,10 +44,10 @@ impl Core {
             ReplyResult::Rejected { rejection, .. } => (
                 OperationState::Unknown,
                 None,
-                Some(requests::rejection_message(
-                    &format!("check the outcome of “{label}”"),
-                    &rejection,
-                )),
+                Some(
+                    requests::refusal(&format!("check the outcome of “{label}”"), &rejection)
+                        .message,
+                ),
             ),
         };
         match outcome {
