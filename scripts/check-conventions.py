@@ -100,7 +100,7 @@ def doc_test_references(root):
     errors = []
     for doc in sorted([*root.glob('*.md'), *(root/'docs').rglob('*.md')]):
         for file, name in TEST_REF.findall(doc.read_text()):
-            if file in functions and name not in functions[file]:
+            if name not in functions.get(file, ()):
                 errors.append(f'{doc.relative_to(root).as_posix()} cites {file}::{name}, which does not exist')
     return errors
 
@@ -239,6 +239,7 @@ def self_test():
         ('SQL in service', {'crates/lade-system/src/service/jobs.rs': 'conn.execute("DELETE FROM x", [])'}, 1),
         ('SQL in storage', {'crates/lade-system/src/storage/rows.rs': 'conn.execute("DELETE FROM x", [])'}, 0),
         ('stale doc test name', {'docs/a.md': 'Evidence: `gw.rs::gone_test`.', 'crates/lade-core/tests/gw.rs': 'fn kept() {}'}, 1),
+        ('stale doc test file', {'docs/a.md': 'Evidence: `gone.rs::kept`.'}, 1),
         ('synopsis missing a command', {'crates/lade-system/src/bin/laded.rs':
          'const USAGE: &str = "usage: laded serve [--x]\n       laded --version";',
          'docs/implementation/service.md': '```sh\nladed serve\n     [--x]   # run\n```'}, 1),
