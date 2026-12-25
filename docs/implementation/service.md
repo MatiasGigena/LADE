@@ -611,35 +611,12 @@ integration tests (`tests/service_support`), the worker tests, `tests/load.rs` a
 
 ## Tests
 
-`crates/lade-system/tests/service_{admission,operations,flow,actions,terminal,storage,inspect}.rs` run the real socket, real SQLite and disposable Git
-repositories: handshake/file modes, wrong capability and pre-auth frames, second client refused and reconnect,
-invalid request keeps the link, admission rotates on restart; duplicate operations and `operation.get`; objective and
-journal survive restart; restart interrupts a live execution and makes unacknowledged dispatch uncertain; corrupt
-store refuses to start; draft CAS and whole-batch stale blocking; the full loop with the real worker (the real
-bubblewrap launcher when it works, else the unsandboxed test launcher; `lade-fixture` model): message → working changes → draft → feedback → revision → freeze → sandboxed
-verification (or override without bubblewrap) → approve → integrate into a clean checked-out `main` → cleanup; dirty
-target refused and untouched; moved target → `stale_target`, approval invalidated, refresh, re-approve, integrate;
-the real sandboxed launcher when bubblewrap works; the writable-storage monitor with a 256 KiB budget
-(`service_storage.rs`: `failed` with `limit_reached`, badge, error notice, no automatic restart). `service_inspect.rs`: nested-repository and filtered-content
-notices (working and candidate bases); exact content-search byte ranges against the retained bytes; chunked reading of
-a > 64 MiB file (whole-file digest, exact continuation, character-boundary refusal, fresh and stale feedback on a
-chunk); an untracked collision refused before the target ref moves (reflog unchanged), then integrated once moved
-away; `objective.delete_history` refused before cleanup and without confirmation, then deleting every retention ref,
-durable across a restart.
-
-IMP-013: `tests/service_concurrency.rs` — four real (sandboxed) workers started and driven at once on two
-repositories: each worktree holds only its own Objective's files, an absolute-path write into another
-Objective's worktree fails inside the sandbox, a terminal of one Objective cannot see another's worktree or any
-session directory, one `lade/*` branch per Objective in its own repository, candidate retention refs never in
-the other repository; two integrations into the same `main` sent together → exactly one integrates, the other
-is `stale_target` with its approval invalidated (and a third approval bound to the old target too), while an
-integration into the second repository does not wait; refresh → re-approve → integrate leaves `main` with all
-three changes and a clean checkout. Aggregate worker quota (five live, the sixth refused with the visible
-reason, a cancel frees a slot), aggregate terminal total across Objectives, storage warning and reserve with the
-refusals and the records that keep working, a client crash with four terminals (their `setsid` daemons die,
-four agents keep running), the slow client above. `tests/service_crash.rs` — the crash-window matrix and the
-service kill. `tests/load.rs` (ignored; `scripts/load`) — the canonical load, launch and soak procedures; reports
-go to the ignored `evidence-local/imp-013/` directory by default.
+`crates/lade-system/tests/service_*.rs` run the service on a real socket with real SQLite and disposable Git
+repositories. The tests with a real worker use the `lade-fixture` model, in the real bubblewrap launcher when it works on
+the host and else in the unsandboxed test launcher. Tests of the sandbox itself, of terminals and of the crash windows
+(`service_crash.rs`, which runs the `laded` binary) are skipped without bubblewrap (see
+[build.md](build.md#executables)). `tests/load.rs` (ignored; run by `scripts/load`) holds the canonical load, launch
+and soak procedures. The evidence per requirement is in [acceptance-status.md](acceptance-status.md).
 
 ## Known gaps
 
