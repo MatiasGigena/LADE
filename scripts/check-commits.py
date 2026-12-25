@@ -8,7 +8,7 @@ import re
 import subprocess
 import sys
 
-SUBJECT = re.compile(r'^(?:feat|fix|test|refactor|docs|chore|perf|build|ci|style|revert)\([a-z0-9][a-z0-9-]*\)!?: [a-z0-9`]\S')
+SUBJECT = re.compile(r'^(?:feat|fix|test|refactor|docs|chore|perf|build|ci|style|revert)\([a-z0-9][a-z0-9-]*\)!?: [a-z0-9`]')
 
 
 def problem(subject):
@@ -16,7 +16,8 @@ def problem(subject):
 
 
 if sys.argv[1:2] == ['--self-test']:
-    good = ['fix(worker): bound streamed text', 'feat(history)!: paginate drafts', 'docs(agents): shrink `AGENTS.md`']
+    good = ['fix(worker): bound streamed text', 'feat(history)!: paginate drafts', 'docs(agents): shrink `AGENTS.md`',
+            'fix(git): a rename keeps its review']
     bad = ['fix: no scope', 'Fix(worker): upper case type', 'fix(worker): Capitalised summary', 'wip', 'feat(Worker): scope case']
     assert all(problem(s) is None for s in good), good
     assert all(problem(s) for s in bad), bad
