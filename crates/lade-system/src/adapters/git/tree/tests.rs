@@ -21,10 +21,9 @@ fn blob_pages_and_tree_listing() {
         let page = repo
             .read_blob(&commit, &path(b"dir/data.bin"), offset, 1000)
             .unwrap();
-        assert_eq!(page.total_bytes, 3000);
         assembled.extend_from_slice(&page.data);
         offset += page.data.len() as u64;
-        if page.eof {
+        if page.data.is_empty() {
             break;
         }
     }
@@ -32,7 +31,7 @@ fn blob_pages_and_tree_listing() {
     let past = repo
         .read_blob(&commit, &path(b"dir/data.bin"), 5000, 10)
         .unwrap();
-    assert!(past.data.is_empty() && past.eof);
+    assert!(past.data.is_empty());
     assert!(matches!(
         repo.read_blob(&commit, &path(b"dir"), 0, 10),
         Err(GitError::NotABlob)

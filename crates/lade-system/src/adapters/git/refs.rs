@@ -13,15 +13,7 @@ use super::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Branch {
     pub name: String,
-    pub raw: Vec<u8>,
     pub commit: GitId,
-}
-
-impl Branch {
-    #[must_use]
-    pub fn is_utf8(&self) -> bool {
-        std::str::from_utf8(&self.raw).is_ok()
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -63,11 +55,9 @@ impl Repository {
             };
             branches.push(Branch {
                 name: escape_branch_name(short),
-                raw: short.to_vec(),
                 commit: self.parse_id("for-each-ref", id)?,
             });
         }
-        branches.sort_by(|a, b| a.raw.cmp(&b.raw));
         Ok(branches)
     }
 
