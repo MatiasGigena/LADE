@@ -127,21 +127,18 @@ fn forced_supervisor_loss_races_leave_no_survivors() {
         })
         .unwrap();
         spec.marker(&sandbox_marker(&run)).unwrap();
-        let cmd = spec.command(&tools).unwrap();
-        let (mut supervisor, mut gate) = cmd
-            .spawn_via(|sandbox| {
-                let mut supervisor = Command::new("/bin/sh");
-                supervisor
-                    .arg("-c")
-                    .arg(format!(
-                        "{} </dev/null >/dev/null 2>&1 & kill -KILL $$",
-                        shell_line(sandbox)
-                    ))
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null());
-                supervisor
-            })
-            .unwrap();
+        let mut cmd = spec.command(&tools).unwrap();
+        let mut supervisor = Command::new("/bin/sh");
+        supervisor
+            .arg("-c")
+            .arg(format!(
+                "{} </dev/null >/dev/null 2>&1 & kill -KILL $$",
+                shell_line(cmd.command_mut())
+            ))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        *cmd.command_mut() = supervisor;
+        let (mut supervisor, mut gate) = cmd.spawn().unwrap();
         if i % 2 == 0 {
             gate.open().unwrap();
         } else {

@@ -582,19 +582,16 @@ fn killing_the_sandbox_or_its_supervisor_kills_descendants() {
 
     let marker = "4444.0723";
     let script = format!("setsid nohup sleep {marker} >/dev/null 2>&1 & sleep 1000");
-    let cmd = sh_spec(&script, tmp.path()).command(&tools).unwrap();
-    let (mut supervisor, mut gate) = cmd
-        .spawn_via(|sandbox| {
-            let mut supervisor = Command::new("/bin/sh");
-            supervisor
-                .arg("-c")
-                .arg(format!("{} & wait", shell_line(sandbox)))
-                .env_clear()
-                .stdout(Stdio::null())
-                .stderr(Stdio::null());
-            supervisor
-        })
-        .unwrap();
+    let mut cmd = sh_spec(&script, tmp.path()).command(&tools).unwrap();
+    let mut supervisor = Command::new("/bin/sh");
+    supervisor
+        .arg("-c")
+        .arg(format!("{} & wait", shell_line(cmd.command_mut())))
+        .env_clear()
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    *cmd.command_mut() = supervisor;
+    let (mut supervisor, mut gate) = cmd.spawn().unwrap();
     gate.open().unwrap();
     assert!(wait_until(Duration::from_secs(10), || sleepers(marker) > 0));
     supervisor.kill().unwrap();
