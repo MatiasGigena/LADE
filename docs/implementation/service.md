@@ -391,11 +391,11 @@ because an enforced limit was reached; its failure reason starts with `limit_rea
 
 ## Resource limits (IMP-006)
 
-Every value is a constant in `crates/lade-system/src/adapters/sandbox/limits.rs` (the §7 proposals; approving or
+Every value is a constant in `crates/lade-system/src/adapters/sandbox/limits.rs` (proposed defaults; approving or
 changing them is the maintainer's decision). Enforcement per sandbox is described in
-[execution-safety.md](execution-safety.md#limits-7); the service adds two things:
+[execution-safety.md](execution-safety.md#limits); the service adds two things:
 
-- **Writable-storage monitor (§7, 2 GiB).** Every 5 s (`STORAGE_CHECK_INTERVAL`) one pool job measures, for each live
+- **Writable-storage monitor (2 GiB).** Every 5 s (`STORAGE_CHECK_INTERVAL`) one pool job measures, for each live
   execution, the allocated blocks of its worktree plus its session directory (symbolic links not followed, hard links
   counted per name). Above `ServiceConfig::storage_limit_bytes` (default `WRITABLE_STORAGE_BYTES` = 2 GiB) the
   service stops the worker as for a cancel, sends `service.notice {level: error, code: limit_reached}` and appends a

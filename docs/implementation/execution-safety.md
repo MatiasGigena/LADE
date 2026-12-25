@@ -98,12 +98,12 @@ cleared, then explicitly populated process environment of `prlimit`/`bwrap`, not
 `/proc/<pid>/cmdline` is readable by every local user, `/proc/<pid>/environ` is not. With secrets present
 `--clearenv` is omitted, because the outer environment holds only the secrets. `Debug` redacts the values.
 
-## Limits (§7)
+## Limits
 
 All values are constants in `crates/lade-system/src/adapters/sandbox/limits.rs`, the single place to change them;
 they are proposed implementation defaults and their approval is the maintainer's decision.
 
-| Limit | Worker (launcher) | §7 default | Note |
+| Limit | Worker (launcher) | Proposed default | Note |
 | --- | --- | --- | --- |
 | address space (`RLIMIT_AS`) | **8 GiB** | 4 GiB | Node 22 cannot start under 4 GiB: V8 reserves heap and code ranges up front. With the default trap-handler WebAssembly bounds checking, every WebAssembly instance (Node's type stripper, undici's HTTP parser) reserves ~10 GiB of guard regions, which fails even at 16 GiB; `--disable-wasm-trap-handler` (explicit bounds checks) avoids this. `RLIMIT_AS` bounds virtual memory, not resident memory. |
 | processes (`RLIMIT_NPROC`) | 512 | 512 | set by the launch gate inside the sandbox (see below), so it counts only the sandbox's own processes and threads; not enforced for root |
@@ -472,7 +472,7 @@ interrupts it.
 - **Process count**: without delegation only `RLIMIT_NPROC` applies, per sandbox (512 processes/threads each, so
   an Objective with a worker, terminals and checks can hold several times 512) and not for root; the per-Objective
   `pids.max` applies only with delegation.
-- **CPU**: no CPU ceiling for workers or terminals (§7 proposes none; `cpu.max` is configurable).
+- **CPU**: no CPU ceiling for workers or terminals (none is proposed; `cpu.max` is configurable).
 - **Delegated cgroup path partly executed**: the real placement and `pids.max` test passes on the development host
   in transient delegated units (`systemd-run --user`); CI has no delegated cgroup v2, the installed unit has not been
   run, and `memory.max` enforcement is untested.
