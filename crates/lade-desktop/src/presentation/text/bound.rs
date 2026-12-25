@@ -94,15 +94,13 @@ impl EditGuard {
     }
 
     pub fn insert(&mut self, current: &str, inserted: &str) -> InsertDecision {
+        if let Some(attempted) = self.rejected {
+            return InsertDecision::Reject { attempted };
+        }
         let attempted = self
             .limit
             .measure(current)
             .saturating_add(self.limit.measure(inserted));
-        if let Some(earlier) = self.rejected {
-            return InsertDecision::Reject {
-                attempted: earlier.max(attempted),
-            };
-        }
         if attempted <= self.limit.max() {
             return InsertDecision::Allow;
         }
