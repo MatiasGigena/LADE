@@ -365,7 +365,7 @@ mod tests {
         let (_, second) = harness.create_objective("Second");
         let mut st = harness.service.objectives[&first].clone();
         st.row.objective = {
-            let mut record = st.row.objective.clone().into_record();
+            let mut record = st.row.objective.record().clone();
             record.updated_at = lade_core::domain::ids::Timestamp::from_unix_ms(i64::MAX);
             lade_core::domain::objectives::Objective::restore(record).expect("objective")
         };

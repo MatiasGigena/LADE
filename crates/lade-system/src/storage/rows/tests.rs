@@ -200,7 +200,7 @@ fn workspaces_keep_non_utf8_paths_and_reject_a_second_row_for_a_path() {
 fn objectives_round_trip_their_execution_and_service_columns() {
     let conn = memory();
     let ws = workspace(&conn, 1);
-    let mut record: ObjectiveRecord = defined(ws, 1, 5).into_record();
+    let mut record: ObjectiveRecord = defined(ws, 1, 5).record().clone();
     record.lifecycle = Lifecycle::Active;
     record.execution = Execution::restore(
         ExecutionState::Failed {
@@ -239,7 +239,7 @@ fn objectives_round_trip_their_execution_and_service_columns() {
 fn saving_an_objective_again_updates_it_in_place() {
     let conn = memory();
     let ws = workspace(&conn, 1);
-    let mut record = defined(ws, 1, 5).into_record();
+    let mut record = defined(ws, 1, 5).record().clone();
     save_objective(&conn, &row(Objective::restore(record.clone()).expect("o"))).expect("save");
     record.title = Title::new("renamed").expect("title");
     record.lifecycle = Lifecycle::Discarded;

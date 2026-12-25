@@ -295,7 +295,7 @@ mod tests {
     fn dispatch_refuses_another_objective_and_leaves_the_input_queued() {
         let (objective, _) = active_objective();
         let mut input = queued(&objective);
-        let mut record = defined_objective().into_record();
+        let mut record = defined_objective().record().clone();
         record.id = objective_id(9);
         record.branch = BranchName::for_objective(record.id);
         let other = Objective::restore(record).expect("restore");

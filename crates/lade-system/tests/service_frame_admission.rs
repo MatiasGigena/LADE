@@ -247,7 +247,7 @@ fn seed_review_history(env: &Env, objective: &lade_protocol::types::Id, count: i
 fn seed_objectives(env: &Env, count: usize, outcome: &str) {
     let mut store = env.store();
     let mut template = storage::load_objectives(store.conn()).unwrap().remove(0);
-    let mut record = template.objective.clone().into_record();
+    let mut record = template.objective.record().clone();
     record.intent = CoreIntent::new(outcome, "", "").unwrap();
     template.objective = Objective::restore(record).unwrap();
     let tx = store.begin().unwrap();
@@ -255,7 +255,7 @@ fn seed_objectives(env: &Env, count: usize, outcome: &str) {
     for _ in 1..count {
         let id = ObjectiveId::new(Uuid::parse(new_id().as_str()).unwrap());
         let mut row = template.clone();
-        let mut record = row.objective.into_record();
+        let mut record = row.objective.record().clone();
         record.id = id;
         record.branch = BranchName::for_objective(id);
         row.objective = Objective::restore(record).unwrap();

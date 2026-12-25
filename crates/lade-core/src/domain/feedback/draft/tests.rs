@@ -56,7 +56,7 @@ fn draft_cas_save_conflicts_and_never_wraps() {
         Err(DomainError::NotFound("draft"))
     );
 
-    let mut record = saved.into_record();
+    let mut record = saved.record().clone();
     record.revision = Revision::new(u64::MAX);
     let mut exhausted = Draft::restore(record).expect("restore");
     let before = exhausted.clone();
@@ -125,7 +125,7 @@ fn saving_checks_the_objective_and_draft_identity_before_anything_else() {
         Err(DomainError::NotFound("draft")),
         "the stored draft must be the one named"
     );
-    let mut record = draft.into_record();
+    let mut record = draft.record().clone();
     record.objective_id = objective_id(9);
     let elsewhere = Draft::restore(record).expect("restore");
     assert_eq!(
@@ -249,7 +249,7 @@ fn staleness_follows_the_anchored_bytes_not_the_digest_alone() {
 #[test]
 fn restore_rejects_an_unsaved_revision_or_an_oversized_body() {
     let (objective, _) = active_objective();
-    let record = save_new(&objective, 1, "\tlet é", "fix").into_record();
+    let record = save_new(&objective, 1, "\tlet é", "fix").record().clone();
     assert_eq!(
         Draft::restore(record.clone()).map(|draft| draft.id()),
         Ok(draft_id(1))

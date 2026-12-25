@@ -133,7 +133,7 @@ fn batch_rejects_mismatched_revisions_duplicates_and_foreign_drafts() {
         accept_feedback(&objective, acceptance(&objective), &mut batch, None, ts(5)),
         Err(DomainError::InvalidRequest(_))
     ));
-    let mut record = save_new(&objective, 3, "fn main()", "x").into_record();
+    let mut record = save_new(&objective, 3, "fn main()", "x").record().clone();
     record.objective_id = objective_id(99);
     let mut foreign = Draft::restore(record).expect("restore");
     let mut batch = [entry(&mut foreign, &same)];

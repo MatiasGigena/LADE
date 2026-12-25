@@ -318,7 +318,7 @@ fn a_blank_override_is_not_recorded_when_checks_passed() {
 #[test]
 fn invalidating_without_a_valid_approval_changes_nothing() {
     let (mut objective, mut review, target) = frozen();
-    let revision = objective.revision();
+    let revision = objective.record().revision;
     assert_eq!(
         review.invalidate_approval(&mut objective, InvalidationReason::ServiceRestart, ts(20)),
         Ok(false)
@@ -327,7 +327,7 @@ fn invalidating_without_a_valid_approval_changes_nothing() {
         review.observe_target(&mut objective, &git(2), ts(20)),
         Ok(true)
     );
-    assert_eq!(objective.revision(), revision);
+    assert_eq!(objective.record().revision, revision);
     assert_eq!(objective.lifecycle(), Lifecycle::Frozen);
     assert!(!review.target_stale(&target));
 }

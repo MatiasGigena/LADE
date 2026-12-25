@@ -107,11 +107,6 @@ impl Objective {
     }
 
     #[must_use]
-    pub fn into_record(self) -> ObjectiveRecord {
-        self.record
-    }
-
-    #[must_use]
     pub const fn id(&self) -> ObjectiveId {
         self.record.id
     }
@@ -124,11 +119,6 @@ impl Objective {
     #[must_use]
     pub const fn execution(&self) -> &Execution {
         &self.record.execution
-    }
-
-    #[must_use]
-    pub const fn revision(&self) -> Revision {
-        self.record.revision
     }
 
     fn update<T>(

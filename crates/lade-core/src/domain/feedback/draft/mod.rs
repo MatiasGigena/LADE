@@ -129,11 +129,6 @@ impl Draft {
     }
 
     #[must_use]
-    pub fn into_record(self) -> DraftRecord {
-        self.record
-    }
-
-    #[must_use]
     pub const fn id(&self) -> DraftId {
         self.record.id
     }
