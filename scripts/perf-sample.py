@@ -136,7 +136,7 @@ def main():
     elif len(args) == 5 and args[0] == 'cpu':
         cpu(args[1], args[2], int(args[3]), args[4])
     else:
-        sys.exit(__doc__.strip().splitlines()[2].strip())
+        sys.exit('\n'.join(line.strip() for line in __doc__.splitlines()[2:4]))
 
 
 if __name__ == '__main__':
