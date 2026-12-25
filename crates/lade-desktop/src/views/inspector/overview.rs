@@ -121,7 +121,7 @@ impl Inspector {
             }
             let this = Rc::downgrade(self);
             self.overview.append(&widgets::disclosure(
-                objective_actions::MORE_ACTIONS_TITLE,
+                "More actions",
                 self.more_open.get(),
                 &list,
                 move |open| {

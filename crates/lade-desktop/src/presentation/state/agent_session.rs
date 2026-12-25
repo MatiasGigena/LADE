@@ -129,10 +129,6 @@ pub struct ModelInfo {
 }
 
 impl ModelInfo {
-    pub fn model_ref(&self) -> ModelRef {
-        ModelRef::new(self.provider.clone(), self.id.clone())
-    }
-
     /// The level the model runs at when `chosen` is asked for: the highest it lists up to that,
     /// so a run never costs more than chosen, or else its lowest. A model without a list takes
     /// any level.

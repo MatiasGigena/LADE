@@ -6,8 +6,6 @@ use super::state::agent_session::{Catalog, ProviderStatus};
 use super::state::model::{ActionAvailability, ActionName, Lifecycle, ObjectiveDetail};
 use super::text::format;
 
-pub const MORE_ACTIONS_TITLE: &str = "More actions";
-
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Surface {

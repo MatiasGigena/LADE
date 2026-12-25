@@ -142,7 +142,9 @@ impl Controller {
 
     pub fn chosen_model(&self) -> Result<(ModelRef, ThinkingLevel), String> {
         match self.readiness() {
-            Readiness::Ready { model, thinking } => Ok((model.model_ref(), thinking)),
+            Readiness::Ready { model, thinking } => {
+                Ok((ModelRef::new(model.provider, model.id), thinking))
+            }
             other => Err(other.problem().unwrap_or_default()),
         }
     }
