@@ -49,8 +49,16 @@ fn import_profile_dialog(opener: &gtk::Button, controller: &Rc<Controller>) {
     );
 }
 
-const IMPORT_PROFILE: &str = "Import a pi profile…";
-const IMPORT_PROFILE_TOOLTIP: &str = "Copies AGENTS.md, skills, prompts, extensions and a valid models.json; the source is never changed";
+fn import_profile_button(controller: &Rc<Controller>) -> gtk::Button {
+    let import = widgets::button("Import a pi profile…", &[]);
+    import.set_tooltip_text(Some(
+        "Copies AGENTS.md, skills, prompts, extensions and a valid models.json; the source is \
+         never changed",
+    ));
+    let c = controller.clone();
+    import.connect_clicked(move |b| import_profile_dialog(b, &c));
+    import
+}
 
 pub(super) fn select(dropdown: &gtk::DropDown, index: Option<usize>) {
     if let Some(index) = index.and_then(|i| u32::try_from(i).ok()) {
@@ -74,11 +82,7 @@ fn no_providers(controller: &Rc<Controller>, error: Option<&str>) -> gtk::Box {
     let c = controller.clone();
     retry.connect_clicked(move |_| c.load_models(None));
     actions.append(&retry);
-    let import = widgets::button(IMPORT_PROFILE, &[]);
-    import.set_tooltip_text(Some(IMPORT_PROFILE_TOOLTIP));
-    let c = controller.clone();
-    import.connect_clicked(move |b| import_profile_dialog(b, &c));
-    actions.append(&import);
+    actions.append(&import_profile_button(controller));
     block.append(&actions);
     block
 }
@@ -662,11 +666,7 @@ pub fn resources_section(controller: &Rc<Controller>) -> gtk::Box {
         Readiness::NoProviders { .. }
     );
     if !no_providers {
-        let c = controller.clone();
-        let import = widgets::button(IMPORT_PROFILE, &[]);
-        import.set_tooltip_text(Some(IMPORT_PROFILE_TOOLTIP));
-        import.connect_clicked(move |b| import_profile_dialog(b, &c));
-        actions.append(&import);
+        actions.append(&import_profile_button(controller));
     }
     let c = controller.clone();
     let refresh = widgets::button("Refresh resources", &[]);
