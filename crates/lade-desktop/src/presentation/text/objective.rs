@@ -4,8 +4,6 @@
 use super::format;
 use crate::presentation::state::model::{ObjectiveDetail, ObjectiveSummary};
 
-pub const DETAILS_TITLE: &str = "Details";
-
 pub fn status_line(summary: &ObjectiveSummary) -> (&'static str, String) {
     let (sign, text) = format::status_pill(summary.lifecycle, summary.attention);
     if summary.badges.is_empty() {

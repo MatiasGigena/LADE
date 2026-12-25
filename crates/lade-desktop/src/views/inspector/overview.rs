@@ -180,7 +180,7 @@ impl Inspector {
         }
         let this = Rc::downgrade(self);
         self.overview.append(&widgets::disclosure(
-            objective::DETAILS_TITLE,
+            "Details",
             self.details_open.get(),
             &rows,
             move |open| {

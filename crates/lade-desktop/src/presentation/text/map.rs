@@ -84,10 +84,6 @@ impl ViewLine {
         let last = self.char_bytes.len() - 1;
         self.char_bytes[char_offset.min(last)]
     }
-
-    pub fn display_chars(&self) -> usize {
-        self.char_bytes.len() - 1
-    }
 }
 
 pub fn display_text(source: &str, has_newline: bool) -> (String, Vec<usize>) {
@@ -225,7 +221,7 @@ pub fn map_selection(
     }
     let to = if to.line >= lines.len() {
         let last = lines.len() - 1;
-        TextPos::new(last, lines[last].display_chars())
+        TextPos::new(last, lines[last].char_bytes.len() - 1)
     } else {
         to
     };
