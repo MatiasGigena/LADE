@@ -4,7 +4,7 @@ use std::io::{self, Write};
 use std::net::Shutdown;
 use std::os::unix::fs::{FileTypeExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
@@ -253,8 +253,7 @@ impl Writers {
 
 pub struct Listener {
     stop: Arc<AtomicBool>,
-    socket: PathBuf,
-    thread: Option<JoinHandle<()>>,
+    accept: Option<(Arc<UnixListener>, JoinHandle<()>)>,
     writers: Arc<Writers>,
 }
 
@@ -262,11 +261,12 @@ impl Listener {
     /// Stops accepting connections. Links already admitted keep running.
     pub fn stop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        let Some(thread) = self.thread.take() else {
+        let Some((listener, accept)) = self.accept.take() else {
             return;
         };
-        let _ = UnixStream::connect(&self.socket);
-        let _ = thread.join();
+        // Wakes the accept thread even when the socket file is gone or no descriptor is left.
+        let _ = rustix::net::shutdown(&*listener, rustix::net::Shutdown::Both);
+        let _ = accept.join();
     }
 
     /// Waits, at most `timeout`, until every link writer has flushed its closed queue, so the
@@ -292,21 +292,29 @@ impl Listener {
 /// Returns the operating system's error when the accept thread cannot be spawned.
 pub fn serve<T: From<Inbound> + Send + 'static>(
     listener: UnixListener,
-    socket: PathBuf,
     capability: String,
     tx: SyncSender<T>,
 ) -> io::Result<Listener> {
+    let listener = Arc::new(listener);
+    let accept_listener = Arc::clone(&listener);
     let stop = Arc::new(AtomicBool::new(false));
     let stop_flag = Arc::clone(&stop);
     let writers = Arc::new(Writers::default());
     let link_writers = Arc::clone(&writers);
-    let thread = thread::Builder::new()
+    let accept = thread::Builder::new()
         .name("laded-accept".into())
-        .spawn(move || accept_loop(&listener, &capability, &stop_flag, &tx, &link_writers))?;
+        .spawn(move || {
+            accept_loop(
+                &accept_listener,
+                &capability,
+                &stop_flag,
+                &tx,
+                &link_writers,
+            );
+        })?;
     Ok(Listener {
         stop,
-        socket,
-        thread: Some(thread),
+        accept: Some((listener, accept)),
         writers,
     })
 }

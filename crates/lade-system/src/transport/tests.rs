@@ -1,4 +1,5 @@
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 
 use lade_protocol::client::{Empty, Request};
@@ -169,13 +170,8 @@ fn served(tag: &str) -> Served {
     let capability = write_capability(&dir.0).expect("capability");
     let socket = dir.0.join(CONTROL_SOCKET_NAME);
     let (tx, inbound) = mpsc::sync_channel(16);
-    let listener = serve(
-        bind_socket(&dir.0).expect("bind"),
-        socket.clone(),
-        capability.clone(),
-        tx,
-    )
-    .expect("serve");
+    let listener =
+        serve(bind_socket(&dir.0).expect("bind"), capability.clone(), tx).expect("serve");
     Served {
         _dir: dir,
         socket,
@@ -246,6 +242,18 @@ fn admitted_links_attach_forward_requests_and_detach() {
     ));
     served.listener.stop();
     served.listener.drain(WAIT);
+}
+
+#[test]
+fn stop_returns_when_the_socket_file_is_gone() {
+    let mut served = served("stop-gone");
+    fs::remove_file(&served.socket).expect("remove");
+    let (stopped, wait) = mpsc::channel();
+    thread::spawn(move || {
+        served.listener.stop();
+        stopped.send(()).expect("send");
+    });
+    wait.recv_timeout(WAIT).expect("stop returns");
 }
 
 #[test]

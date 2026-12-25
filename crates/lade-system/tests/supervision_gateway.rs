@@ -340,6 +340,21 @@ fn upstream_proxy_failures_name_their_cause() {
 }
 
 #[test]
+fn stop_returns_when_the_socket_file_is_gone() {
+    let tmp = TempDir::new("gw-stop-gone");
+    let socket = tmp.path().join("run/gw.sock");
+    let mut gateway = Gateway::start(&socket, EgressPolicy::none(), None).unwrap();
+    std::fs::remove_file(&socket).unwrap();
+    let (stopped, wait) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        gateway.stop();
+        stopped.send(()).unwrap();
+    });
+    wait.recv_timeout(Duration::from_secs(5))
+        .expect("stop returns");
+}
+
+#[test]
 fn unreachable_destination_is_bad_gateway() {
     let tmp = TempDir::new("gw-unreach");
     let (_unreachable, port) = refusing_port();

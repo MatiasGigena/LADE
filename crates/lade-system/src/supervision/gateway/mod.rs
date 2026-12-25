@@ -92,7 +92,7 @@ impl Shared {
 pub struct Gateway {
     socket: PathBuf,
     shared: Arc<Shared>,
-    accept: Option<thread::JoinHandle<()>>,
+    accept: Option<(Arc<UnixListener>, thread::JoinHandle<()>)>,
 }
 
 impl fmt::Debug for Gateway {
@@ -141,7 +141,7 @@ impl Gateway {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e),
         }
-        let listener = UnixListener::bind(socket)?;
+        let listener = Arc::new(UnixListener::bind(socket)?);
         fs::set_permissions(socket, fs::Permissions::from_mode(0o600))?;
         let label = socket
             .file_stem()
@@ -159,14 +159,15 @@ impl Gateway {
             },
             label,
         });
+        let accept_listener = Arc::clone(&listener);
         let accept_shared = Arc::clone(&shared);
         let accept = thread::Builder::new()
             .name("lade-gateway".into())
-            .spawn(move || accept_loop(&listener, &accept_shared))?;
+            .spawn(move || accept_loop(&accept_listener, &accept_shared))?;
         Ok(Self {
             socket: socket.to_path_buf(),
             shared,
-            accept: Some(accept),
+            accept: Some((listener, accept)),
         })
     }
 
@@ -181,11 +182,12 @@ impl Gateway {
     }
 
     pub fn stop(&mut self) {
-        let Some(accept) = self.accept.take() else {
+        let Some((listener, accept)) = self.accept.take() else {
             return;
         };
         self.shared.stopped.store(true, Ordering::SeqCst);
-        let _ = UnixStream::connect(&self.socket);
+        // Wakes the accept thread even when the socket file is gone or no descriptor is left.
+        let _ = rustix::net::shutdown(&*listener, rustix::net::Shutdown::Both);
         let _ = accept.join();
         let _ = fs::remove_file(&self.socket);
         let open = std::mem::take(

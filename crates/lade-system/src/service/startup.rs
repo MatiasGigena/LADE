@@ -264,7 +264,7 @@ pub fn start(
         transport::write_capability(&config.runtime_dir).map_err(StartError::Transport)?;
     let listener = transport::bind_socket(&config.runtime_dir).map_err(StartError::Transport)?;
     let socket = config.runtime_dir.join(CONTROL_SOCKET_NAME);
-    let listener = transport::serve(listener, socket.clone(), capability, queue_tx.clone())
+    let listener = transport::serve(listener, capability, queue_tx.clone())
         .map_err(|e| StartError::Thread("accept", e))?;
 
     let forward = queue_tx.clone();
