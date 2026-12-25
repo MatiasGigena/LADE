@@ -140,7 +140,6 @@ pub fn approve_with_override(
         96,
         200,
     ));
-    set_accessible_label(&reason, "Override reason");
     dialog.add_cancel();
     let ok = dialog.add_button("Approve candidate", &["primary"]);
     let window = dialog.window.clone();

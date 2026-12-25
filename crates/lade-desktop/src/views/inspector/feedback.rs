@@ -29,7 +29,6 @@ pub(super) struct DraftWidgets {
     /// Shown while the draft is addressed to an earlier session, with the way to readdress it.
     misaddressed: gtk::Box,
     retarget: gtk::Button,
-    view: gtk::TextView,
     input: Rc<widgets::LimitedInput>,
     /// The save state beside the draft's actions, or above them when it needs the width.
     footer: gtk::Box,
@@ -109,7 +108,7 @@ impl Inspector {
                 w.input.set_text(&editor.body);
             }
             set_accessible_label(
-                &w.view,
+                &w.input.view,
                 &format!(
                     "Feedback on {}",
                     format::reference_label(&editor.reference, detail.as_ref())
@@ -165,7 +164,6 @@ impl Inspector {
             stale,
             misaddressed,
             retarget,
-            view,
             input,
             footer,
             status,
@@ -407,7 +405,7 @@ impl Inspector {
             .drafts
             .borrow()
             .get(draft_id)
-            .map(|w| (w.view.clone(), w.root.clone()))
+            .map(|w| (w.input.view.clone(), w.root.clone()))
         else {
             return;
         };
