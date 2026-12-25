@@ -4,7 +4,7 @@ import { WireError } from "../../src/json.ts";
 import { MAX_CHUNK } from "../../src/schema.ts";
 
 /** The client reassembly limits: the largest logical transfer and the transfers open at once. */
-export const MAX_TRANSFER = 8 * 1024 * 1024;
+const MAX_TRANSFER = 8 * 1024 * 1024;
 
 export const MAX_TRANSFERS = 2;
 
