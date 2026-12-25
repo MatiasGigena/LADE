@@ -446,25 +446,25 @@ pub fn best_launcher(env: &Env) -> (Arc<dyn WorkerLauncher>, bool) {
 
 pub fn best_launcher_with(env: &Env, fixture: bool) -> (Arc<dyn WorkerLauncher>, bool) {
     use lade_system::supervision::{LauncherConfig, default_launcher};
-    if sandbox_works()
-        && let Ok(launcher) = LauncherConfig::new(
-            env.root.path().join("state/run"),
-            env.root.path().join("run/g"),
-            std::env::var_os("LADE_NODE").map(PathBuf::from),
-            std::env::var_os("LADE_WORKER_DIR").map(PathBuf::from),
-        )
-        .and_then(|config| {
-            default_launcher(LauncherConfig {
-                test_fixture_provider: fixture,
-                credentials: CredentialSource::empty(),
-                ..config
-            })
-        })
-    {
-        return (Arc::from(launcher), true);
+    if !sandbox_works() {
+        eprintln!("note: sandbox unavailable; using the unsandboxed test launcher");
+        return (NodeLauncher::shared(), false);
     }
-    eprintln!("note: sandbox unavailable; using the unsandboxed test launcher");
-    (NodeLauncher::shared(), false)
+    let launcher = LauncherConfig::new(
+        env.root.path().join("state/run"),
+        env.root.path().join("run/g"),
+        std::env::var_os("LADE_NODE").map(PathBuf::from),
+        std::env::var_os("LADE_WORKER_DIR").map(PathBuf::from),
+    )
+    .and_then(|config| {
+        default_launcher(LauncherConfig {
+            test_fixture_provider: fixture,
+            credentials: CredentialSource::empty(),
+            ..config
+        })
+    })
+    .expect("sandboxed launcher");
+    (Arc::from(launcher), true)
 }
 
 pub struct FakeLauncher {
