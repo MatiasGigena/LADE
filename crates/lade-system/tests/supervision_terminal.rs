@@ -13,7 +13,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use adapters_support::{TempDir, sandbox_tools, skip_without_sandbox};
-use lade_system::adapters::sandbox::{SandboxTools, TERMINAL_LIMITS};
+use lade_system::adapters::sandbox::SandboxTools;
 use lade_system::supervision::terminal::{RING_BYTES, Terminal, TerminalRequest};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -49,7 +49,6 @@ impl Fixture {
                 cols: 80,
                 rows: 24,
                 run_dir: self.root.path().join("run"),
-                limits: TERMINAL_LIMITS,
                 cgroups: None,
             },
         )

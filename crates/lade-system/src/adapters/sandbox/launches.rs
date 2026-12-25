@@ -5,7 +5,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use super::spec::{ENV_PROGRAMS, SANDBOX_PATH};
-use super::{FIXTURE_SWITCH, Limits, SandboxError, SandboxSpec};
+use super::{FIXTURE_SWITCH, Limits, SandboxError, SandboxSpec, TERMINAL_LIMITS};
 
 #[derive(Clone)]
 pub struct WorkerLaunch {
@@ -157,7 +157,6 @@ pub struct TerminalLaunch {
     pub worktree: PathBuf,
     pub repo_common_dir: PathBuf,
     pub writable: bool,
-    pub limits: Limits,
 }
 
 /// The sandbox for an interactive terminal on an Objective's worktree, writable only when
@@ -192,7 +191,7 @@ pub fn terminal_spec(launch: &TerminalLaunch) -> Result<SandboxSpec, SandboxErro
         launch.shell.clone().into_os_string(),
         "-i".into(),
     ]);
-    let mut spec = SandboxSpec::new(argv, &launch.worktree, launch.limits)?;
+    let mut spec = SandboxSpec::new(argv, &launch.worktree, TERMINAL_LIMITS)?;
     spec.ro_bind(&launch.repo_common_dir)?;
     if launch.writable {
         spec.rw_bind(&launch.worktree)?;

@@ -9,7 +9,6 @@ use lade_protocol::client::{
 };
 use lade_protocol::types::{Counter, Id};
 
-use crate::adapters::sandbox::TERMINAL_LIMITS;
 use crate::supervision::terminal::{MAX_COLS, MAX_ROWS, Terminal, TerminalExit, TerminalRequest};
 
 use super::convert::{conflict, invalid, limit_reached, not_found, parse_uuid, wire_id};
@@ -164,7 +163,6 @@ impl Service {
             cols,
             rows,
             run_dir: self.paths.run.clone(),
-            limits: TERMINAL_LIMITS,
             cgroups: self.cgroups.clone(),
         };
         Ok((oid, move |ctx| Completed::TerminalOpen {

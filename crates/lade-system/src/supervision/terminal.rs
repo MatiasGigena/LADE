@@ -16,9 +16,7 @@ use super::child::{SandboxedChild, lock};
 use super::input::InputQueue;
 use super::safe_id;
 use super::sweep::sandbox_marker;
-use crate::adapters::sandbox::{
-    Limits, SandboxCgroups, SandboxTools, TerminalLaunch, terminal_spec,
-};
+use crate::adapters::sandbox::{SandboxCgroups, SandboxTools, TerminalLaunch, terminal_spec};
 
 pub const RING_BYTES: usize = 1 << 20;
 pub const FULL_WAIT: Duration = Duration::from_millis(100);
@@ -41,7 +39,6 @@ pub struct TerminalRequest {
     pub cols: u16,
     pub rows: u16,
     pub run_dir: PathBuf,
-    pub limits: Limits,
     pub cgroups: Option<Arc<SandboxCgroups>>,
 }
 
@@ -153,7 +150,6 @@ impl Terminal {
             worktree: request.worktree.clone(),
             repo_common_dir: request.repo_common_dir.clone(),
             writable: request.writable,
-            limits: request.limits,
         })?;
         spec.marker(&sandbox_marker(&request.run_dir))?;
         let leaf = match &request.cgroups {
