@@ -225,6 +225,18 @@ if "$b1/install" --prefix "$work/p2" $probe --bundle "$b1" >"$work/out" 2>&1; th
 cmp -s "$work/foreign" "$work/p2/bin/laded" || die "foreign laded was modified"
 [ ! -e "$work/p2/lib" ] || die "refused install wrote $work/p2/lib"
 ok "a foreign $work/p2/bin/laded is refused before anything is written"
+cp "$unit" "$work/unit"
+for kind in file link; do
+    rm "$unit"
+    if [ $kind = file ]; then cp "$work/foreign" "$unit"; else ln -s "$work/foreign" "$unit"; fi
+    if "$b1/install" --prefix "$work/p3" $probe --bundle "$b1" >"$work/out" 2>&1; then die "replaced a foreign $unit ($kind)"; fi
+    grep -q 'lade.service exists and was not written' "$work/out" || die "foreign unit refusal: $(cat "$work/out")"
+    cmp -s "$work/foreign" "$unit" || die "foreign unit was modified"
+    [ ! -e "$work/p3" ] || die "refused install wrote $work/p3"
+done
+rm "$unit"
+cp "$work/unit" "$unit"
+ok "a foreign $unit is refused before anything is written"
 
 if command -v systemd-analyze >/dev/null 2>&1; then
     if systemd-analyze verify "$unit" >"$work/verify" 2>&1 && ! grep -q 'lade\.service' "$work/verify"; then

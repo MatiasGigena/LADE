@@ -342,6 +342,9 @@ for exe in laded lade-desktop; do
         problem "$launcher exists and was not written by the LADE installer; not replacing it"
     fi
 done
+if [ -L "$unit" ] || { [ -e "$unit" ] && ! head -1 "$unit" | grep -q '^# Installed by LADE scripts/install'; }; then
+    problem "$unit exists and was not written by the LADE installer; not replacing it"
+fi
 
 [ -z "$problems" ] || die "prerequisites not met:$problems"
 
