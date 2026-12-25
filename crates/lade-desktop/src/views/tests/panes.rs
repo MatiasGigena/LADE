@@ -10,10 +10,11 @@ use crate::presentation::state::agent_session::{
     AgentSessionUpdate, SessionTree, TreeEntryKind, TreeNode,
 };
 use crate::presentation::state::model::{
-    ActivityItem, ActivityItemId, ActivityRole, ConnectionState, Load, ObjectiveId, Refusal,
-    ReportCode, SessionId, Timestamp, WorkspaceId,
+    ActivityItem, ActivityItemId, ActivityRole, ArtifactDigest, Basis, ConnectionState,
+    FileEncoding, FilePage, Load, ObjectiveId, Refusal, RepoPath, ReportCode, SessionId, Side,
+    Timestamp, WorkspaceId,
 };
-use crate::presentation::state::store::{InspectorTab, MainView, PresentationState};
+use crate::presentation::state::store::{InspectorTab, MainView, PresentationState, ViewerMode};
 use crate::presentation::terminal::TerminalMode;
 use crate::presentation::test_fixture;
 use crate::views::tests::capture::populate_changes;
@@ -121,6 +122,47 @@ fn an_objective_that_could_not_be_loaded_shows_the_error_and_a_retry() {
             );
             assert!(shows(root, "Loading"));
         }
+        app.window.close();
+    });
+}
+
+#[test]
+#[ignore = "requires a graphical display"]
+fn a_failed_later_page_is_explained_beside_load_more() {
+    gtk::test_synced(|| {
+        let (app, _) = connected(1440, 900);
+        let id = ObjectiveId::new(test_fixture::MAIN_OBJECTIVE);
+        let path = RepoPath::utf8("a.txt");
+        app.controller.set_viewer_mode(ViewerMode::FullFile);
+        app.controller.select_file(&path);
+        app.store.apply_all(vec![
+            StoreUpdate::FilePage(FilePage {
+                objective_id: id.clone(),
+                basis: Basis::Working,
+                path: path.clone(),
+                side: Side::New,
+                artifact_digest: ArtifactDigest::new("d"),
+                total_bytes: 8,
+                offset: 0,
+                length: 4,
+                encoding: FileEncoding::Utf8,
+                text: Some("abcd".into()),
+                eof: false,
+                version_label: "working".into(),
+            }),
+            StoreUpdate::FilePageFailed {
+                objective_id: id,
+                basis: Basis::Working,
+                path,
+                side: Side::New,
+                offset: 4,
+                message: "Couldn't open file.".into(),
+            },
+        ]);
+        settle_until("the error is shown", || {
+            shows(&app.workbench.root, "Couldn't open file.")
+        });
+        assert!(button_named(&app.workbench.root, "Load more").is_some());
         app.window.close();
     });
 }

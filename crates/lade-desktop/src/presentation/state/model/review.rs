@@ -145,6 +145,8 @@ pub struct FileContent {
     pub text: String,
     pub loaded_bytes: u64,
     pub eof: bool,
+    /// Why the page after `loaded_bytes` could not be loaded.
+    pub next_page_error: Option<String>,
     pub version_label: String,
 }
 

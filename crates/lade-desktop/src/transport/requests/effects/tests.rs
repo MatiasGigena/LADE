@@ -48,7 +48,7 @@ fn query_replies_carry_their_request_context() {
     assert!(diff.hunks[0].lines[0].no_newline);
 
     let page = reply_effects(
-        &Context::File(oid(), Basis::Working, path.clone(), Side::New),
+        &Context::File(oid(), Basis::Working, path.clone(), Side::New, 0),
         &ReplyData::FileRead(wire::FileContent {
             artifact_digest: Digest::from_bytes([1; 32]),
             total_bytes: Counter::new(3),

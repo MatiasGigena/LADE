@@ -193,7 +193,13 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
                 offset: Counter::new(*offset),
                 limit: read_limit()?,
             }),
-            Context::File(objective_id.clone(), basis.clone(), path.clone(), *side),
+            Context::File(
+                objective_id.clone(),
+                basis.clone(),
+                path.clone(),
+                *side,
+                *offset,
+            ),
         ),
         I::LoadDrafts { objective_id } => (
             drafts_page(objective_id, None)?,

@@ -8,8 +8,8 @@ use crate::presentation::state::drafts::DraftEditor;
 use crate::presentation::state::model::{
     ActionSurface, Basis, ChangeList, ConnectionState, Draft, DraftId, DraftState, FileContent,
     FileDiff, FilePage, InputSummary, Load, NoticeLevel, NoticeScope, ObjectiveDetail, ObjectiveId,
-    ObjectiveSummary, Refusal, RepoPath, ReportCode, ServiceNotice, Settings, VerificationSummary,
-    Workspace,
+    ObjectiveSummary, Refusal, RepoPath, ReportCode, ServiceNotice, Settings, Side,
+    VerificationSummary, Workspace,
 };
 use crate::presentation::terminal::{TerminalEnd, TerminalMode, TerminalSession, TerminalStatus};
 
@@ -104,11 +104,31 @@ impl PresentationState {
             StoreUpdate::EventsMissed { reloading } => self.apply_events_missed(reloading.as_ref()),
             StoreUpdate::Diff(diff) => self.apply_diff(diff),
             StoreUpdate::FilePage(page) => self.apply_file_page(page),
-            StoreUpdate::ViewerFailed {
+            StoreUpdate::DiffFailed {
                 objective_id,
+                basis,
                 path,
                 message,
-            } => self.apply_viewer_failed(&objective_id, &path, message),
+            } => {
+                if !self.shows_diff(&objective_id, &basis, &path) {
+                    return Vec::new();
+                }
+                self.viewer.content = ViewerContent::Failed(message);
+                vec![Change::Viewer]
+            }
+            StoreUpdate::FilePageFailed {
+                objective_id,
+                basis,
+                path,
+                side,
+                offset,
+                message,
+            } => {
+                if !self.shows_file(&objective_id, &basis, &path, side) {
+                    return Vec::new();
+                }
+                self.file_page_failed(offset, message)
+            }
             StoreUpdate::Drafts {
                 objective_id,
                 drafts,
@@ -320,35 +340,48 @@ impl PresentationState {
         vec![Change::Changes(objective_id)]
     }
 
-    fn apply_diff(&mut self, diff: FileDiff) -> Vec<Change> {
-        let matches = self.viewer.key.as_ref().is_some_and(|k| {
+    fn shows_diff(&self, objective_id: &ObjectiveId, basis: &Basis, path: &RepoPath) -> bool {
+        self.viewer.key.as_ref().is_some_and(|k| {
             k.mode == ViewerMode::Diff
-                && k.objective_id == diff.objective_id
-                && k.basis == diff.basis
-                && k.path == diff.path
-        });
-        if !matches {
+                && &k.objective_id == objective_id
+                && &k.basis == basis
+                && &k.path == path
+        })
+    }
+
+    fn shows_file(
+        &self,
+        objective_id: &ObjectiveId,
+        basis: &Basis,
+        path: &RepoPath,
+        side: Side,
+    ) -> bool {
+        self.viewer.key.as_ref().is_some_and(|k| {
+            k.mode == ViewerMode::FullFile
+                && &k.objective_id == objective_id
+                && &k.basis == basis
+                && &k.path == path
+                && k.side == side
+        })
+    }
+
+    fn apply_diff(&mut self, diff: FileDiff) -> Vec<Change> {
+        if !self.shows_diff(&diff.objective_id, &diff.basis, &diff.path) {
             return Vec::new();
         }
         self.viewer.content = ViewerContent::Diff(diff);
         vec![Change::Viewer]
     }
 
-    fn apply_viewer_failed(
-        &mut self,
-        objective_id: &ObjectiveId,
-        path: &RepoPath,
-        message: String,
-    ) -> Vec<Change> {
-        let matches = self
-            .viewer
-            .key
-            .as_ref()
-            .is_some_and(|k| &k.objective_id == objective_id && &k.path == path);
-        if !matches {
-            return Vec::new();
+    /// A failed later page leaves the text already loaded in place.
+    fn file_page_failed(&mut self, offset: u64, message: String) -> Vec<Change> {
+        match &mut self.viewer.content {
+            content if offset == 0 => *content = ViewerContent::Failed(message),
+            ViewerContent::File(content) if content.loaded_bytes == offset => {
+                content.next_page_error = Some(message);
+            }
+            _ => return Vec::new(),
         }
-        self.viewer.content = ViewerContent::Failed(message);
         vec![Change::Viewer]
     }
 
@@ -621,15 +654,7 @@ impl PresentationState {
     }
 
     fn apply_file_page(&mut self, page: FilePage) -> Vec<Change> {
-        let Some(key) = self.viewer.key.as_ref() else {
-            return Vec::new();
-        };
-        if key.mode != ViewerMode::FullFile
-            || key.objective_id != page.objective_id
-            || key.basis != page.basis
-            || key.path != page.path
-            || key.side != page.side
-        {
+        if !self.shows_file(&page.objective_id, &page.basis, &page.path, page.side) {
             return Vec::new();
         }
         let page_len = page.length;
@@ -643,6 +668,7 @@ impl PresentationState {
                     .push_str(page.text.as_deref().unwrap_or_default());
                 content.loaded_bytes += page_len;
                 content.eof = page.eof;
+                content.next_page_error = None;
             }
             ViewerContent::File(content) if content.artifact_digest == page.artifact_digest => {
                 return Vec::new();
@@ -662,6 +688,7 @@ impl PresentationState {
                     text: page.text.unwrap_or_default(),
                     loaded_bytes: page_len,
                     eof: page.eof,
+                    next_page_error: None,
                     version_label: page.version_label,
                 });
             }

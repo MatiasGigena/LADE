@@ -33,7 +33,8 @@ pub enum Context {
     Activity(ObjectiveId),
     Changes(ObjectiveId, Basis),
     Diff(ObjectiveId, Basis, RepoPath),
-    File(ObjectiveId, Basis, RepoPath, Side),
+    /// The page of the file starting at this byte offset.
+    File(ObjectiveId, Basis, RepoPath, Side, u64),
     Drafts(ObjectiveId),
     Inputs(ObjectiveId),
     Search {

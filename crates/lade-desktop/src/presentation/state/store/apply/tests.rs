@@ -78,6 +78,17 @@ fn file_page(o: &ObjectiveId, digest: &str, offset: u64, text: &str, eof: bool) 
     })
 }
 
+fn page_failed(o: &ObjectiveId, offset: u64, message: &str) -> StoreUpdate {
+    StoreUpdate::FilePageFailed {
+        objective_id: o.clone(),
+        basis: Basis::Working,
+        path: RepoPath::utf8("a.txt"),
+        side: Side::New,
+        offset,
+        message: message.into(),
+    }
+}
+
 #[test]
 fn file_pages_advance_by_the_reply_length() {
     use crate::presentation::state::model::{
@@ -588,17 +599,57 @@ fn viewer_replies_only_land_on_the_file_and_mode_still_shown() {
     assert!(state.apply(diff("b.txt")).is_empty(), "another file");
     assert_eq!(state.apply(diff("a.txt")), [Change::Viewer]);
     assert!(matches!(state.viewer.content, ViewerContent::Diff(_)));
-    let failed = |path: &str| StoreUpdate::ViewerFailed {
+    let failed = |path: &str, basis| StoreUpdate::DiffFailed {
         objective_id: o.clone(),
+        basis,
         path: RepoPath::utf8(path),
         message: "unreadable".into(),
     };
-    assert!(state.apply(failed("b.txt")).is_empty());
-    assert_eq!(state.apply(failed("a.txt")), [Change::Viewer]);
+    assert!(state.apply(failed("b.txt", Basis::Working)).is_empty());
+    let candidate = Basis::Candidate {
+        candidate_id: CandidateId::new("c"),
+    };
+    assert!(
+        state.apply(failed("a.txt", candidate)).is_empty(),
+        "another basis"
+    );
+    assert!(
+        state.apply(page_failed(&o, 0, "unreadable")).is_empty(),
+        "another mode"
+    );
+    assert_eq!(
+        state.apply(failed("a.txt", Basis::Working)),
+        [Change::Viewer]
+    );
     assert_eq!(
         state.viewer.content,
         ViewerContent::Failed("unreadable".into())
     );
+}
+
+#[test]
+fn a_failed_later_page_keeps_the_text_already_loaded() {
+    let mut state = PresentationState::default();
+    let o = ObjectiveId::new("o");
+    state.viewer.key = Some(viewer_key(&o, "a.txt", ViewerMode::FullFile));
+    state.apply(file_page(&o, "d", 0, "abcd", false));
+    let shown = |state: &PresentationState| match &state.viewer.content {
+        ViewerContent::File(content) => (content.text.clone(), content.next_page_error.clone()),
+        other => panic!("file content: {other:?}"),
+    };
+    assert_eq!(
+        state.apply(page_failed(&o, 4, "invalid UTF-8")),
+        [Change::Viewer]
+    );
+    assert_eq!(shown(&state), ("abcd".into(), Some("invalid UTF-8".into())));
+    state.apply(file_page(&o, "d", 4, "efgh", false));
+    assert_eq!(shown(&state), ("abcdefgh".into(), None));
+    assert!(
+        state.apply(page_failed(&o, 4, "late")).is_empty(),
+        "a page that has loaded since"
+    );
+    assert_eq!(state.apply(page_failed(&o, 0, "gone")), [Change::Viewer]);
+    assert_eq!(state.viewer.content, ViewerContent::Failed("gone".into()));
 }
 
 #[test]

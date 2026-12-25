@@ -71,7 +71,7 @@ pub fn reply_effects(context: &Context, data: &ReplyData) -> Effects {
             _ => mismatched(context, data),
         },
         ReplyData::FileRead(c) => match context {
-            Context::File(o, basis, path, side) => updates.push(StoreUpdate::FilePage(
+            Context::File(o, basis, path, side, _) => updates.push(StoreUpdate::FilePage(
                 convert::file_page(o, basis, path, *side, c),
             )),
             _ => mismatched(context, data),

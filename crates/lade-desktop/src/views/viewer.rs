@@ -561,6 +561,11 @@ impl Viewer {
             self.footer.append(&shown);
         }
         self.show_highlight_note();
+        if let Some(error) = &content.next_page_error {
+            let error = inline_message(MessageKind::Error, error, None);
+            error.set_hexpand(true);
+            self.footer.append(&error);
+        }
         if !content.eof {
             let more = widgets::button("Load more", &[]);
             widgets::set_focus_key(&more, "viewer:load-more");

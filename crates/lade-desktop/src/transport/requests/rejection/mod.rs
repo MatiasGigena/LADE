@@ -95,13 +95,20 @@ pub fn rejection_effects(context: &Context, rejection: &Rejection) -> Effects {
             basis: basis.clone(),
             message: refused.message,
         }),
-        Context::Diff(o, _, path) | Context::File(o, _, path, _) => {
-            updates.push(StoreUpdate::ViewerFailed {
-                objective_id: o.clone(),
-                path: path.clone(),
-                message: refused.message,
-            });
-        }
+        Context::Diff(o, basis, path) => updates.push(StoreUpdate::DiffFailed {
+            objective_id: o.clone(),
+            basis: basis.clone(),
+            path: path.clone(),
+            message: refused.message,
+        }),
+        Context::File(o, basis, path, side, offset) => updates.push(StoreUpdate::FilePageFailed {
+            objective_id: o.clone(),
+            basis: basis.clone(),
+            path: path.clone(),
+            side: *side,
+            offset: *offset,
+            message: refused.message,
+        }),
         Context::OpenWorkspace => {
             if rejection.code == wire::ErrorCode::InvalidRequest {
                 refused.message.push_str(" Choose the repository folder containing .git, not .git itself. It needs at least one commit.");

@@ -333,6 +333,7 @@ mod tests {
             text: text.to_owned(),
             loaded_bytes: text.len() as u64,
             eof: true,
+            next_page_error: None,
             version_label: "Working".into(),
         })
     }

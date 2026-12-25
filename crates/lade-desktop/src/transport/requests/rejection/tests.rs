@@ -328,16 +328,16 @@ fn view_queries_fail_on_the_view_that_asked() {
         }]
     ));
     let path = RepoPath::utf8("a.txt");
-    for context in [
-        Context::Diff(oid(), Basis::Working, path.clone()),
-        Context::File(oid(), Basis::Working, path.clone(), Side::New),
-    ] {
-        let effects = rejection_effects(&context, &refused);
-        assert!(matches!(
-            effects.updates.as_slice(),
-            [StoreUpdate::ViewerFailed { path: p, .. }] if p == &path
-        ));
-    }
+    let diff = Context::Diff(oid(), Basis::Working, path.clone());
+    assert!(matches!(
+        rejection_effects(&diff, &refused).updates.as_slice(),
+        [StoreUpdate::DiffFailed { basis: Basis::Working, path: p, .. }] if p == &path
+    ));
+    let file = Context::File(oid(), Basis::Working, path.clone(), Side::Old, 7);
+    assert!(matches!(
+        rejection_effects(&file, &refused).updates.as_slice(),
+        [StoreUpdate::FilePageFailed { path: p, side: Side::Old, offset: 7, .. }] if p == &path
+    ));
     let search = Context::Search {
         scope: view::SearchScope::Content,
         query: "q".into(),

@@ -557,7 +557,13 @@ fn payload_fields_follow_the_intent() {
     assert_eq!(query.side, wire::Side::Old);
     assert_eq!(
         open.1,
-        Context::File(oid(), Basis::Working, RepoPath::utf8("README"), Side::Old)
+        Context::File(
+            oid(),
+            Basis::Working,
+            RepoPath::utf8("README"),
+            Side::Old,
+            10
+        )
     );
 
     let create = every_intent()
