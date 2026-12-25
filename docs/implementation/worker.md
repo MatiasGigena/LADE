@@ -139,7 +139,9 @@ lists every context file, skill, template and extension with source and status (
 `src/worker/ui.ts` (`UiBridge`) is the `ExtensionUIContext` bound with `bindExtensions`. `select`,
 `confirm`, `input` and `editor` send `ui.request {ui_id, generation, prompt}` and wait for the
 matching `ui.respond`; the extension's timeout or abort sends `ui.closed {timeout|aborted}`, and a new
-generation closes open dialogs as `replaced`. `notify` becomes a system item. Display-only TUI
+generation closes open dialogs as `replaced`. A dialog opened by a `session_start` handler is sent before
+`worker.ready` or the `session.changed` of its generation, and the worker keeps reading frames so that it can be
+answered. `notify` becomes a system item. Display-only TUI
 surfaces are no-ops; `custom()` and editor control throw `UnsupportedUiError`, so nothing is answered
 automatically.
 

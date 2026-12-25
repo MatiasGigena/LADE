@@ -234,7 +234,7 @@ fn a_pending_command_times_out() {
 fn dialogs_are_answered_once_and_only_for_the_current_generation() {
     let mut harness = Harness::new("session-dialogs");
     let (id, oid, log) = ready(&mut harness, "Dialogs");
-    harness.worker_event(oid, changed(1, SessionChangeReason::Start, "anthropic"));
+    harness.worker_event(oid, changed(2, SessionChangeReason::Start, "anthropic"));
     let ui_id = Id::from_random_bytes([5; 16]);
     let open = |generation: u64| {
         WorkerEvent::Body(WorkerBody::UiRequest {
@@ -246,12 +246,12 @@ fn dialogs_are_answered_once_and_only_for_the_current_generation() {
             },
         })
     };
-    harness.worker_event(oid, open(7));
+    harness.worker_event(oid, open(1));
     assert!(
         harness.service.live(oid).ui.is_empty(),
-        "another generation's dialog is dropped"
+        "an earlier generation's dialog is dropped"
     );
-    harness.worker_event(oid, open(1));
+    harness.worker_event(oid, open(2));
     assert!(
         harness
             .take_events()
@@ -266,10 +266,10 @@ fn dialogs_are_answered_once_and_only_for_the_current_generation() {
             answer: UiAnswer::Confirm { confirmed: true },
         })
     };
-    let stale = harness.call(respond(0)).expect_err("stale");
+    let stale = harness.call(respond(1)).expect_err("stale");
     assert_eq!(stale.code, ErrorCode::StaleExecution);
     assert!(matches!(
-        harness.call(respond(1)),
+        harness.call(respond(2)),
         Ok(ReplyData::UiRespond(_))
     ));
     assert!(matches!(
@@ -283,8 +283,53 @@ fn dialogs_are_answered_once_and_only_for_the_current_generation() {
         e,
         Event::UiClosed(c) if c.reason == UiCloseReason::Answered
     )));
-    let again = harness.call(respond(1)).expect_err("already answered");
+    let again = harness.call(respond(2)).expect_err("already answered");
     assert_eq!(again.code, ErrorCode::NotFound);
+}
+
+#[test]
+fn a_dialog_opened_before_its_session_is_reported_can_be_answered() {
+    let mut harness = Harness::new("session-early-dialogs");
+    let (id, oid, log) = ready(&mut harness, "Early");
+    let mut answer = |generation: u64| {
+        let ui_id = Id::from_random_bytes([5; 16]);
+        harness.worker_event(
+            oid,
+            WorkerEvent::Body(WorkerBody::UiRequest {
+                ui_id: ui_id.clone(),
+                generation: Counter::new(generation),
+                prompt: UiPrompt::Confirm {
+                    title: "Start?".into(),
+                    message: "from session_start".into(),
+                },
+            }),
+        );
+        assert!(
+            harness
+                .take_events()
+                .iter()
+                .any(|e| matches!(e, Event::UiRequest(_))),
+            "the dialog of generation {generation} is shown"
+        );
+        harness
+            .call(Request::UiRespond(UiRespondCommand {
+                objective_id: id.clone(),
+                ui_id,
+                generation: Counter::new(generation),
+                answer: UiAnswer::Confirm { confirmed: true },
+            }))
+            .expect("answered");
+        assert!(matches!(
+            log.lock().expect("log").sent.last(),
+            Some(WorkerBody::UiRespond { generation: g, .. }) if g.value() == generation
+        ));
+        harness.worker_event(
+            oid,
+            changed(generation, SessionChangeReason::Reload, "anthropic"),
+        );
+    };
+    answer(1);
+    answer(2);
 }
 
 #[test]
