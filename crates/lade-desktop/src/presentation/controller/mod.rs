@@ -7,7 +7,7 @@ use std::rc::Rc;
 use super::keys::Keymap;
 use super::layout::{LayoutClass, Region};
 use super::state::model::{Load, ObjectiveDetail, ObjectiveId};
-use super::state::store::{Change, InspectorTab, MainView, Store};
+use super::state::store::{Change, InspectorTab, MainView, Store, UiState};
 use intents::{Intent, IntentSink, StopReason};
 
 mod agent_session;
@@ -75,60 +75,44 @@ impl Controller {
         }
     }
 
-    pub fn set_inspector_tab(&self, tab: InspectorTab) {
+    fn set_ui<T: PartialEq>(
+        &self,
+        field: impl FnOnce(&mut UiState) -> &mut T,
+        value: T,
+        change: Change,
+    ) {
         self.store.update(|s| {
-            let changed = s.ui.inspector_tab != tab;
-            s.ui.inspector_tab = tab;
-            (
-                (),
-                if changed {
-                    vec![Change::InspectorTab]
-                } else {
-                    Vec::new()
-                },
-            )
+            let field = field(&mut s.ui);
+            if *field == value {
+                return ((), Vec::new());
+            }
+            *field = value;
+            ((), vec![change])
         });
+    }
+
+    pub fn set_inspector_tab(&self, tab: InspectorTab) {
+        self.set_ui(|ui| &mut ui.inspector_tab, tab, Change::InspectorTab);
     }
 
     pub fn set_keymap(&self, keymap: Keymap) {
-        self.store.update(|s| {
-            if s.ui.keymap == keymap {
-                return ((), Vec::new());
-            }
-            s.ui.keymap = keymap;
-            ((), vec![Change::Keymap])
-        });
+        self.set_ui(|ui| &mut ui.keymap, keymap, Change::Keymap);
     }
 
     pub fn set_layout_width(&self, width: i32) {
-        let class = LayoutClass::for_width(width);
-        self.store.update(|s| {
-            if s.ui.layout == class {
-                return ((), Vec::new());
-            }
-            s.ui.layout = class;
-            ((), vec![Change::Layout])
-        });
+        self.set_ui(
+            |ui| &mut ui.layout,
+            LayoutClass::for_width(width),
+            Change::Layout,
+        );
     }
 
     pub fn show_region(&self, region: Region) {
-        self.store.update(|s| {
-            if s.ui.compact_region == region {
-                return ((), Vec::new());
-            }
-            s.ui.compact_region = region;
-            ((), vec![Change::Layout])
-        });
+        self.set_ui(|ui| &mut ui.compact_region, region, Change::Layout);
     }
 
     pub fn set_compact_details(&self, expanded: bool) {
-        self.store.update(|s| {
-            if s.ui.compact_details == expanded {
-                return ((), Vec::new());
-            }
-            s.ui.compact_details = expanded;
-            ((), vec![Change::Layout])
-        });
+        self.set_ui(|ui| &mut ui.compact_details, expanded, Change::Layout);
     }
 
     /// Remembers whether the rail's archive is open. Unlike the other setters this reports no
