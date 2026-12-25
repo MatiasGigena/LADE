@@ -62,9 +62,6 @@ pub fn runtime_dir(
     if let Some(dir) = explicit {
         return Some(dir.to_path_buf());
     }
-    if let Some(dir) = absolute("LADE_RUNTIME_DIR") {
-        return Some(dir);
-    }
     if let Some(dir) = absolute("XDG_RUNTIME_DIR") {
         return Some(dir.join("lade"));
     }

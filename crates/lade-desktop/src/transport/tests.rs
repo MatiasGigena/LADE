@@ -375,14 +375,6 @@ fn runtime_dir_follows_the_service_defaults() {
         Some(PathBuf::from("/r"))
     );
     assert_eq!(
-        dir(
-            None,
-            None,
-            &[("LADE_RUNTIME_DIR", "/l"), ("XDG_RUNTIME_DIR", "/x")]
-        ),
-        Some(PathBuf::from("/l"))
-    );
-    assert_eq!(
         dir(None, None, &[("XDG_RUNTIME_DIR", "/x")]),
         Some(PathBuf::from("/x/lade"))
     );
