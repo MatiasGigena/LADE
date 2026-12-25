@@ -13,12 +13,12 @@ IMP-011 scope ([spec §5](spec.md#imp-011--complete-pi-session-resource-extensio
 The machine-readable part (provider classification, resource and UI classes) is the pinned manifest
 [`pi-compatibility.json`](pi-compatibility.json). Two tests keep it honest: `worker-compat.test.ts` ("the pinned
 compatibility manifest matches the SDK catalogue": SDK version and every catalogue provider id) and
-`lade-system` `providers::compatibility_manifest_matches_the_reviewed_tables` (each provider's status and variables
-equal what this build's egress and credential tables decide).
+`lade-system` `provider_access::tests::compatibility_manifest_matches_the_reviewed_tables` (each provider's
+status and variables equal what this build's egress and credential tables decide).
 
 Test locations: **W** = `packages/pi-worker/test/worker-compat.test.ts`, **S** =
 `crates/lade-system/tests/service_pi_integration.rs`, **D** = `crates/lade-desktop` unit tests
-(`presentation/state/agent_session.rs`, `presentation/controller/agent_session.rs`,
+(`presentation/state/agent_session.rs`, `presentation/controller/agent_session/tests.rs`,
 `transport/requests/tests.rs`).
 
 ## Profile separation
@@ -133,7 +133,7 @@ provider's reviewed host.
 | WebSocket transport | Supported through the gateway (not needed by any supported provider) | Only `openai-codex` (restricted above) uses one in pi-ai 1.11.0, via the global `WebSocket`, which LADE's undici dispatcher tunnels like `fetch`; the `ws` package (Google Live, OpenAI Realtime) is not used by pi and has no network in the sandbox | `supervision_gateway.rs` wss test, `worker-gateway.test.ts` [integrated] |
 | Cloud credentials (Bedrock, Vertex) | Restricted | AWS profiles/keys and ADC files are not released; the Bedrock SDK's `node:http` transport bypasses the gateway | manifest |
 | Account-specific endpoints (Azure, Cloudflare AI Gateway / Workers AI, OpenCode Zen/Go, Radius) | Restricted | No reviewed per-account egress policy; a custom provider with the exact endpoint is the supported route | manifest |
-| Other catalogue providers without a reviewed policy (ant-ling, baseten, meta, minimax, minimax-cn, moonshotai-cn, qwen token plans, typesafe (classifier models only), xiaomi and token plans, zai-coding-cn) | Restricted | No reviewed egress policy in this build (adding one is a reviewed table change in `gateway/policy.rs`/`credentials.rs`) | manifest |
+| Other catalogue providers without a reviewed policy (ant-ling, baseten, meta, minimax, minimax-cn, moonshotai-cn, qwen token plans, typesafe (classifier models only), xiaomi and token plans, zai-coding-cn) | Restricted | No reviewed egress policy in this build (adding one is a reviewed table change in `adapters/providers.rs`) | manifest |
 | Custom providers (`models.json`) | Supported with trust rules | LADE profile `models.json`: https, or http only to local hosts; credentials only as one whole `$LADE_PROVIDER_*` variable (literal keys only for local endpoints); no `!command` values or other interpolation, in per-model headers too; no `oauth`; no redefinition of a built-in provider; egress to exactly the declared host:port (private addresses only for local endpoints) | `adapters/profile` tests, S catalogue test [integrated] |
 | Graphical login / logout | Restricted | Follows from the OAuth restriction; keys are stored with `laded credentials set` (Secret Service) or in `credentials.env` | — |
 

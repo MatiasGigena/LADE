@@ -4,7 +4,7 @@
     "package": "@earendil-works/pi-coding-agent",
     "version": "1.11.0"
   },
-  "generated_from": "node packages/pi-worker/src/catalog.ts <out.json> (provider ids and auth facts of the pinned SDK catalogue) and the reviewed tables in crates/lade-system/src/supervision/{credentials,gateway,providers}.rs",
+  "generated_from": "node packages/pi-worker/src/catalog.ts <out.json> (provider ids and auth facts of the pinned SDK catalogue) and the reviewed tables in crates/lade-system/src/adapters/providers.rs and crates/lade-system/src/supervision/provider_access.rs",
   "providers": [
     {
       "id": "amazon-bedrock",
