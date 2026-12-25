@@ -232,13 +232,6 @@ impl App {
 
     fn connect(self: &Rc<Self>) {
         let weak = Rc::downgrade(self);
-        let new_objective: Rc<dyn Fn(&gtk::Button)> = Rc::new(move |b| {
-            if let Some(app) = weak.upgrade() {
-                dialogs::new_objective(b, &app.controller);
-            }
-        });
-        self.rail.set_on_new(new_objective);
-        let weak = Rc::downgrade(self);
         self.workbench.viewer.set_on_add_feedback(Rc::new(move || {
             if let Some(app) = weak.upgrade() {
                 app.add_feedback();

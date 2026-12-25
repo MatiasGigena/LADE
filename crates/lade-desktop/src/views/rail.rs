@@ -6,6 +6,7 @@ use std::rc::Rc;
 use gtk::prelude::*;
 use gtk4 as gtk;
 
+use super::dialogs;
 use super::widgets::{self, hbox, label, set_accessible_label, set_focus_key, space, vbox};
 use crate::presentation::controller::Controller;
 use crate::presentation::state::model::{ObjectiveId, ObjectiveSummary};
@@ -13,15 +14,12 @@ use crate::presentation::state::store::Change;
 use crate::presentation::text::format;
 use crate::presentation::text::objective;
 
-pub type ButtonHandler = Rc<dyn Fn(&gtk::Button)>;
-
 pub struct Rail {
     pub root: gtk::ScrolledWindow,
     controller: Rc<Controller>,
     content: gtk::Box,
     lists: RefCell<Vec<(gtk::ListBox, Vec<ObjectiveId>)>>,
     pub new_button: gtk::Button,
-    on_new: RefCell<Option<ButtonHandler>>,
     on_open: RefCell<Option<Rc<dyn Fn()>>>,
 }
 
@@ -37,6 +35,8 @@ impl Rail {
         new_button.add_css_class("icon-button");
         new_button.set_tooltip_text(Some("New Objective"));
         set_accessible_label(&new_button, "New Objective");
+        let opener = controller.clone();
+        new_button.connect_clicked(move |b| dialogs::new_objective(b, &opener));
         heading_row.append(&new_button);
         outer.append(&heading_row);
         let content = vbox(space::PAGE);
@@ -49,24 +49,10 @@ impl Rail {
             content,
             lists: RefCell::new(Vec::new()),
             new_button,
-            on_new: RefCell::new(None),
             on_open: RefCell::new(None),
-        });
-        let this = Rc::downgrade(&rail);
-        rail.new_button.connect_clicked(move |b| {
-            if let Some(this) = this.upgrade() {
-                let handler = this.on_new.borrow().clone();
-                if let Some(handler) = handler {
-                    handler(b);
-                }
-            }
         });
         rail.rebuild();
         rail
-    }
-
-    pub fn set_on_new(&self, handler: ButtonHandler) {
-        *self.on_new.borrow_mut() = Some(handler);
     }
 
     pub fn set_on_open(&self, handler: Rc<dyn Fn()>) {
