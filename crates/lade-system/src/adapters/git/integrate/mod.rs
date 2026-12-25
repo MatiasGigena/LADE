@@ -101,7 +101,8 @@ impl Repository {
         Ok(MergeOutcome::Conflict { tree, paths })
     }
 
-    /// Where `branch` points and which work trees have it checked out, with their state.
+    /// Where `branch` points and which work trees have it checked out, or go back to it after a
+    /// rebase or bisect in progress, with their state.
     ///
     /// # Errors
     ///
@@ -114,7 +115,8 @@ impl Repository {
         let entries = self.worktree_entries()?;
         let mut checkouts = Vec::new();
         for (index, entry) in entries.iter().enumerate() {
-            if entry.bare || entry.branch.as_deref() != Some(refname.as_bytes()) {
+            let on_branch = entry.branch.as_deref() == Some(refname.as_bytes());
+            if entry.bare {
                 continue;
             }
             let worktree = match entry.path.canonicalize() {
@@ -131,6 +133,13 @@ impl Repository {
                 }
                 _ => None,
             };
+            if !on_branch
+                && !worktree
+                    .as_ref()
+                    .is_some_and(|wt| returns_to(wt.admin_dir(), branch))
+            {
+                continue;
+            }
             let mut info = CheckoutInfo {
                 path: entry.path.clone(),
                 worktree: worktree.clone(),
@@ -432,6 +441,21 @@ fn checked_out_worktree(info: &CheckoutInfo) -> Result<Worktree> {
         });
     }
     Ok(worktree)
+}
+
+/// Whether a rebase or bisect in progress in this work tree goes back to `branch`.
+fn returns_to(admin_dir: &Path, branch: &str) -> bool {
+    [
+        "rebase-merge/head-name",
+        "rebase-apply/head-name",
+        "BISECT_START",
+    ]
+    .into_iter()
+    .filter_map(|name| fs::read(admin_dir.join(name)).ok())
+    .any(|content| {
+        let name = content.trim_ascii_end();
+        name.strip_prefix(b"refs/heads/").unwrap_or(name) == branch.as_bytes()
+    })
 }
 
 fn in_progress(admin_dir: &Path) -> Vec<InProgress> {

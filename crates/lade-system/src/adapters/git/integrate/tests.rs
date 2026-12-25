@@ -410,3 +410,49 @@ fn integrate_refuses_to_replace_a_checked_out_submodule_with_a_file() {
     );
     assert!(sub.join("README").is_file());
 }
+
+#[test]
+fn integrate_refuses_a_target_that_is_being_rebased_or_bisected() {
+    let mut f = integration_fixture("int-detached");
+    let dir = f.main_dir();
+    for name in ["one", "two", "three"] {
+        fs::write(dir.join(name), name).unwrap();
+        commit_all(&dir, name);
+    }
+    f.target = f.repo.resolve_commit("refs/heads/main").unwrap();
+    git(&dir, &["branch", "other"]);
+    git(&dir, &["branch", "elsewhere"]);
+    let edit = "sequence.editor=sed -i s/^pick/edit/";
+    for (start, end, state) in [
+        (
+            vec!["-c", edit, "rebase", "-q", "-i", "HEAD~2"],
+            ["rebase", "--abort"],
+            InProgress::Rebase,
+        ),
+        (
+            vec!["bisect", "start", "HEAD", "HEAD~3"],
+            ["bisect", "reset"],
+            InProgress::Bisect,
+        ),
+    ] {
+        git(&dir, &start);
+        for switch in [None, Some("elsewhere")] {
+            if let Some(to) = switch {
+                git(&dir, &["checkout", "-q", to]);
+            }
+            match f.repo.integrate_squash(&f.request("main")) {
+                Err(GitError::TargetBusy {
+                    worktree,
+                    reason: TargetBusyReason::InProgress(states),
+                }) => assert_eq!((worktree, states), (dir.clone(), vec![state])),
+                other => panic!("expected {state:?} refusal, got {other:?}"),
+            }
+        }
+        assert_eq!(f.repo.target_checkout_state("other").unwrap().checkouts, []);
+        git(&dir, &end);
+        assert_eq!(
+            f.repo.resolve_ref("refs/heads/main").unwrap(),
+            Some(f.target.clone())
+        );
+    }
+}
