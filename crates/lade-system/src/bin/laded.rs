@@ -15,7 +15,7 @@ use lade_system::adapters::sandbox::{
     CgroupError, FIXTURE_SWITCH, OBJECTIVE_CGROUP_LIMITS, SandboxCgroups, cgroup,
 };
 use lade_system::diagnostics;
-use lade_system::service::{self, ResourceLimits, ServiceConfig, StartError};
+use lade_system::service::{self, ResourceLimits, ServiceConfig};
 use lade_system::storage::{self, backup};
 use lade_system::supervision::credentials::{fixture_switch_on, provider_env_vars};
 use lade_system::supervision::secret_service::{
@@ -402,7 +402,7 @@ fn parse_args(args: &[OsString], allowed: &[&str], positional: bool) -> Option<A
         limits: ResourceLimits::default(),
     };
     let mut seen = Vec::new();
-    let mut iter = args.iter().peekable();
+    let mut iter = args.iter();
     if positional {
         let first = iter.next()?;
         if first.to_str().is_some_and(|s| s.starts_with("--")) {
@@ -495,10 +495,6 @@ fn serve(parsed: &Args) -> ExitCode {
             eprintln!("laded: serving epoch={}", running.service_epoch());
             running.wait();
             ExitCode::SUCCESS
-        }
-        Err(e @ StartError::InvalidPath(_)) => {
-            eprintln!("laded: {e}");
-            ExitCode::from(64)
         }
         Err(e) => {
             eprintln!("laded: refused to start: {e}");
