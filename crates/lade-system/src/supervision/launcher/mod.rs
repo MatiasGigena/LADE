@@ -89,13 +89,16 @@ impl LauncherConfig {
     ///
     /// # Errors
     ///
-    /// Fails as [`resolve_node`] and [`worker_dir_from`] do.
+    /// Fails as [`resolve_node`] and [`worker_dir_from`] do, and returns
+    /// [`LaunchError::SandboxUnavailable`] when `HTTPS_PROXY` names a proxy the gateway cannot use.
     pub fn new(
         run_dir: PathBuf,
         socket_dir: PathBuf,
         node: Option<PathBuf>,
         worker_dir: Option<PathBuf>,
     ) -> Result<Self, LaunchError> {
+        let upstream_proxy =
+            UpstreamProxy::from_env().map_err(|why| LaunchError::SandboxUnavailable(why.into()))?;
         let worker_dir = worker_dir_from(worker_dir, std::env::current_exe().ok().as_deref())?;
         Ok(Self {
             socket_dir,
@@ -107,7 +110,7 @@ impl LauncherConfig {
             limits: WORKER_LIMITS,
             policies: default_policies(),
             credentials: CredentialSource::from_process(),
-            upstream_proxy: UpstreamProxy::from_env(),
+            upstream_proxy,
             extra_ro: Vec::new(),
             cgroups: None,
             test_fixture_provider: false,

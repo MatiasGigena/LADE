@@ -184,18 +184,29 @@ fn serve_keeps_private_redacted_logs_and_export_is_private() {
 
 #[test]
 fn an_unusable_worker_configuration_is_logged_with_its_reason() {
-    let root = TempDir::new("laded-launcher");
-    let child = serve_with(
-        &root.path().join("state"),
-        &root.path().join("run"),
-        root.path(),
-        &[("LADE_NODE", "node")],
-    );
-    let stderr = stop(child);
-    assert!(
-        stderr.contains("LADE_NODE must be an absolute path to the node runtime"),
-        "{stderr}"
-    );
+    for (name, value, reason) in [
+        (
+            "LADE_NODE",
+            "node",
+            "LADE_NODE must be an absolute path to the node runtime",
+        ),
+        (
+            "HTTPS_PROXY",
+            "socks5://user:hidden@proxy.example:1080",
+            "HTTPS_PROXY is not a proxy LADE can use",
+        ),
+    ] {
+        let root = TempDir::new("laded-launcher");
+        let child = serve_with(
+            &root.path().join("state"),
+            &root.path().join("run"),
+            root.path(),
+            &[(name, value)],
+        );
+        let stderr = stop(child);
+        assert!(stderr.contains(reason), "{stderr}");
+        assert!(!stderr.contains("hidden"), "{stderr}");
+    }
 }
 
 fn info(state: &Path) -> String {

@@ -232,8 +232,9 @@ Subscription logins (OAuth) and their token refresh, AWS Bedrock and Vertex are 
 token that the provider accepts as a plain variable (`ANTHROPIC_OAUTH_TOKEN`, `KIMI_API_KEY`) works like a key and
 is never refreshed by LADE. The agent's tools can read the key inside the sandbox (the keyring protects it at rest,
 not from the agent), and the agent can reach only the provider's API host (HTTPS port 443) through LADE's gateway;
-a proxy in `HTTPS_PROXY` of the service is honoured. LADE stores a key only when you run `laded credentials set`,
-and only in your keyring.
+a proxy in `HTTPS_PROXY` of the service is honoured. It must be an `http://[user:password@]host[:port]` proxy; with
+any other value agents do not start. LADE stores a key only when you run `laded credentials set`, and only in your
+keyring.
 
 ## 6. Run, watch and steer
 

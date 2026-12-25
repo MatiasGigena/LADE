@@ -11,6 +11,9 @@ use super::policy::normalize_host;
 use super::request::{Refusal, Target, read_head};
 use super::{CONNECT_TIMEOUT, HANDSHAKE_TIMEOUT};
 
+const UNUSABLE_PROXY: &str =
+    "HTTPS_PROXY is not a proxy LADE can use: it must be http://[user:password@]host[:port]";
+
 #[derive(Clone)]
 pub struct UpstreamProxy {
     host: String,
@@ -34,13 +37,18 @@ impl fmt::Debug for UpstreamProxy {
 }
 
 impl UpstreamProxy {
-    #[must_use]
-    pub fn from_env() -> Option<Self> {
+    /// The proxy the process environment names, if any (see [`UpstreamProxy::from_vars`]).
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`UpstreamProxy::from_vars`] does.
+    pub fn from_env() -> Result<Option<Self>, &'static str> {
         let var = |upper: &str, lower: &str| {
-            std::env::var(upper)
-                .ok()
-                .filter(|v| !v.is_empty())
-                .or_else(|| std::env::var(lower).ok().filter(|v| !v.is_empty()))
+            [upper, lower]
+                .into_iter()
+                .filter_map(std::env::var_os)
+                .find(|v| !v.is_empty())
+                .map(|v| v.to_string_lossy().into_owned())
         };
         Self::from_vars(
             var("HTTPS_PROXY", "https_proxy").as_deref(),
@@ -48,20 +56,31 @@ impl UpstreamProxy {
         )
     }
 
-    #[must_use]
-    pub fn from_vars(https_proxy: Option<&str>, no_proxy: Option<&str>) -> Option<Self> {
-        let url = https_proxy?.trim();
+    /// The proxy `https_proxy` names, or `None` when it is unset or blank.
+    ///
+    /// # Errors
+    ///
+    /// Returns a reason, without the value (it may hold a password), when `https_proxy` is not
+    /// `[http://][user:password@]host[:port]`: connecting directly instead would silently skip a
+    /// proxy the developer asked for.
+    pub fn from_vars(
+        https_proxy: Option<&str>,
+        no_proxy: Option<&str>,
+    ) -> Result<Option<Self>, &'static str> {
+        let Some(url) = https_proxy.map(str::trim).filter(|url| !url.is_empty()) else {
+            return Ok(None);
+        };
         let rest = match url.split_once("://") {
             Some((scheme, rest)) if scheme.eq_ignore_ascii_case("http") => rest,
-            Some(_) => return None,
+            Some(_) => return Err(UNUSABLE_PROXY),
             None => url,
         };
-        let authority = rest.split('/').next()?;
+        let authority = rest.split('/').next().unwrap_or_default();
         let (userinfo, hostport) = match authority.rsplit_once('@') {
             Some((u, h)) => (Some(u), h),
             None => (None, authority),
         };
-        let (host, port) = split_authority(hostport, 80)?;
+        let (host, port) = split_authority(hostport, 80).ok_or(UNUSABLE_PROXY)?;
         let authorization =
             userinfo.map(|u| format!("Basic {}", base64::encode(&percent_decode(u))));
         let no_proxy = no_proxy
@@ -70,12 +89,12 @@ impl UpstreamProxy {
             .map(|e| e.trim().to_ascii_lowercase())
             .filter(|e| !e.is_empty())
             .collect();
-        Some(Self {
+        Ok(Some(Self {
             host,
             port,
             authorization,
             no_proxy,
-        })
+        }))
     }
 
     #[must_use]
@@ -215,6 +234,7 @@ mod tests {
             Some("http://user:p%40ss@proxy.local:3128/"),
             Some("localhost, .internal,*.corp.example,exact.example.org"),
         )
+        .unwrap()
         .unwrap();
         assert_eq!((proxy.host.as_str(), proxy.port), ("proxy.local", 3128));
         assert_eq!(proxy.authorization.as_deref(), Some("Basic dXNlcjpwQHNz"));
@@ -225,6 +245,25 @@ mod tests {
         assert!(proxy.bypass("exact.example.org"));
         assert!(!proxy.bypass("sub.exact.example.org.evil"));
         assert!(!proxy.bypass("api.anthropic.com"));
-        assert!(UpstreamProxy::from_vars(Some("socks5://x:1"), None).is_none());
+    }
+
+    #[test]
+    fn an_unusable_proxy_is_an_error_and_an_unset_one_is_none() {
+        for unset in [None, Some(""), Some(" ")] {
+            assert!(UpstreamProxy::from_vars(unset, None).unwrap().is_none());
+        }
+        for unusable in [
+            "socks5://proxy.local:1080",
+            "https://proxy.local:3128",
+            "http://proxy.local:31z8",
+            "http://proxy.local:99999",
+            "http://",
+        ] {
+            assert_eq!(
+                UpstreamProxy::from_vars(Some(unusable), None).unwrap_err(),
+                UNUSABLE_PROXY,
+                "{unusable}"
+            );
+        }
     }
 }

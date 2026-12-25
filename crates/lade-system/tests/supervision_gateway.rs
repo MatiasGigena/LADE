@@ -265,7 +265,8 @@ fn tunnels_chain_through_upstream_proxy_after_the_allowlist() {
     let upstream = UpstreamProxy::from_vars(
         Some(&format!("http://u:p@127.0.0.1:{proxy_port}")),
         Some("localhost"),
-    );
+    )
+    .unwrap();
     let socket = tmp.path().join("run/gw.sock");
     let _gateway = Gateway::start(
         &socket,
@@ -325,7 +326,7 @@ fn upstream_proxy_failures_name_their_cause() {
         let _gateway = Gateway::start(
             &socket,
             EgressPolicy::https_hosts(&["api.example.test"]),
-            UpstreamProxy::from_vars(Some(&proxy), None),
+            UpstreamProxy::from_vars(Some(&proxy), None).unwrap(),
         )
         .unwrap();
         let (_, head) = connect(&socket, b"CONNECT api.example.test:443 HTTP/1.1\r\n\r\n");
