@@ -485,13 +485,13 @@ fn prove_in(probe: &Path) -> Result<(), String> {
         });
     let deadline = Instant::now() + QUERY_WAIT;
     while released.is_ok()
-        && fork_refusals(probe) == 0
+        && event_count(probe, "pids.events", "max ") == 0
         && matches!(shell.try_wait(), Ok(None))
         && Instant::now() < deadline
     {
         thread::sleep(PROBE_POLL);
     }
-    let refused = fork_refusals(probe);
+    let refused = event_count(probe, "pids.events", "max ");
     let _ = shell.kill();
     let _ = shell.wait();
     released?;
@@ -505,13 +505,14 @@ fn prove_in(probe: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn fork_refusals(group: &Path) -> u64 {
-    fs::read_to_string(group.join("pids.events"))
+/// The count on the line starting with `key` in the events `file` of `group`, or 0.
+fn event_count(group: &Path, file: &str, key: &str) -> u64 {
+    fs::read_to_string(group.join(file))
         .ok()
         .and_then(|events| {
             events
                 .lines()
-                .find_map(|l| l.strip_prefix("max ")?.trim().parse().ok())
+                .find_map(|l| l.strip_prefix(key)?.trim().parse().ok())
         })
         .unwrap_or(0)
 }
@@ -575,14 +576,7 @@ impl CgroupLeaf {
 
     #[must_use]
     pub fn oom_kills(&self) -> u64 {
-        fs::read_to_string(self.path.join("memory.events"))
-            .ok()
-            .and_then(|events| {
-                events
-                    .lines()
-                    .find_map(|l| l.strip_prefix("oom_kill ")?.trim().parse().ok())
-            })
-            .unwrap_or(0)
+        event_count(&self.path, "memory.events", "oom_kill ")
     }
 }
 
