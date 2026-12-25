@@ -384,8 +384,9 @@ impl Header {
         }
         let this = Rc::downgrade(self);
         self.search_entry.connect_activate(move |entry| {
-            if let Some(this) = this.upgrade() {
-                this.controller.search(this.selected_scope(), &entry.text());
+            if let Some(this) = this.upgrade()
+                && this.controller.search(this.selected_scope(), &entry.text())
+            {
                 this.popover.popup();
             }
         });

@@ -263,13 +263,15 @@ impl Controller {
         })
     }
 
-    pub fn search(&self, scope: SearchScope, query: &str) {
+    /// Searches the active workspace. Returns whether `search` now has something to show: a search
+    /// under way, or why there is none. An empty query leaves it as it was.
+    pub fn search(&self, scope: SearchScope, query: &str) -> bool {
         let query = query.trim();
+        if query.is_empty() {
+            return false;
+        }
         let request = {
             let state = self.store.state();
-            let Some(workspace_id) = state.active_workspace.clone() else {
-                return;
-            };
             let (objective_id, basis) = match scope {
                 SearchScope::Objectives => (None, None),
                 SearchScope::Files | SearchScope::Content => (
@@ -277,21 +279,29 @@ impl Controller {
                     state.selected_ui().map(|u| u.basis.clone()),
                 ),
             };
-            (!query.is_empty()).then(|| Intent::Search {
-                workspace_id,
-                scope,
-                objective_id,
-                basis,
-                query: query.to_owned(),
-            })
+            state
+                .active_workspace
+                .clone()
+                .map(|workspace_id| Intent::Search {
+                    workspace_id,
+                    scope,
+                    objective_id,
+                    basis,
+                    query: query.to_owned(),
+                })
         };
+        self.store.update(|s| {
+            s.search = if request.is_some() {
+                Load::Loading
+            } else {
+                Load::Failed("No repository is open".to_owned())
+            };
+            ((), vec![Change::Search])
+        });
         if let Some(intent) = request {
-            self.store.update(|s| {
-                s.search = Load::Loading;
-                ((), vec![Change::Search])
-            });
             self.emit(intent);
         }
+        true
     }
 
     pub fn open_search_result(&self, result: &SearchResult) {

@@ -857,3 +857,36 @@ fn a_send_error_goes_when_the_message_or_the_objective_changes() {
         app.window.close();
     });
 }
+
+#[test]
+#[ignore = "requires a graphical display"]
+fn search_results_open_only_for_a_search_and_say_when_no_workspace_is_open() {
+    gtk::test_synced(|| {
+        let (app, _) = connected(1440, 900);
+        let entry = descendants(app.header.root.upcast_ref())
+            .into_iter()
+            .find_map(|w| w.downcast::<gtk::SearchEntry>().ok())
+            .unwrap();
+        let results = descendants(app.header.root.upcast_ref())
+            .into_iter()
+            .filter_map(|w| w.downcast::<gtk::Popover>().ok())
+            .find(|p| p.has_css_class("search-results"))
+            .unwrap();
+        entry.emit_by_name::<()>("activate", &[]);
+        assert!(!results.is_visible(), "an empty query searches nothing");
+        entry.set_text("retry");
+        entry.emit_by_name::<()>("activate", &[]);
+        assert!(results.is_visible());
+        results.popdown();
+        settle_until("the results close", || !results.is_visible());
+        app.store.update(|s| {
+            s.active_workspace = None;
+            ((), Vec::new())
+        });
+        entry.emit_by_name::<()>("activate", &[]);
+        settle_until("the search says why it cannot run", || {
+            shows(&results, "No repository is open")
+        });
+        app.window.close();
+    });
+}

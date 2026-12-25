@@ -363,10 +363,10 @@ fn changing_the_basis_reloads_the_change_set_and_open_file_and_drops_the_selecti
 #[test]
 fn searches_need_a_workspace_and_a_query_and_scope_files_to_the_selection() {
     let (controller, sink, id) = main_selected();
-    controller.search(SearchScope::Content, "   ");
+    assert!(!controller.search(SearchScope::Content, "   "));
     assert!(sink.intents.borrow().is_empty());
-    controller.search(SearchScope::Files, " retry ");
-    controller.search(SearchScope::Objectives, "retry");
+    assert!(controller.search(SearchScope::Files, " retry "));
+    assert!(controller.search(SearchScope::Objectives, "retry"));
     let intents = sink.intents.borrow();
     let [
         Intent::Search {
@@ -392,8 +392,12 @@ fn searches_need_a_workspace_and_a_query_and_scope_files_to_the_selection() {
         ((), Vec::new())
     });
     sink.intents.borrow_mut().clear();
-    controller.search(SearchScope::Objectives, "retry");
+    assert!(controller.search(SearchScope::Objectives, "retry"));
     assert!(sink.intents.borrow().is_empty(), "no workspace to search");
+    assert_eq!(
+        controller.store.state().search,
+        Load::Failed("No repository is open".into())
+    );
 }
 
 #[test]
