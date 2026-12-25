@@ -6,7 +6,7 @@ use crate::presentation::state::agent_session::ProviderStatus;
 use crate::presentation::state::model::{ModelRef, Refusal, ReportCode};
 use crate::presentation::terminal::TerminalMode;
 use crate::transport::convert;
-use crate::transport::core::event_updates;
+use crate::transport::core::event_update;
 use crate::transport::requests::tests::*;
 use crate::transport::requests::*;
 
@@ -171,14 +171,12 @@ fn agent_session_replies_and_events_reach_the_store() {
             .iter()
             .any(|i| matches!(i, Intent::LoadSessionTree { .. }))
     );
-    let changed = event_updates(wire::Event::SessionChanged(state));
+    let changed = event_update(wire::Event::SessionChanged(state));
     assert!(matches!(
-        changed.as_slice(),
-        [StoreUpdate::AgentSession(
-            AgentSessionUpdate::Session { .. }
-        )]
+        changed,
+        StoreUpdate::AgentSession(AgentSessionUpdate::Session { .. })
     ));
-    let opened = event_updates(wire::Event::UiRequest(wire::UiRequest {
+    let opened = event_update(wire::Event::UiRequest(wire::UiRequest {
         objective_id: Id::parse(O).unwrap(),
         ui_id: Id::parse(D).unwrap(),
         generation: Counter::new(2),
@@ -188,8 +186,8 @@ fn agent_session_replies_and_events_reach_the_store() {
         },
     }));
     assert!(matches!(
-        opened.as_slice(),
-        [StoreUpdate::AgentSession(AgentSessionUpdate::DialogOpened(d))] if d.generation == 2
+        opened,
+        StoreUpdate::AgentSession(AgentSessionUpdate::DialogOpened(d)) if d.generation == 2
     ));
     let snapshot = reply_effects(
         &Context::Snapshot,
@@ -260,7 +258,7 @@ fn terminal_replies_and_refusals_land_in_the_terminal_pane() {
     );
     let stopped = reply_effects(&Context::Stop, &ReplyData::ServiceStop(wire::Empty {}));
     assert_eq!(stopped.updates, vec![StoreUpdate::ServiceStopped]);
-    let closed = event_updates(wire::Event::TerminalClosed(wire::TerminalClosed {
+    let closed = event_update(wire::Event::TerminalClosed(wire::TerminalClosed {
         objective_id: Id::parse(O.to_owned()).unwrap(),
         terminal_id: Id::parse(T.to_owned()).unwrap(),
         reason: wire::TerminalCloseReason::ReviewFreeze,
@@ -269,10 +267,10 @@ fn terminal_replies_and_refusals_land_in_the_terminal_pane() {
     }));
     assert_eq!(
         closed,
-        vec![StoreUpdate::TerminalClosed {
+        StoreUpdate::TerminalClosed {
             terminal_id: T.into(),
             end: TerminalEnd::ReviewFreeze,
-        }]
+        }
     );
 }
 

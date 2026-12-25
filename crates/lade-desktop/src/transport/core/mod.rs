@@ -24,7 +24,7 @@ mod pages;
 mod paging;
 mod recovery;
 
-pub use events::event_updates;
+pub use events::event_update;
 use pages::Pages;
 
 const MAX_DEFERRED_QUERIES: usize = 64;
@@ -624,7 +624,7 @@ impl Core {
             *last = sequence;
         }
         self.observe_event(&frame.event);
-        step.updates.extend(event_updates(frame.event));
+        step.updates.push(event_update(frame.event));
         if resync {
             step.extend(self.resync());
         }
