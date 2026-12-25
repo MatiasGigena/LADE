@@ -131,15 +131,17 @@ own transaction; the backup stays.
 
 `laded store restore --schema N` is the rollback half: under the service's state lock (refused with exit 75 while a
 service runs) it picks the newest journaled backup of schema `N` whose digest still matches, checks it
-(`quick_check`, schema `N`), folds the WAL of the current database (`wal_checkpoint(TRUNCATE)`), moves the current
-database to `$STATE/backups/lade.db.newer-schema-<n>.<ms>` (kept, never pruned — it is the only copy of what happened
-after the upgrade), stages the backup as a 0600 copy, renames it into place, fsyncs and journals `restored`.
+(`quick_check`, schema `N`), folds the WAL of the current database (`wal_checkpoint(TRUNCATE)`), stages the backup as a
+0600 copy, links the current database as `$STATE/backups/lade.db.newer-schema-<n>.<ms>` (kept, never pruned — it is the
+only copy of what happened after the upgrade), renames the staged copy over `lade.db`, fsyncs and journals `restored`.
+An interrupted restore therefore leaves either the current or the restored database in place, and can be repeated.
 `scripts/install --rollback` uses it (with the newer bundle's `laded`) when the database schema is newer than the
 `schema=` recorded in the previous bundle's `VERSION`; see the [user guide](../user-guide.md#1-install). Tests:
 `storage::tests` (forward migration backs up, restore, the old schema starts again, bounded backups, tampered/missing
 backup and running service refused; also over the real migrations 1 → 3) and `tests/laded_cli.rs` (a schema-1 store
 migrated 1 → 3 by the real `laded serve`, restored with `laded store restore --schema 1`, then opened by a
-schema-1 store — `Store::open_as_schema`, a test stand-in for the previous release — and migrated forward again).
+schema-1 store — `Store::open_as_schema`, a test stand-in for the previous release — and migrated forward again; a
+restore killed before it activates the backup).
 
 ### What is durable
 

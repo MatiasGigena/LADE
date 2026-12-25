@@ -187,7 +187,7 @@ restore_for_rollback() {
     case $rc in
         0) ;;
         75) die "a LADE service still uses $state (started by hand or by the window?); stop it and retry; nothing changed" ;;
-        *) die "restoring the backup failed (status $rc); nothing changed" ;;
+        *) die "restoring the backup failed (status $rc); $1 stays current and no database was deleted (they are in $state and $state/backups); retry the rollback" ;;
     esac
     printf '%s restore schema %s (database was %s) for rollback %s -> %s\n' \
         "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$prev_schema" "$db_schema" "$1" "$2" >>"$libdir/install.log"

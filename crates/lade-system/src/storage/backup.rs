@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::{Connection, OpenFlags};
 use sha2::{Digest as _, Sha256};
 
+use crate::fault;
 use crate::support::fs::ensure_private_dir;
 use crate::support::{hex, now_ms};
 
@@ -261,11 +262,11 @@ pub struct Restored {
 ///
 /// # Errors
 ///
-/// Returns [`BackupError::Busy`] when a service holds the state lock, [`BackupError::NotNeeded`]
-/// when the database is not newer than `schema`, [`BackupError::NoBackup`] when no backup of
-/// `schema` matches its recorded digest, [`BackupError::Invalid`] when there is no database or the
-/// backup fails its integrity or schema check, and [`BackupError::Io`] or [`BackupError::Sql`] when
-/// a step of the swap fails.
+/// Returns [`BackupError::Busy`] when a service holds the state lock or another process is reading
+/// the database, [`BackupError::NotNeeded`] when the database is not newer than `schema`,
+/// [`BackupError::NoBackup`] when no backup of `schema` matches its recorded digest,
+/// [`BackupError::Invalid`] when there is no database or the backup fails its integrity or schema
+/// check, and [`BackupError::Io`] or [`BackupError::Sql`] when a step of the swap fails.
 pub fn restore(state: &Path, schema: i64) -> Result<Restored, BackupError> {
     let _lock = super::lock_state(state).map_err(|e| match e.kind() {
         io::ErrorKind::WouldBlock => BackupError::Busy,
@@ -306,7 +307,11 @@ pub fn restore(state: &Path, schema: i64) -> Result<Restored, BackupError> {
 
     {
         let conn = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+        let unfinished: bool =
+            conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
+        if unfinished {
+            return Err(BackupError::Busy);
+        }
     }
     let staged = state.join(format!("{DATABASE}.restore.tmp"));
     let _ = fs::remove_file(&staged);
@@ -326,7 +331,8 @@ pub fn restore(state: &Path, schema: i64) -> Result<Restored, BackupError> {
         "{DATABASE}.newer-schema-{database_schema}.{}",
         now_ms()
     ));
-    fs::rename(&db, &kept).map_err(io_err("keep the newer database"))?;
+    // A link, not a rename: without `lade.db` the next start would create an empty one.
+    fs::hard_link(&db, &kept).map_err(io_err("keep the newer database"))?;
     for suffix in ["-wal", "-shm"] {
         let side = state.join(format!("{DATABASE}{suffix}"));
         let mut kept_side = kept.as_os_str().to_os_string();
@@ -338,6 +344,7 @@ pub fn restore(state: &Path, schema: i64) -> Result<Restored, BackupError> {
         }
     }
     sync_dir(&dir)?;
+    fault::point("restore.kept");
     fs::rename(&staged, &db).map_err(io_err("activate restored database"))?;
     sync_dir(state)?;
     let kept_name = kept

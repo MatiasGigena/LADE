@@ -344,6 +344,40 @@ fn rollback_restore_after_the_real_migrations_lets_a_schema_1_store_start() {
 }
 
 #[test]
+fn an_interrupted_restore_leaves_the_current_database_in_place() {
+    let root = TempDir::new("laded-restore-kill");
+    let state = root.path().join("state");
+    private_dir(&state);
+    let db = state.join(backup::DATABASE);
+    drop(Store::open_as_schema(&db, 1).expect("schema-1 store"));
+    drop(Store::open(&db).expect("current store"));
+    add_workspace(&db, AFTER);
+
+    let killed = laded()
+        .args(["store", "restore", "--schema", "1", "--state-dir"])
+        .arg(&state)
+        .env("LADE_FAULT_POINT", "restore.kept")
+        .output()
+        .expect("run laded");
+    assert!(!killed.status.success(), "{killed:?}");
+    let latest = lade_system::storage::SCHEMA_VERSION;
+    assert!(info(&state).contains(&format!("database_schema={latest}\n")));
+    let count: i64 = rusqlite::Connection::open(&db)
+        .expect("open")
+        .query_row(
+            "SELECT COUNT(*) FROM workspaces WHERE id = ?1",
+            [AFTER],
+            |row| row.get(0),
+        )
+        .expect("count");
+    assert_eq!(count, 1);
+
+    let restored = restore(&state, "1");
+    assert!(restored.status.success(), "{restored:?}");
+    assert!(info(&state).contains("database_schema=1\n"));
+}
+
+#[test]
 fn maintenance_commands_reject_bad_usage() {
     for args in [
         &["store"][..],
