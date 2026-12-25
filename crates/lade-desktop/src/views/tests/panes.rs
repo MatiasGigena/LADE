@@ -9,7 +9,7 @@ use crate::presentation::state::agent_session::{
 };
 use crate::presentation::state::model::{
     ActivityItem, ActivityItemId, ActivityRole, ConnectionState, Load, ObjectiveId, SessionId,
-    Timestamp,
+    Timestamp, WorkspaceId,
 };
 use crate::presentation::state::store::{InspectorTab, MainView, PresentationState};
 use crate::presentation::test_fixture;
@@ -373,6 +373,80 @@ fn a_confirmation_closes_on_success_and_keeps_a_refusal_in_view() {
         settle_until("the confirmation closes", || !window.is_visible());
         assert!(!window.is_visible());
         assert_eq!(attempts.get(), 2);
+        app.window.close();
+    });
+}
+
+#[test]
+#[ignore = "requires a graphical display"]
+fn a_discard_confirmation_acts_on_its_objective_after_the_selection_moved() {
+    gtk::test_synced(|| {
+        let (app, sink) = connected(1440, 900);
+        widgets::find_named(
+            app.inspector.root.upcast_ref(),
+            &format!("{}disclosure:More actions", widgets::FOCUS_KEY_PREFIX),
+        )
+        .and_downcast::<gtk::ToggleButton>()
+        .unwrap()
+        .set_active(true);
+        settle_until("the discard action is shown", || {
+            button_named(&app.inspector.root, "Discard Objective").is_some()
+        });
+        button_named(&app.inspector.root, "Discard Objective")
+            .unwrap()
+            .emit_clicked();
+        settle_until("the confirmation opens", || {
+            toplevel("Discard Objective").is_some_and(|w| laid_out(&w))
+        });
+        app.open_from_notification(test_fixture::SECOND_OBJECTIVE);
+        sink.intents.borrow_mut().clear();
+        button_named(&toplevel("Discard Objective").unwrap(), "Discard")
+            .unwrap()
+            .emit_clicked();
+        assert_eq!(
+            sink.intents.borrow().as_slice(),
+            [Intent::Discard {
+                objective_id: ObjectiveId::new(test_fixture::MAIN_OBJECTIVE)
+            }]
+        );
+        app.window.close();
+    });
+}
+
+#[test]
+#[ignore = "requires a graphical display"]
+fn a_new_objective_is_created_in_the_repository_its_form_was_opened_for() {
+    gtk::test_synced(|| {
+        let (app, sink) = connected(1440, 900);
+        let workspace = app.store.state().active_workspace().cloned().unwrap();
+        dialogs::new_objective(&app.window, &app.controller);
+        settle_until("the form opens", || {
+            toplevel("New Objective").is_some_and(|w| laid_out(&w))
+        });
+        let form = toplevel("New Objective").unwrap();
+        let fields = descendants(form.upcast_ref());
+        fields
+            .iter()
+            .find_map(|w| w.downcast_ref::<gtk::Entry>())
+            .unwrap()
+            .set_text("Title");
+        fields
+            .iter()
+            .find_map(|w| w.downcast_ref::<gtk::TextView>())
+            .unwrap()
+            .buffer()
+            .set_text("Outcome");
+        let mut other = workspace.clone();
+        other.id = WorkspaceId::new("other");
+        app.store.apply(StoreUpdate::WorkspaceOpened(other));
+        sink.intents.borrow_mut().clear();
+        button_named(&form, "Create Objective")
+            .unwrap()
+            .emit_clicked();
+        assert!(matches!(
+            sink.intents.borrow().as_slice(),
+            [Intent::CreateObjective { workspace_id, .. }] if workspace_id == &workspace.id
+        ));
         app.window.close();
     });
 }

@@ -1,15 +1,11 @@
 use super::*;
-use crate::presentation::controller::intents::{RecordingSink, StartPoint};
+use crate::presentation::controller::intents::StartPoint;
 use crate::presentation::controller::tests::{main_selected, setup, without_session};
 use crate::presentation::state::model::{
-    ApprovalId, ApprovalState, ApprovalSummary, AvailableAction, CandidateId, ConnectionState,
-    GitId, Load, Timestamp,
+    ApprovalId, ApprovalState, ApprovalSummary, AvailableAction, CandidateId, GitId, Load,
+    Timestamp,
 };
-use crate::presentation::state::store::PresentationState;
-use crate::presentation::state::store::Store;
-use crate::presentation::state::store::StoreUpdate;
 use crate::presentation::test_fixture;
-use std::rc::Rc;
 
 fn edit_detail(controller: &Controller, edit: impl FnOnce(&mut ObjectiveDetail)) {
     let id = ObjectiveId::new(test_fixture::MAIN_OBJECTIVE);
@@ -19,6 +15,11 @@ fn edit_detail(controller: &Controller, edit: impl FnOnce(&mut ObjectiveDetail))
         }
         ((), Vec::new())
     });
+}
+
+/// The selected Objective as a dialog opened now would show it.
+fn shown(controller: &Controller) -> ObjectiveDetail {
+    controller.store.state().selected_detail().cloned().unwrap()
 }
 
 fn offer(detail: &mut ObjectiveDetail, action: ActionName) {
@@ -43,11 +44,11 @@ fn edit_intent_sends_the_edited_revision() {
         )
     };
     assert_eq!(
-        controller.update_intent(revision, intent.clone()),
+        controller.update_intent(&shown(&controller), intent.clone()),
         Err("Nothing changed".into())
     );
     intent.constraints = "Keep the public API".into();
-    let result = controller.update_intent(revision, intent.clone());
+    let result = controller.update_intent(&shown(&controller), intent.clone());
     if enabled {
         result.unwrap();
         assert_eq!(
@@ -67,7 +68,7 @@ fn edit_intent_sends_the_edited_revision() {
 #[test]
 fn disabled_actions_are_not_sent() {
     let (controller, sink, _) = main_selected();
-    let err = controller.integrate().unwrap_err();
+    let err = controller.integrate(&shown(&controller)).unwrap_err();
     assert!(!err.is_empty());
     assert!(sink.intents.borrow().is_empty());
 }
@@ -137,12 +138,12 @@ fn commands_need_a_selected_and_loaded_objective() {
         ((), Vec::new())
     });
     assert_eq!(
-        controller.discard(),
+        controller.freeze(),
         Err("The Objective is not loaded".into())
     );
     assert_eq!(
-        controller.return_for_revision(),
-        Err("There is no current candidate".into())
+        controller.refresh_candidate(),
+        Err("The Objective is not loaded".into())
     );
     assert!(sink.intents.borrow().is_empty());
 }
@@ -159,12 +160,36 @@ fn a_disabled_action_reports_the_service_reason_and_an_absent_one_says_so() {
         Err("This action is not offered".into())
     );
     assert!(sink.intents.borrow().is_empty());
-    controller.discard().unwrap();
+    controller.discard(&shown(&controller)).unwrap();
     assert_eq!(
         sink.intents.borrow().as_slice(),
         [Intent::Discard {
             objective_id: ObjectiveId::new(test_fixture::MAIN_OBJECTIVE)
         }]
+    );
+}
+
+#[test]
+fn a_confirmed_command_acts_on_the_objective_its_dialog_showed() {
+    let (controller, sink, id) = main_selected();
+    let detail = shown(&controller);
+    controller.select_objective(&ObjectiveId::new(test_fixture::SECOND_OBJECTIVE));
+    sink.intents.borrow_mut().clear();
+    controller.discard(&detail).unwrap();
+    controller.approve(&detail, Some("urgent".into())).unwrap();
+    assert_eq!(
+        sink.intents.borrow().as_slice(),
+        [
+            Intent::Discard {
+                objective_id: id.clone()
+            },
+            Intent::Approve {
+                objective_id: id,
+                candidate_id: CandidateId::new(test_fixture::CANDIDATE_2),
+                target_commit: detail.integration_target.commit,
+                override_reason: Some("urgent".into()),
+            },
+        ]
     );
 }
 
@@ -181,7 +206,7 @@ fn messages_and_intents_must_say_something() {
         acceptance: String::new(),
     };
     assert_eq!(
-        controller.update_intent(2, blank),
+        controller.update_intent(&shown(&controller), blank),
         Err("Describe the expected outcome".into())
     );
     assert!(sink.intents.borrow().is_empty());
@@ -236,7 +261,7 @@ fn approval_needs_an_override_unless_the_latest_run_of_every_check_passed() {
     let (controller, sink, _) = main_selected();
     assert!(controller.approval_needs_override(), "npm test failed");
     assert_eq!(
-        controller.approve(Some("   ".into())),
+        controller.approve(&shown(&controller), Some("   ".into())),
         Err("Checks are missing or not all passed — give an override reason".into())
     );
     assert!(sink.intents.borrow().is_empty());
@@ -257,7 +282,7 @@ fn approval_needs_an_override_unless_the_latest_run_of_every_check_passed() {
         !controller.approval_needs_override(),
         "a later passing run replaces the failure; checks of other candidates do not count"
     );
-    controller.approve(None).unwrap();
+    controller.approve(&shown(&controller), None).unwrap();
     assert!(matches!(
         sink.intents.borrow().as_slice(),
         [Intent::Approve {
@@ -268,7 +293,9 @@ fn approval_needs_an_override_unless_the_latest_run_of_every_check_passed() {
     edit_detail(&controller, |d| d.verifications.clear());
     assert!(controller.approval_needs_override(), "no checks at all");
     sink.intents.borrow_mut().clear();
-    controller.approve(Some(" urgent ".into())).unwrap();
+    controller
+        .approve(&shown(&controller), Some(" urgent ".into()))
+        .unwrap();
     assert!(matches!(
         sink.intents.borrow().as_slice(),
         [Intent::Approve { override_reason: Some(reason), .. }] if reason == " urgent "
@@ -280,7 +307,7 @@ fn integrating_needs_a_valid_approval() {
     let (controller, sink, _) = main_selected();
     edit_detail(&controller, |d| offer(d, ActionName::ReviewIntegrate));
     assert_eq!(
-        controller.integrate(),
+        controller.integrate(&shown(&controller)),
         Err("There is no valid approval".into())
     );
     let approval = |state| ApprovalSummary {
@@ -292,12 +319,15 @@ fn integrating_needs_a_valid_approval() {
     };
     for spent in [ApprovalState::Consumed, ApprovalState::Invalidated] {
         edit_detail(&controller, |d| d.approval = Some(approval(spent)));
-        assert!(controller.integrate().is_err(), "{spent:?}");
+        assert!(
+            controller.integrate(&shown(&controller)).is_err(),
+            "{spent:?}"
+        );
     }
     edit_detail(&controller, |d| {
         d.approval = Some(approval(ApprovalState::Valid));
     });
-    controller.integrate().unwrap();
+    controller.integrate(&shown(&controller)).unwrap();
     assert_eq!(
         sink.intents.borrow().as_slice(),
         [Intent::Integrate {
@@ -316,7 +346,8 @@ fn a_new_objective_is_validated_before_it_is_sent() {
         acceptance: String::new(),
     };
     let create = |title: &str, outcome: &str, start| {
-        controller.create_objective(title, intent(outcome), "main", start)
+        let workspace = WorkspaceId::new("w");
+        controller.create_objective(workspace, title, intent(outcome), "main", start)
     };
     let title_error = Err("Give the Objective a title of 1–200 characters".to_owned());
     assert_eq!(create("  ", "x", StartPoint::Target), title_error);
@@ -357,26 +388,6 @@ fn a_new_objective_is_validated_before_it_is_sent() {
     assert_eq!(title.chars().count(), 200);
     assert_eq!(start, &StartPoint::Commit("ab".repeat(32)));
     assert_eq!(integration_target, "main");
-}
-
-#[test]
-fn a_new_objective_needs_an_open_repository() {
-    let store = Store::new(PresentationState::new(ConnectionState::Connected));
-    let sink = Rc::new(RecordingSink::default());
-    let controller = Controller::new(store, sink.clone());
-    controller
-        .store
-        .apply(StoreUpdate::Connection(ConnectionState::Connected));
-    let intent = ObjectiveIntent {
-        outcome: "x".into(),
-        constraints: String::new(),
-        acceptance: String::new(),
-    };
-    assert_eq!(
-        controller.create_objective("Title", intent, "main", StartPoint::Target),
-        Err("Open a Git repository first".into())
-    );
-    assert!(sink.intents.borrow().is_empty());
 }
 
 #[test]

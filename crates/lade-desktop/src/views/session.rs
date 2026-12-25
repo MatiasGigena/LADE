@@ -18,7 +18,7 @@ use crate::presentation::state::agent_session::{
     ProviderStatus, Readiness, ResourceKind, ResourceState, SessionState, SessionTree,
     ThinkingLevel, TreeEntryKind, TreeNode, UiAnswer, UiDialog, UiPrompt,
 };
-use crate::presentation::state::model::{ActionAvailability, ObjectiveDetail};
+use crate::presentation::state::model::{ActionAvailability, ObjectiveDetail, ObjectiveId};
 
 const TREE_ROWS: usize = 60;
 /// About nine entries; a longer tree scrolls, with its actions in view below it.
@@ -257,7 +257,7 @@ pub fn session_section(
         )
     };
     session_status(&s, session.as_ref(), export.as_deref());
-    s.append(&session_tools(controller, report));
+    s.append(&session_tools(controller, &objective, report));
     if let Some(tree) = tree {
         s.append(&session_tree(controller, &tree, picked, report));
     }
@@ -302,7 +302,11 @@ pub fn apply_model(
 }
 
 /// The session commands, each enabled when the session allows it.
-fn session_tools(controller: &Rc<Controller>, report: &Rc<dyn Fn(Result<(), String>)>) -> gtk::Box {
+fn session_tools(
+    controller: &Rc<Controller>,
+    objective: &ObjectiveId,
+    report: &Rc<dyn Fn(Result<(), String>)>,
+) -> gtk::Box {
     let tools = vbox(space::TIGHT);
     let button = |text: &str, when: SessionUse, run: Rc<dyn Fn() -> Result<(), String>>| {
         let report = Rc::clone(report);
@@ -339,7 +343,7 @@ fn session_tools(controller: &Rc<Controller>, report: &Rc<dyn Fn(Result<(), Stri
         SessionUse::Running,
         Rc::new(move || c.export_session()),
     ));
-    let (c, r) = (controller.clone(), Rc::clone(report));
+    let (c, r, o) = (controller.clone(), Rc::clone(report), objective.clone());
     let import = widgets::list_action_row(
         "Import session…",
         &controller.session_availability(SessionUse::BetweenTurns),
@@ -353,10 +357,10 @@ fn session_tools(controller: &Rc<Controller>, report: &Rc<dyn Fn(Result<(), Stri
                 .accept_label("Import")
                 .modal(true)
                 .build();
-            let (controller, report) = (c.clone(), r.clone());
+            let (controller, report, objective) = (c.clone(), r.clone(), o.clone());
             dialog.open(Some(&window), None::<&gio::Cancellable>, move |result| {
                 if let Ok(Some(path)) = result.map(|f| f.path()) {
-                    report(controller.import_session(path));
+                    report(controller.import_session(objective, path));
                 }
             });
         },

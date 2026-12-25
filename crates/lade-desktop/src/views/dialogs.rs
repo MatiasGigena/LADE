@@ -15,7 +15,7 @@ use crate::presentation::controller::{
 };
 use crate::presentation::keys::{self, AppAction, Keymap};
 use crate::presentation::state::model::{
-    Intent as ObjectiveIntent, NoticeLevel, NoticeScope, ReportCode, ServiceNotice,
+    Intent as ObjectiveIntent, NoticeLevel, NoticeScope, ObjectiveDetail, ReportCode, ServiceNotice,
 };
 use crate::presentation::state::store::StoreUpdate;
 use crate::presentation::text::bound::{OVERRIDE_REASON_LIMIT, TEXT_LIMIT};
@@ -122,7 +122,11 @@ pub fn unsaved_drafts(
     dialog.window
 }
 
-pub fn approve_with_override(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller>) {
+pub fn approve_with_override(
+    opener: &impl IsA<gtk::Widget>,
+    controller: &Rc<Controller>,
+    detail: ObjectiveDetail,
+) {
     let dialog = Dialog::new(opener, "Approve with an override reason", 480);
     dialog.body.append(&label(
         "Checks for this candidate are missing or did not all pass. Your reason is recorded with the approval.",
@@ -144,7 +148,7 @@ pub fn approve_with_override(opener: &impl IsA<gtk::Widget>, controller: &Rc<Con
     let dialog = Rc::new(dialog);
     let d = dialog.clone();
     ok.connect_clicked(
-        move |_| match controller.approve(Some(reason_input.text())) {
+        move |_| match controller.approve(&detail, Some(reason_input.text())) {
             Ok(()) => window.close(),
             Err(message) => d.show_error(&message),
         },
@@ -156,9 +160,9 @@ pub fn approve_with_override(opener: &impl IsA<gtk::Widget>, controller: &Rc<Con
 pub fn cleanup(
     opener: &impl IsA<gtk::Widget>,
     controller: &Rc<Controller>,
-    branch: &str,
-    unsent: u64,
+    detail: ObjectiveDetail,
 ) {
+    let (branch, unsent) = (&detail.branch, detail.unsent_drafts);
     let dialog = Dialog::new(opener, "Clean up branch and worktree", 480);
     dialog.body.append(&label(
         &format!(
@@ -182,18 +186,25 @@ pub fn cleanup(
     let controller = controller.clone();
     let dialog = Rc::new(dialog);
     let d = dialog.clone();
-    ok.connect_clicked(move |_| match controller.cleanup(check.is_active()) {
-        Ok(()) => window.close(),
-        Err(message) => d.show_error(&message),
-    });
+    ok.connect_clicked(
+        move |_| match controller.cleanup(&detail, check.is_active()) {
+            Ok(()) => window.close(),
+            Err(message) => d.show_error(&message),
+        },
+    );
     dialog.present();
 }
 
-pub fn delete_history(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller>, title: &str) {
+pub fn delete_history(
+    opener: &impl IsA<gtk::Widget>,
+    controller: &Rc<Controller>,
+    detail: ObjectiveDetail,
+) {
     let dialog = Dialog::new(opener, "Delete Git history", 500);
     dialog.body.append(&label(
         &format!(
-            "You will no longer be able to inspect the captures and candidates of “{title}”, or check feedback against them. Its lade/ branch is deleted too."
+            "You will no longer be able to inspect the captures and candidates of “{}”, or check feedback against them. Its lade/ branch is deleted too.",
+            detail.summary.title
         ),
         &[],
     ));
@@ -217,7 +228,7 @@ pub fn delete_history(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller
         if !check.is_active() {
             return;
         }
-        match controller.delete_history() {
+        match controller.delete_history(&detail) {
             Ok(()) => window.close(),
             Err(message) => d.show_error(&message),
         }
@@ -294,18 +305,10 @@ pub fn submit_feedback(
 }
 
 pub fn new_objective(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller>) {
-    let (branches, default_branch) = {
-        let state = controller.store.state();
-        state.active_workspace().map_or_else(
-            || (Vec::new(), String::new()),
-            |w| {
-                (
-                    w.branches.clone(),
-                    w.default_branch.clone().unwrap_or_default(),
-                )
-            },
-        )
+    let Some(workspace) = controller.store.state().active_workspace().cloned() else {
+        return;
     };
+    let branches = workspace.branches;
     let dialog = Dialog::new(opener, "New Objective", 560);
     let entry = |name: &str, placeholder: &str| {
         let e = gtk::Entry::builder().placeholder_text(placeholder).build();
@@ -333,7 +336,7 @@ pub fn new_objective(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller>
     target.set_hexpand(false);
     if let Some(index) = branches
         .iter()
-        .position(|b| b == &default_branch)
+        .position(|b| Some(b) == workspace.default_branch.as_ref())
         .and_then(|i| u32::try_from(i).ok())
     {
         target.set_selected(index);
@@ -372,7 +375,13 @@ pub fn new_objective(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller>
             constraints: text(&constraints),
             acceptance: text(&acceptance),
         };
-        match controller.create_objective(&title_entry.text(), intent, &branch, start_point) {
+        match controller.create_objective(
+            workspace.id.clone(),
+            &title_entry.text(),
+            intent,
+            &branch,
+            start_point,
+        ) {
             Ok(()) => window.close(),
             Err(message) => d.show_error(&message),
         }
@@ -381,15 +390,11 @@ pub fn new_objective(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller>
     title.grab_focus();
 }
 
-pub fn edit_intent(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller>) {
-    let Some((revision, current)) = controller
-        .store
-        .state()
-        .selected_detail()
-        .map(|d| (d.intent_revision, d.intent.clone()))
-    else {
-        return;
-    };
+pub fn edit_intent(
+    opener: &impl IsA<gtk::Widget>,
+    controller: &Rc<Controller>,
+    detail: ObjectiveDetail,
+) {
     let dialog = Dialog::new(opener, "Edit intent", 560);
     dialog.body.append(&label(
         "If you change the scope, tell the agent and review the work again.",
@@ -407,17 +412,17 @@ pub fn edit_intent(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller>) 
     let outcome = area(
         "Expected outcome",
         "What should be true when this is done?",
-        &current.outcome,
+        &detail.intent.outcome,
     );
     let constraints = area(
         "Constraints",
         "Limits the agent must respect (optional)",
-        &current.constraints,
+        &detail.intent.constraints,
     );
     let acceptance = area(
         "Acceptance criteria",
         "How the result will be checked (optional)",
-        &current.acceptance,
+        &detail.intent.acceptance,
     );
     dialog.add_cancel();
     let ok = dialog.add_button("Save intent", &["primary"]);
@@ -433,7 +438,7 @@ pub fn edit_intent(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller>) 
             constraints: text(&constraints),
             acceptance: text(&acceptance),
         };
-        match controller.update_intent(revision, intent) {
+        match controller.update_intent(&detail, intent) {
             Ok(()) => window.close(),
             Err(message) => d.show_error(&message),
         }

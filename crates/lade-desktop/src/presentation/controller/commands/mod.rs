@@ -7,20 +7,31 @@ use crate::presentation::state::agent_session::{Readiness, ThinkingLevel};
 use crate::presentation::state::model::{
     ActionAvailability, ActionName, ApprovalState, CandidateSummary, DeliveryMode, ExecutionState,
     Intent as ObjectiveIntent, ModelRef, ObjectiveDetail, ObjectiveId, VerificationState,
-    VerificationSummary,
+    VerificationSummary, WorkspaceId,
 };
 use crate::presentation::text::format;
 
 use super::Controller;
 
+/// Commands that a dialog confirms take the Objective or repository as the dialog showed it,
+/// because another one can be selected by the time the user answers. The others act on the selected Objective.
 impl Controller {
-    fn command(&self, action: ActionName, intent: Intent) -> Result<(), String> {
+    /// Sends the intent for `objective_id` if the service offers `action` on it now.
+    fn command(
+        &self,
+        objective_id: &ObjectiveId,
+        action: ActionName,
+        intent: impl FnOnce(ObjectiveId) -> Intent,
+    ) -> Result<(), String> {
         let availability = self
-            .with_detail(|d| d.availability(action))
+            .store
+            .state()
+            .detail(objective_id)
+            .map(|d| d.availability(action))
             .ok_or("The Objective is not loaded")?;
         match availability {
             ActionAvailability::Enabled => {
-                self.emit(intent);
+                self.emit(intent(objective_id.clone()));
                 Ok(())
             }
             ActionAvailability::Disabled { reason } => Err(reason),
@@ -34,31 +45,27 @@ impl Controller {
     }
 
     fn current_candidate(&self) -> Result<CandidateSummary, String> {
-        self.with_detail(|d| d.current_candidate().cloned())
-            .flatten()
-            .ok_or_else(|| "There is no current candidate".to_owned())
+        self.with_detail(candidate_of)
+            .ok_or("The Objective is not loaded")?
     }
 
     pub fn update_intent(
         &self,
-        expected_intent_revision: u64,
+        shown: &ObjectiveDetail,
         intent: ObjectiveIntent,
     ) -> Result<(), String> {
-        let objective_id = self.selected_or_err()?;
         if intent.outcome.trim().is_empty() {
             return Err("Describe the expected outcome".to_owned());
         }
-        let unchanged = self
-            .with_detail(|d| d.intent == intent)
-            .ok_or("The Objective is not loaded")?;
-        if unchanged {
+        if shown.intent == intent {
             return Err("Nothing changed".to_owned());
         }
         self.command(
+            &shown.summary.objective_id,
             ActionName::ObjectiveUpdateIntent,
-            Intent::UpdateObjective {
+            |objective_id| Intent::UpdateObjective {
                 objective_id,
-                expected_intent_revision,
+                expected_intent_revision: shown.intent_revision,
                 intent,
             },
         )
@@ -71,14 +78,13 @@ impl Controller {
     ) -> Result<(), String> {
         let objective_id = self.selected_or_err()?;
         let is_default = self.store.state().settings.default_model.as_ref() == Some(&model);
-        self.command(
-            ActionName::ExecutionStart,
+        self.command(&objective_id, ActionName::ExecutionStart, |objective_id| {
             Intent::StartExecution {
                 objective_id,
                 model: model.clone(),
                 thinking,
-            },
-        )?;
+            }
+        })?;
         if !is_default {
             self.emit(Intent::UpdateSettings {
                 default_model: model,
@@ -89,12 +95,16 @@ impl Controller {
 
     pub fn cancel(&self) -> Result<(), String> {
         let objective_id = self.selected_or_err()?;
-        self.command(ActionName::ExecutionCancel, Intent::Cancel { objective_id })
+        self.command(&objective_id, ActionName::ExecutionCancel, |objective_id| {
+            Intent::Cancel { objective_id }
+        })
     }
 
     pub fn resume(&self) -> Result<(), String> {
         let objective_id = self.selected_or_err()?;
-        self.command(ActionName::ExecutionResume, Intent::Resume { objective_id })
+        self.command(&objective_id, ActionName::ExecutionResume, |objective_id| {
+            Intent::Resume { objective_id }
+        })
     }
 
     pub fn set_composer(&self, text: &str, mode: DeliveryMode) {
@@ -112,27 +122,28 @@ impl Controller {
         if text.trim().is_empty() {
             return Err("Type a message first".to_owned());
         }
-        self.command(
-            ActionName::MessageSend,
+        self.command(&objective_id, ActionName::MessageSend, |objective_id| {
             Intent::SendMessage {
                 objective_id,
                 text: text.to_owned(),
                 mode,
-            },
-        )
+            }
+        })
     }
 
     pub fn freeze(&self) -> Result<(), String> {
         let objective_id = self.selected_or_err()?;
-        self.command(ActionName::ReviewFreeze, Intent::Freeze { objective_id })
+        self.command(&objective_id, ActionName::ReviewFreeze, |objective_id| {
+            Intent::Freeze { objective_id }
+        })
     }
 
-    pub fn return_for_revision(&self) -> Result<(), String> {
-        let objective_id = self.selected_or_err()?;
-        let candidate = self.current_candidate()?;
+    pub fn return_for_revision(&self, shown: &ObjectiveDetail) -> Result<(), String> {
+        let candidate = candidate_of(shown)?;
         self.command(
+            &shown.summary.objective_id,
             ActionName::ReviewReturn,
-            Intent::ReturnForRevision {
+            |objective_id| Intent::ReturnForRevision {
                 objective_id,
                 candidate_id: candidate.candidate_id,
             },
@@ -143,53 +154,36 @@ impl Controller {
         let objective_id = self.selected_or_err()?;
         let argv = format::split_argv(command).map_err(str::to_owned)?;
         let candidate = self.current_candidate()?;
-        self.command(
-            ActionName::ReviewVerify,
+        self.command(&objective_id, ActionName::ReviewVerify, |objective_id| {
             Intent::Verify {
                 objective_id,
                 candidate_id: candidate.candidate_id,
                 argv,
-            },
-        )
+            }
+        })
     }
 
     pub fn approval_needs_override(&self) -> bool {
-        self.with_detail(|d| {
-            let Some(candidate) = d.current_candidate() else {
-                return true;
-            };
-            let mut latest: Vec<&VerificationSummary> = Vec::new();
-            for v in d
-                .verifications
-                .iter()
-                .filter(|v| v.candidate_id == candidate.candidate_id)
-            {
-                match latest.iter_mut().find(|l| l.command == v.command) {
-                    Some(l) if l.started_at < v.started_at => *l = v,
-                    Some(_) => {}
-                    None => latest.push(v),
-                }
-            }
-            latest.is_empty() || latest.iter().any(|v| v.state != VerificationState::Passed)
-        })
-        .unwrap_or(true)
+        self.with_detail(needs_override).unwrap_or(true)
     }
 
-    pub fn approve(&self, override_reason: Option<String>) -> Result<(), String> {
-        let objective_id = self.selected_or_err()?;
-        let candidate = self.current_candidate()?;
-        let target_commit = self
-            .with_detail(|d| d.integration_target.commit.clone())
-            .ok_or("The Objective is not loaded")?;
+    pub fn approve(
+        &self,
+        shown: &ObjectiveDetail,
+        override_reason: Option<String>,
+    ) -> Result<(), String> {
+        let candidate = candidate_of(shown)?;
+        let target_commit = shown.integration_target.commit.clone();
         let override_reason = override_reason.filter(|r| !r.trim().is_empty());
-        if self.approval_needs_override() && override_reason.is_none() {
+        if needs_override(shown) && override_reason.is_none() {
             return Err(
                 "Checks are missing or not all passed — give an override reason".to_owned(),
             );
         }
         self.command(
+            &shown.summary.objective_id,
             ActionName::ReviewApprove,
-            Intent::Approve {
+            |objective_id| Intent::Approve {
                 objective_id,
                 candidate_id: candidate.candidate_id,
                 target_commit,
@@ -201,72 +195,69 @@ impl Controller {
     pub fn refresh_candidate(&self) -> Result<(), String> {
         let objective_id = self.selected_or_err()?;
         let candidate = self.current_candidate()?;
-        self.command(
-            ActionName::ReviewRefresh,
+        self.command(&objective_id, ActionName::ReviewRefresh, |objective_id| {
             Intent::Refresh {
                 objective_id,
                 candidate_id: candidate.candidate_id,
-            },
-        )
+            }
+        })
     }
 
-    pub fn integrate(&self) -> Result<(), String> {
-        let objective_id = self.selected_or_err()?;
-        let approval_id = self
-            .with_detail(|d| {
-                d.approval
-                    .as_ref()
-                    .filter(|a| a.state == ApprovalState::Valid)
-                    .map(|a| a.approval_id.clone())
-            })
-            .flatten()
+    pub fn integrate(&self, shown: &ObjectiveDetail) -> Result<(), String> {
+        let approval_id = shown
+            .approval
+            .as_ref()
+            .filter(|a| a.state == ApprovalState::Valid)
+            .map(|a| a.approval_id.clone())
             .ok_or("There is no valid approval")?;
         self.command(
+            &shown.summary.objective_id,
             ActionName::ReviewIntegrate,
-            Intent::Integrate {
+            |objective_id| Intent::Integrate {
                 objective_id,
                 approval_id,
             },
         )
     }
 
-    pub fn complete(&self) -> Result<(), String> {
-        let objective_id = self.selected_or_err()?;
+    pub fn complete(&self, shown: &ObjectiveDetail) -> Result<(), String> {
         self.command(
+            &shown.summary.objective_id,
             ActionName::ObjectiveComplete,
-            Intent::Complete { objective_id },
+            |objective_id| Intent::Complete { objective_id },
         )
     }
 
-    pub fn discard(&self) -> Result<(), String> {
-        let objective_id = self.selected_or_err()?;
+    pub fn discard(&self, shown: &ObjectiveDetail) -> Result<(), String> {
         self.command(
+            &shown.summary.objective_id,
             ActionName::ObjectiveDiscard,
-            Intent::Discard { objective_id },
+            |objective_id| Intent::Discard { objective_id },
         )
     }
 
-    pub fn cleanup(&self, confirm_data_loss: bool) -> Result<(), String> {
-        let objective_id = self.selected_or_err()?;
+    pub fn cleanup(&self, shown: &ObjectiveDetail, confirm_data_loss: bool) -> Result<(), String> {
         self.command(
+            &shown.summary.objective_id,
             ActionName::ObjectiveCleanup,
-            Intent::Cleanup {
+            |objective_id| Intent::Cleanup {
                 objective_id,
                 confirm_data_loss,
             },
         )
     }
 
-    pub fn delete_history(&self) -> Result<(), String> {
-        let objective_id = self.selected_or_err()?;
+    pub fn delete_history(&self, shown: &ObjectiveDetail) -> Result<(), String> {
         self.command(
+            &shown.summary.objective_id,
             ActionName::ObjectiveDeleteHistory,
-            Intent::DeleteHistory { objective_id },
+            |objective_id| Intent::DeleteHistory { objective_id },
         )
     }
 
     pub fn create_objective(
         &self,
+        workspace_id: WorkspaceId,
         title: &str,
         intent: ObjectiveIntent,
         integration_target: &str,
@@ -292,12 +283,6 @@ impl Controller {
                 StartPoint::Commit(hex)
             }
         };
-        let workspace_id = self
-            .store
-            .state()
-            .active_workspace
-            .clone()
-            .ok_or("Open a Git repository first")?;
         self.emit(Intent::CreateObjective {
             workspace_id,
             title: title.to_owned(),
@@ -312,6 +297,31 @@ impl Controller {
         let readiness = self.readiness();
         self.with_detail(|d| agent_line(d, &readiness))
     }
+}
+
+fn candidate_of(d: &ObjectiveDetail) -> Result<CandidateSummary, String> {
+    d.current_candidate()
+        .cloned()
+        .ok_or_else(|| "There is no current candidate".to_owned())
+}
+
+fn needs_override(d: &ObjectiveDetail) -> bool {
+    let Some(candidate) = d.current_candidate() else {
+        return true;
+    };
+    let mut latest: Vec<&VerificationSummary> = Vec::new();
+    for v in d
+        .verifications
+        .iter()
+        .filter(|v| v.candidate_id == candidate.candidate_id)
+    {
+        match latest.iter_mut().find(|l| l.command == v.command) {
+            Some(l) if l.started_at < v.started_at => *l = v,
+            Some(_) => {}
+            None => latest.push(v),
+        }
+    }
+    latest.is_empty() || latest.iter().any(|v| v.state != VerificationState::Passed)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

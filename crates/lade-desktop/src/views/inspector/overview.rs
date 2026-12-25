@@ -143,8 +143,10 @@ impl Inspector {
             &detail.availability(ActionName::ObjectiveUpdateIntent),
             false,
             move |b| {
-                if let Some(this) = this.upgrade() {
-                    dialogs::edit_intent(b, &this.controller);
+                if let Some(this) = this.upgrade()
+                    && let Some(detail) = this.detail()
+                {
+                    dialogs::edit_intent(b, &this.controller, detail);
                 }
             },
         ));
@@ -225,13 +227,13 @@ impl Inspector {
                 "The current candidate becomes historical and any approval or override is invalidated before the agent may change the work again.",
                 "Return for revision",
                 false,
-                move || controller.return_for_revision(),
+                move || controller.return_for_revision(&detail),
             ),
             ActionName::ReviewApprove => {
                 if controller.approval_needs_override() {
-                    dialogs::approve_with_override(button, &controller);
+                    dialogs::approve_with_override(button, &controller, detail);
                 } else {
-                    self.report(controller.approve(None));
+                    self.report(controller.approve(&detail, None));
                 }
             }
             ActionName::ReviewIntegrate => {
@@ -244,7 +246,7 @@ impl Inspector {
                     ),
                     "Integrate",
                     false,
-                    move || controller.integrate(),
+                    move || controller.integrate(&detail),
                 );
             }
             ActionName::ObjectiveComplete => dialogs::confirm(
@@ -253,7 +255,7 @@ impl Inspector {
                 "The Objective is completed with no repository change.",
                 "Complete",
                 false,
-                move || controller.complete(),
+                move || controller.complete(&detail),
             ),
             ActionName::ObjectiveDiscard => {
                 let title = detail.summary.title.clone();
@@ -265,16 +267,16 @@ impl Inspector {
                     ),
                     "Discard",
                     true,
-                    move || controller.discard(),
+                    move || controller.discard(&detail),
                 );
             }
             ActionName::ObjectiveCleanup => {
-                dialogs::cleanup(button, &controller, &detail.branch, detail.unsent_drafts);
+                dialogs::cleanup(button, &controller, detail);
             }
             ActionName::ObjectiveDeleteHistory => {
-                dialogs::delete_history(button, &controller, &detail.summary.title);
+                dialogs::delete_history(button, &controller, detail);
             }
-            ActionName::ObjectiveUpdateIntent => dialogs::edit_intent(button, &controller),
+            ActionName::ObjectiveUpdateIntent => dialogs::edit_intent(button, &controller, detail),
             ActionName::ExecutionStart
             | ActionName::ExecutionCancel
             | ActionName::ExecutionResume

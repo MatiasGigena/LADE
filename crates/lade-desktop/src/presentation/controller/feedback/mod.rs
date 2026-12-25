@@ -4,7 +4,7 @@ use super::intents::{DraftRevisionRef, Intent};
 use crate::presentation::layout::{LayoutClass, Region};
 use crate::presentation::state::drafts::{DraftEditor, Millis, SaveStatus};
 use crate::presentation::state::model::{
-    ActionAvailability, ActionName, DeliveryMode, DraftId, SessionInfo,
+    ActionAvailability, ActionName, DeliveryMode, DraftId, ObjectiveId, SessionInfo,
 };
 use crate::presentation::state::store::{Change, InspectorTab};
 use crate::presentation::text::format;
@@ -26,6 +26,7 @@ pub struct BatchItem {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FeedbackBatch {
+    pub objective_id: ObjectiveId,
     pub items: Vec<BatchItem>,
     pub deferred: usize,
     pub destination: Option<SessionInfo>,
@@ -317,6 +318,7 @@ impl Controller {
             blockers.push("Wait until every draft is saved".to_owned());
         }
         Some(FeedbackBatch {
+            objective_id: id.clone(),
             items,
             deferred,
             destination,
@@ -329,13 +331,12 @@ impl Controller {
         if let Some(blocker) = batch.blockers.first() {
             return Err(blocker.clone());
         }
-        let id = self.selected().ok_or("Select an Objective first")?;
         let destination = batch
             .destination
             .clone()
             .ok_or("No destination Agent Session")?;
         self.emit(Intent::SubmitFeedback {
-            objective_id: id,
+            objective_id: batch.objective_id.clone(),
             destination_session_id: destination.session_id,
             association_revision: destination.association_revision,
             drafts: batch

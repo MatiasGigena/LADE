@@ -307,7 +307,7 @@ fn feedback_needs_an_agent_session_to_address() {
 }
 
 #[test]
-fn a_ready_batch_is_submitted_to_its_session_in_the_chosen_mode() {
+fn a_ready_batch_is_submitted_to_its_own_objective_and_session_in_the_chosen_mode() {
     let (controller, sink) = setup();
     let id = submittable(&controller);
     controller.set_feedback_mode(DeliveryMode::FollowUp);
@@ -316,6 +316,8 @@ fn a_ready_batch_is_submitted_to_its_session_in_the_chosen_mode() {
     assert_eq!(batch.blockers, Vec::<String>::new());
     assert_eq!((batch.mode, batch.deferred), (DeliveryMode::FollowUp, 0));
     let destination = batch.destination.clone().expect("fixture session");
+    controller.select_objective(&ObjectiveId::new(test_fixture::SECOND_OBJECTIVE));
+    sink.intents.borrow_mut().clear();
     controller.submit_feedback(&batch).unwrap();
     assert_eq!(
         sink.intents.borrow().as_slice(),
