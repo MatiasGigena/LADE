@@ -250,6 +250,12 @@ fn connection_status() -> gtk::Label {
     status
 }
 
+fn size_search_entry(entry: &gtk::SearchEntry, narrow: bool) {
+    let (min, max) = if narrow { (8, 18) } else { (12, 24) };
+    entry.set_width_chars(min);
+    entry.set_max_width_chars(max);
+}
+
 /// The header's menu, as its button and its Keyboard shortcuts and Exit items.
 fn header_menu() -> (
     gtk::MenuButton,
@@ -297,9 +303,8 @@ impl Header {
         set_accessible_label(&scope, "Search scope");
         let search_entry = gtk::SearchEntry::builder()
             .placeholder_text(search_placeholder(SCOPES[0]))
-            .width_chars(12)
-            .max_width_chars(24)
             .build();
+        size_search_entry(&search_entry, false);
         search_entry.set_hexpand(false);
         set_accessible_label(&search_entry, "Global search");
         search.append(&search_entry);
@@ -491,10 +496,7 @@ impl Header {
         if self.narrow.replace(narrow) == narrow {
             return;
         }
-        self.search_entry
-            .set_width_chars(if narrow { 8 } else { 12 });
-        self.search_entry
-            .set_max_width_chars(if narrow { 18 } else { 34 });
+        size_search_entry(&self.search_entry, narrow);
         if let Some(child) = self.popover.child() {
             child.set_size_request(if narrow { 280 } else { 380 }, -1);
         }

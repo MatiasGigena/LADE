@@ -890,3 +890,22 @@ fn search_results_open_only_for_a_search_and_say_when_no_workspace_is_open() {
         app.window.close();
     });
 }
+
+#[test]
+#[ignore = "requires a graphical display"]
+fn the_search_box_returns_to_its_first_width_after_a_narrow_window() {
+    gtk::test_synced(|| {
+        let (app, _) = connected(1440, 900);
+        let entry = descendants(app.header.root.upcast_ref())
+            .into_iter()
+            .find_map(|w| w.downcast::<gtk::SearchEntry>().ok())
+            .expect("the search entry");
+        let widths = || (entry.width_chars(), entry.max_width_chars());
+        let first = widths();
+        app.header.set_narrow(true);
+        assert_ne!(widths(), first);
+        app.header.set_narrow(false);
+        assert_eq!(widths(), first);
+        app.window.close();
+    });
+}
