@@ -158,3 +158,17 @@ export class Worker {
     return [...latest.values()];
   }
 }
+
+/** Runs against a fresh sandbox and worker, then kills the worker and removes the sandbox; `env` adds to the worker environment. */
+export async function withWorker(run: (worker: Worker, box: Sandbox) => Promise<void>, env?: (box: Sandbox) => Record<string, string>): Promise<void> {
+  const box = sandbox();
+  const worker = new Worker(box, env?.(box));
+
+  try {
+    await run(worker, box);
+  } finally {
+    worker.child.kill("SIGKILL");
+    await worker.exited;
+    cleanup(box);
+  }
+}

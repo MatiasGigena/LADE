@@ -5,24 +5,10 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { MAX_ITEM_TEXT_BYTES } from "../src/schema.ts";
 import { FIXTURE_SWITCH } from "../src/worker/fixture.ts";
-import { cleanup, deliverBody, envelope, record, sandbox, startBody, text, Worker } from "./worker-support.ts";
-import type { Sandbox } from "./worker-support.ts";
+import { cleanup, deliverBody, envelope, record, sandbox, startBody, text, withWorker, Worker } from "./worker-support.ts";
 
 function userTexts(worker: Worker, from = 0): string[] {
   return worker.items(from).filter(item => item.role === "user").map(item => text(item.text));
-}
-
-async function withWorker(run: (worker: Worker, box: Sandbox) => Promise<void>): Promise<void> {
-  const box = sandbox();
-  const worker = new Worker(box);
-
-  try {
-    await run(worker, box);
-  } finally {
-    worker.child.kill("SIGKILL");
-    await worker.exited;
-    cleanup(box);
-  }
 }
 
 test("worker.start creates an isolated session and reports worker.ready", () => withWorker(async (worker, box) => {
@@ -228,38 +214,20 @@ test("a session_file outside the sessions directory fails worker.start", () => w
   assert.equal(worker.kinds("worker.ready").length, 0);
 }));
 
-test("worker.start refuses a launch environment that does not match its session_dir", async () => {
-  const box = sandbox();
-  const worker = new Worker(box, { PI_CODING_AGENT_DIR: join(box.root, "elsewhere") });
+test("worker.start refuses a launch environment that does not match its session_dir", () => withWorker(async (worker, box) => {
+  worker.send(startBody(box, false));
+  assert.equal(await worker.exited, 1);
+  const error = record(worker.kinds("worker.error")[0]);
+  assert.equal(error.code, "startup_failed");
+  assert.match(text(error.message), /PI_CODING_AGENT_DIR/);
+  assert.equal(existsSync(join(box.sessionDir, "agent")), false, "nothing is created before the environment is checked");
+}, box => ({ PI_CODING_AGENT_DIR: join(box.root, "elsewhere") })));
 
-  try {
-    worker.send(startBody(box, false));
-    assert.equal(await worker.exited, 1);
-    const error = record(worker.kinds("worker.error")[0]);
-    assert.equal(error.code, "startup_failed");
-    assert.match(text(error.message), /PI_CODING_AGENT_DIR/);
-    assert.equal(existsSync(join(box.sessionDir, "agent")), false, "nothing is created before the environment is checked");
-  } finally {
-    worker.child.kill("SIGKILL");
-    await worker.exited;
-    cleanup(box);
-  }
-});
-
-test("without the test switch the fixture provider is not registered and worker.start is refused", async () => {
-  const box = sandbox();
-  const worker = new Worker(box, { [FIXTURE_SWITCH]: "" });
-
-  try {
-    worker.send(startBody(box, false));
-    assert.equal(await worker.exited, 1);
-    const error = record(worker.kinds("worker.error")[0]);
-    assert.equal(error.code, "startup_failed");
-    assert.match(text(error.message), /not registered/);
-    assert.equal(worker.kinds("worker.ready").length, 0);
-  } finally {
-    worker.child.kill("SIGKILL");
-    await worker.exited;
-    cleanup(box);
-  }
-});
+test("without the test switch the fixture provider is not registered and worker.start is refused", () => withWorker(async (worker, box) => {
+  worker.send(startBody(box, false));
+  assert.equal(await worker.exited, 1);
+  const error = record(worker.kinds("worker.error")[0]);
+  assert.equal(error.code, "startup_failed");
+  assert.match(text(error.message), /not registered/);
+  assert.equal(worker.kinds("worker.ready").length, 0);
+}, () => ({ [FIXTURE_SWITCH]: "" })));

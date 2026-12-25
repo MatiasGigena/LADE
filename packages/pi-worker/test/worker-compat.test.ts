@@ -7,8 +7,8 @@ import { test } from "node:test";
 import { FIXTURE_PROVIDER, FIXTURE_SWITCH } from "../src/worker/fixture.ts";
 import { extensionHash } from "../src/worker/resources.ts";
 import type { JsonObject, JsonValue } from "../src/json.ts";
-import { cleanup, deliverBody, envelope, record, sandbox, startBody, text, TIMEOUT_MS, Worker, WORKER } from "./worker-support.ts";
-import type { Sandbox } from "./worker-support.ts";
+import { cleanup, deliverBody, envelope, record, sandbox, startBody, text, TIMEOUT_MS, withWorker, WORKER } from "./worker-support.ts";
+import type { Sandbox, Worker } from "./worker-support.ts";
 
 // The input handler's dialog waits as long as the test does, so a slow host cannot time it out before the answer;
 // the timeout close itself is covered by `/ask quick`.
@@ -103,21 +103,14 @@ function command(worker: Worker, payload: JsonObject): Promise<JsonObject> {
   return worker.waitFor(frame => frame.kind === "session.result" && frame.command_id === id, mark);
 }
 
-async function withProfile(run: (worker: Worker, box: Sandbox, found: Profile) => Promise<void>, sha256?: string): Promise<void> {
-  const box = sandbox();
-  const found = profile(box);
-  const worker = new Worker(box);
-
-  try {
+function withProfile(run: (worker: Worker, box: Sandbox, found: Profile) => Promise<void>, sha256?: string): Promise<void> {
+  return withWorker(async (worker, box) => {
+    const found = profile(box);
     worker.send({ ...startBody(box, false), resources: resources(found, sha256) });
     await worker.waitFor(frame => frame.kind === "worker.ready");
     await worker.waitFor(frame => frame.kind === "resources.loaded");
     await run(worker, box, found);
-  } finally {
-    worker.child.kill("SIGKILL");
-    await worker.exited;
-    cleanup(box);
-  }
+  });
 }
 
 test("extension hashes match the service's algorithm (shared constants)", () => {
@@ -215,11 +208,9 @@ test("a dialog opened by an input handler can receive its answer before prefligh
   assert.equal(worker.kinds("ui.closed").some(frame => frame.ui_id === request.ui_id && frame.reason === "timeout"), false);
 }));
 
-test("a dialog opened by session_start can be answered before the session is ready", async () => {
-  const box = sandbox();
+test("a dialog opened by session_start can be answered before the session is ready", () => withWorker(async (worker, box) => {
   const found = profile(box);
   writeFileSync(found.extension, STARTUP_EXTENSION);
-  const worker = new Worker(box);
 
   const answer = async (mark: number, generation: string): Promise<void> => {
     const request = await worker.waitFor(frame => frame.kind === "ui.request", mark);
@@ -227,42 +218,27 @@ test("a dialog opened by session_start can be answered before the session is rea
     worker.send({ kind: "ui.respond", ui_id: text(request.ui_id), generation, answer: { kind: "confirm", confirmed: true } });
   };
 
-  try {
-    worker.send({ ...startBody(box, false), resources: resources(found) });
-    await answer(0, "1");
-    await worker.waitFor(frame => frame.kind === "worker.ready");
-    await worker.waitFor(frame => frame.kind === "activity.item" && frame.text === "startup confirmed=true");
+  worker.send({ ...startBody(box, false), resources: resources(found) });
+  await answer(0, "1");
+  await worker.waitFor(frame => frame.kind === "worker.ready");
+  await worker.waitFor(frame => frame.kind === "activity.item" && frame.text === "startup confirmed=true");
 
-    const mark = worker.frames.length;
-    const reload = command(worker, { op: "reload", resources: resources(found) });
-    await answer(mark, "2");
-    assert.equal((await reload).ok, true);
-    await worker.waitFor(frame => frame.kind === "activity.item" && frame.text === "reload confirmed=true", mark);
-    await prompt(worker, "after start");
-  } finally {
-    worker.child.kill("SIGKILL");
-    await worker.exited;
-    cleanup(box);
-  }
-});
+  const mark = worker.frames.length;
+  const reload = command(worker, { op: "reload", resources: resources(found) });
+  await answer(mark, "2");
+  assert.equal((await reload).ok, true);
+  await worker.waitFor(frame => frame.kind === "activity.item" && frame.text === "reload confirmed=true", mark);
+  await prompt(worker, "after start");
+}));
 
-test("shutdown closes a session_start dialog", async () => {
-  const box = sandbox();
+test("shutdown closes a session_start dialog", () => withWorker(async (worker, box) => {
   const found = profile(box);
   writeFileSync(found.extension, STARTUP_EXTENSION);
-  const worker = new Worker(box);
-
-  try {
-    worker.send({ ...startBody(box, false), resources: resources(found) });
-    const request = await worker.waitFor(frame => frame.kind === "ui.request");
-    assert.equal(await worker.shutdown(), 0);
-    assert.equal(worker.kinds("ui.closed").some(frame => frame.ui_id === request.ui_id && frame.reason === "aborted"), true);
-  } finally {
-    worker.child.kill("SIGKILL");
-    await worker.exited;
-    cleanup(box);
-  }
-});
+  worker.send({ ...startBody(box, false), resources: resources(found) });
+  const request = await worker.waitFor(frame => frame.kind === "ui.request");
+  assert.equal(await worker.shutdown(), 0);
+  assert.equal(worker.kinds("ui.closed").some(frame => frame.ui_id === request.ui_id && frame.reason === "aborted"), true);
+}));
 
 test("inputs delivered while preflight waits for a dialog retain their order", () => withProfile(async worker => {
   const mark = worker.frames.length;
