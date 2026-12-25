@@ -1,14 +1,14 @@
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OpenFlags};
-use sha2::{Digest as _, Sha256};
+use sha2::Digest as _;
 
 use crate::fault;
 use crate::support::fs::ensure_private_dir;
-use crate::support::{hex, now_ms};
+use crate::support::{hex, now_ms, sha256_reader};
 
 pub const BACKUP_DIR: &str = "backups";
 pub const JOURNAL: &str = "migrations.journal";
@@ -100,16 +100,9 @@ fn append_journal(dir: &Path, fields: &[&str]) -> Result<(), BackupError> {
 }
 
 fn sha256_file(path: &Path) -> Result<String, BackupError> {
-    let mut file = File::open(path).map_err(io_err("read backup"))?;
-    let mut hasher = Sha256::new();
-    let mut buf = vec![0u8; 64 * 1024];
-    loop {
-        let n = file.read(&mut buf).map_err(io_err("read backup"))?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
+    let hasher = File::open(path)
+        .and_then(sha256_reader)
+        .map_err(io_err("read backup"))?;
     Ok(hex(&hasher.finalize()))
 }
 

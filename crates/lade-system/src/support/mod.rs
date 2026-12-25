@@ -6,13 +6,14 @@ pub mod fs;
 pub mod process;
 
 use std::fs::File;
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use lade_core::domain::ids::{self as core_ids, Uuid};
 use lade_protocol::types::Timestamp;
 pub use lade_protocol::types::lower_hex as hex;
+use sha2::{Digest as _, Sha256};
 
 #[must_use]
 pub fn now_ms() -> i64 {
@@ -57,7 +58,7 @@ pub fn env_dir(name: &str) -> Option<PathBuf> {
 /// # Errors
 ///
 /// Returns the error from opening or reading `/dev/urandom`.
-pub fn random_fill(buf: &mut [u8]) -> std::io::Result<()> {
+pub fn random_fill(buf: &mut [u8]) -> io::Result<()> {
     File::open("/dev/urandom")?.read_exact(buf)
 }
 
@@ -76,6 +77,20 @@ pub fn new_uuid() -> Uuid {
     let mut bytes = [0u8; 16];
     random_fill(&mut bytes).expect("kernel random source unavailable");
     Uuid::from_random_bytes(bytes)
+}
+
+/// A SHA-256 hasher fed with everything `reader` yields.
+pub(crate) fn sha256_reader(mut reader: impl Read) -> io::Result<Sha256> {
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 64 << 10];
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) => return Ok(hasher),
+            Ok(n) => hasher.update(&buf[..n]),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 #[must_use]
