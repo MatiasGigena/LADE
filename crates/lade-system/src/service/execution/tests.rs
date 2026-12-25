@@ -209,6 +209,36 @@ fn cancelling_aborts_the_worker_and_its_exit_completes_the_stop() {
 }
 
 #[test]
+fn freezing_a_cancelled_agent_waits_for_its_worker_to_exit() {
+    let mut harness = Harness::new("execution-cancel-freeze");
+    let (id, oid) = running(&mut harness, "Cancel then freeze");
+    let worktree = harness.service.objectives[&oid].row.worktree.clone();
+    std::fs::write(worktree.expect("worktree").join("work.txt"), "work\n").expect("work");
+    harness
+        .call(Request::ExecutionCancel(ObjectiveSelector {
+            objective_id: id.clone(),
+        }))
+        .expect("cancel");
+    let ctx = Harness::ctx(RequestName::ReviewFreeze);
+    let request_id = ctx.request_id.clone();
+    harness.service.review_freeze(ctx, &id);
+    harness.settle();
+    assert_eq!(state(&harness, oid), ExecutionState::Stopping);
+    assert!(harness.reply(&request_id).is_none());
+    harness.worker_event(
+        oid,
+        WorkerEvent::Exited {
+            code: Some(0),
+            signal: None,
+        },
+    );
+    assert!(matches!(
+        harness.reply(&request_id),
+        Some(Ok(ReplyData::ReviewFreeze(_)))
+    ));
+}
+
+#[test]
 fn an_unexpected_exit_fails_the_execution_with_the_status_or_signal() {
     for (code, signal, expected) in [
         (Some(3), None, "worker exited unexpectedly (status 3)"),

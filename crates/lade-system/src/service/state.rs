@@ -63,6 +63,8 @@ pub enum Busy {
 pub struct Runtime {
     pub control: Option<Box<dyn WorkerControl>>,
     pub launching: Option<u64>,
+    /// The worker is being terminated and its exit was not observed yet, so it may still write.
+    pub reaping: bool,
     pub busy: Option<Busy>,
     pub waiting_freeze: Option<(ReqCtx, Instant)>,
     pub dispatching: bool,

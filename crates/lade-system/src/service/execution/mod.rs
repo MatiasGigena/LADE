@@ -305,6 +305,7 @@ impl Service {
     pub(crate) fn stop_worker(&mut self, oid: ObjectiveId) {
         let rt = self.rt(oid);
         if let Some(mut control) = rt.control.take() {
+            rt.reaping = true;
             let _ = control.send(WorkerBody::Abort);
             self.reap(move || {
                 control.terminate();
@@ -312,7 +313,7 @@ impl Service {
             });
             return;
         }
-        if rt.launching.is_some() {
+        if rt.launching.is_some() || rt.reaping {
             return;
         }
         let Some(mut st) = self.objectives.get(&oid).cloned() else {

@@ -191,7 +191,9 @@ impl Service {
     }
 
     fn on_worker_exit(&mut self, oid: ObjectiveId, code: Option<i32>, signal: Option<i32>) {
-        self.rt(oid).control = None;
+        let rt = self.rt(oid);
+        rt.control = None;
+        rt.reaping = false;
         self.end_agent_session(oid);
         let Some(mut st) = self.objectives.get(&oid).cloned() else {
             return;
