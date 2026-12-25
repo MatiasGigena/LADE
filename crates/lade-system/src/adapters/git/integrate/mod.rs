@@ -89,13 +89,10 @@ impl Repository {
         if code == Some(0) {
             return Ok(MergeOutcome::Clean { tree });
         }
-        let mut paths = Vec::new();
-        for field in fields.take_while(|f| !f.is_empty()) {
-            let path = RepoPath::from_git("merge-tree", field)?;
-            if !paths.contains(&path) {
-                paths.push(path);
-            }
-        }
+        let paths = fields
+            .take_while(|f| !f.is_empty())
+            .map(|f| RepoPath::from_git("merge-tree", f))
+            .collect::<Result<_>>()?;
         Ok(MergeOutcome::Conflict { tree, paths })
     }
 
