@@ -103,6 +103,7 @@ mkdir "$fake"
 cat >"$fake/systemctl" <<'STUB'
 #!/bin/sh
 case " $FAKE_FAILS " in *" $2 "*) echo "fake systemctl: $2 failed" >&2; exit 1 ;; esac
+[ "$2" != show ] || echo "$FAKE_FRAGMENT"
 STUB
 chmod 755 "$fake/systemctl"
 
@@ -338,8 +339,14 @@ fi
 
 mkdir -p "$HOME/.local/state/lade"
 printf 'precious\n' >"$HOME/.local/state/lade/lade.db"
+if FAKE_FRAGMENT="$unit" FAKE_FAILS=disable PATH="$fake:$PATH" "$libdir/current/uninstall" --prefix "$prefix" >"$work/out" 2>&1; then
+    die "uninstall although lade.service could not be stopped"
+fi
+grep -q 'could not stop and disable lade.service' "$work/out" || die "failed stop: $(cat "$work/out")"
+[ -f "$unit" ] && [ -d "$libdir" ] && [ -f "$prefix/bin/laded" ] || die "a failed stop removed files"
+ok "uninstall removes nothing when the service cannot be stopped"
 ln -s "$prefix" "$work/alias"
-"$libdir/current/uninstall" --prefix "$work/alias" >"$work/out" 2>&1 || { cat "$work/out" >&2; die "uninstall"; }
+FAKE_FAILS=disable PATH="$fake:$PATH" "$libdir/current/uninstall" --prefix "$work/alias" >"$work/out" 2>&1 || { cat "$work/out" >&2; die "uninstall"; }
 [ ! -e "$libdir" ] && [ ! -e "$prefix/bin/laded" ] && [ ! -e "$prefix/bin/lade-desktop" ] && [ ! -e "$unit" ] \
     && [ ! -e "$prefix/share/applications/dev.lade.Lade.desktop" ] && [ ! -e "$prefix/share/fonts/lade" ] \
     || die "uninstall left files"

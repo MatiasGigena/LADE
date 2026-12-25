@@ -45,8 +45,10 @@ if [ -f "$unit" ]; then
     elif exec_start=$(sed -n 's/^ExecStart=//p' "$unit"); [ "$(readlink -m "${exec_start%/current/bin/laded*}")" != "$(readlink -m "$libdir")" ]; then
         note "leaving $unit: it belongs to another LADE installation"
     else
-        if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
-            systemctl --user disable --now lade.service 2>/dev/null || true
+        # A manager with another HOME or XDG_CONFIG_HOME does not load this unit, so it has nothing to stop.
+        if [ "$(systemctl --user show --property=FragmentPath --value lade.service 2>/dev/null)" -ef "$unit" ]; then
+            systemctl --user disable --now lade.service \
+                || die "could not stop and disable lade.service; nothing was removed"
             note "stopped and disabled lade.service"
         fi
         rm -f "$unit"
