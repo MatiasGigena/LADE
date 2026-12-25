@@ -159,7 +159,7 @@ installation; and `scripts/test-install [--bundle DIR [--allowed-signers FILE]]`
   throwaway keys generated in `scripts/test-install`; CI generates one per run and signs the real bundle with it.
 - **Node runtime**: `--with-node DIR` copies `DIR/bin/node` (must report exactly the pinned version), its `LICENSE`
   and a `VERSION` into `lib/lade/node/`; the bundle smoke test then runs the worker with it. Size impact: the Node
-  22.23.1 binary is ≈ 120 MB (bundle ≈ 177 MB on disk, 13.9k files → ≈ 297 MB). In CI:
+  22.23.1 binary is ≈ 120 MB (bundle ≈ 200 MB on disk, 16.2k files → ≈ 320 MB). In CI:
   `--with-node "$(dirname "$(dirname "$(readlink -f "$(command -v node)")")")"` (the `setup-node` toolcache
   distribution); locally any official `node-v22.23.1-linux-x64` directory.
 - **Licence inventory**: `python3 scripts/license-inventory.py --check` (in `scripts/verify`) walks `cargo metadata

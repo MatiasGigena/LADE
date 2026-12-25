@@ -47,7 +47,7 @@ against `MANIFEST.sha256` before and after copying and refuses a modified bundle
   and how you get its public half is still to be decided, so for now trust only bundles you built or whose signer
   you know.
 - **Node.** `./scripts/bundle --with-node DIR` copies the pinned Node (`DIR/bin/node` of an official
-  `node-v22.23.1-linux-x64` distribution) into the bundle (about +120 MB, the bundle is then ≈ 390 MB unpacked). The
+  `node-v22.23.1-linux-x64` distribution) into the bundle (about +120 MB, the bundle is then ≈ 320 MB unpacked). The
   installer then uses that Node — it becomes part of the matched set and a host Node upgrade no longer changes the
   worker runtime — and falls back to the host's Node 22 (checked as above) only for bundles without one, or when
   you pass `--node`.
