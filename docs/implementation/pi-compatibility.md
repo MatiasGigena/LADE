@@ -10,7 +10,7 @@ IMP-011 scope ([spec §5](spec.md#imp-011--complete-pi-session-resource-extensio
   developer (a reason in the UI or an error), never a silent omission or an automatic answer.
 - **Unresolved** — not available yet and not covered by a decided trust rule; listed with what is missing.
 
-The machine-readable part (provider classification, resource and UI classes) is the pinned manifest
+The machine-readable part is the provider classification in the pinned manifest
 [`pi-compatibility.json`](pi-compatibility.json). Two tests keep it honest: `worker-compat.test.ts` ("the pinned
 compatibility manifest matches the SDK catalogue": SDK version and every catalogue provider id) and
 `lade-system` `provider_access::tests::compatibility_manifest_matches_the_reviewed_tables` (each provider's
