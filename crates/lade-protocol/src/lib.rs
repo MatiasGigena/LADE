@@ -64,7 +64,6 @@ wire_errors! {
     ChunkOrder = "chunk_order",
     ChunkLength = "chunk_length",
     ChunkChecksum = "chunk_checksum",
-    DuplicateConflict = "duplicate_conflict",
 }
 impl std::fmt::Display for WireError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

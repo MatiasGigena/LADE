@@ -8,8 +8,6 @@ import { decode } from "./reference/protocol.ts";
 import { decoder, encode, encodeWorker, framed } from "./reference/framing.ts";
 import type { Framing } from "./reference/framing.ts";
 import { Reassembler } from "./reference/chunks.ts";
-import { RequestHistory } from "./reference/history.ts";
-import type { ReplyResult } from "./reference/history.ts";
 import type { Envelope, WorkerEnvelope } from "../src/dto.ts";
 
 interface Source { value?: unknown; text?: string; hex?: string; depth?: number; array?: number; string?: number; nodes?: boolean; padding?: number; steps?: unknown[] }
@@ -138,10 +136,6 @@ function transportCase<Frame>(codec: Codec<Frame>, bytes: Buffer, framing: Frami
   return first ?? assert.fail("no transport stride ran");
 }
 
-function rejected(code: "interrupted" | "durability_failure"): ReplyResult {
-  return { status: "rejected", code, action: "query_operation", detail: "fixture" };
-}
-
 function frameMode(c: Fixture): void {
   const result = c.contract === "worker" ? frameCase(workerCodec, source(c.source)) : frameCase(clientCodec, source(c.source));
 
@@ -176,21 +170,11 @@ function chunksMode(c: Fixture): void {
   chunks.close();
 }
 
-function historyMode(c: Fixture): void {
-  const history = new RequestHistory();
-
-  for (const [index, step] of (c.source.steps ?? []).entries()) {
-    const message = decode(Buffer.from(JSON.stringify(step)));
-    assert.deepEqual(history.observe(message.body, rejected(index === 0 ? "interrupted" : "durability_failure")), rejected("interrupted"));
-  }
-}
-
 const MODES = new Map<string, (c: Fixture) => void>([
   ["json", c => { boundedJson(source(c.source)); }],
   ["frame", frameMode],
   ["transport", transportMode],
   ["chunks", chunksMode],
-  ["history", historyMode],
 ]);
 
 export function run(c: Fixture): Outcome {

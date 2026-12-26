@@ -415,22 +415,6 @@ frame('chunk-at-limit', dict(data, hex='aa' * 65536))
 frame('chunk-invalid-hex', dict(data, hex='AA'), 'invalid_schema')
 frame('chunk-odd-hex', dict(data, hex='a'), 'invalid_schema')
 
-original = envelope(requests['message.send'])
-repeat = copy.deepcopy(original)
-new_request = edit(original, ['body', 'request_id'], uid(20))
-changed_payload = edit(new_request, ['body', 'payload', 'text'], 'different text')
-changed_operation = edit(original, ['body', 'operation_id'], uid(21))
-reordered = copy.deepcopy(new_request)
-reordered['body']['payload'] = dict(reversed(list(reordered['body']['payload'].items())))
-query = envelope(requests['snapshot'])
-for name, steps, expected in [
-        ('duplicate-request', [original, repeat], 'ok'), ('duplicate-operation', [original, new_request], 'ok'),
-        ('duplicate-reordered-keys', [original, reordered], 'ok'),
-        ('operation-conflict', [original, changed_payload], 'duplicate_conflict'),
-        ('request-conflict', [original, changed_operation], 'duplicate_conflict'),
-        ('history-query-rejected', [query], 'invalid_schema')]:
-    case(name, 'history', dict(steps=steps), expected)
-
 output = '[\n' + ',\n'.join(json.dumps(c, ensure_ascii=False) for c in corpus) + '\n]\n'
 path = root / 'contracts/v1/fixtures.json'
 if '--check' in sys.argv:

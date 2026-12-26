@@ -1,12 +1,6 @@
-mod history;
-
-use history::RequestHistory;
 use lade_protocol::{
     ClientEnvelope, FrameIoError, FrameReader, Framing, Message, Reassembler, WireError,
-    WorkerEnvelope, bounded_json,
-    client::{ClientBody, ErrorCode, Rejection, ReplyResult, SafeAction, Scope},
-    encode,
-    types::Counter,
+    WorkerEnvelope, bounded_json, client::Scope, encode, types::Counter,
 };
 use serde_json::{Value, json};
 use std::{fmt::Debug, io::Read};
@@ -151,13 +145,6 @@ fn transport_case<M: Message + PartialEq + Debug>(
     outcome.unwrap()
 }
 
-fn rejected(code: ErrorCode) -> ReplyResult {
-    ReplyResult::Rejected {
-        name: None,
-        rejection: Rejection::new(code, SafeAction::QueryOperation, "fixture"),
-    }
-}
-
 /// Feeds a chunk fixture's steps to one reassembler and checks the reassembled bytes; after a
 /// refusal the reassembler stays closed.
 fn chunks_case(case: &Value) -> Result<(), WireError> {
@@ -178,27 +165,6 @@ fn chunks_case(case: &Value) -> Result<(), WireError> {
     }
     assert_eq!(output, unhex(case["output_hex"].as_str().unwrap()));
     chunks.close();
-    Ok(())
-}
-
-/// Replays a history fixture's requests: the first records an interrupted outcome, and every
-/// retry must get that outcome back rather than its own.
-fn history_case(case: &Value) -> Result<(), WireError> {
-    let mut history = RequestHistory::default();
-    for (index, frame) in steps(case).enumerate() {
-        let ClientBody::Request(request) = frame?.body else {
-            panic!("history fixtures carry requests");
-        };
-        let outcome = rejected(if index == 0 {
-            ErrorCode::Interrupted
-        } else {
-            ErrorCode::DurabilityFailure
-        });
-        assert_eq!(
-            history.observe(&request, outcome)?,
-            rejected(ErrorCode::Interrupted)
-        );
-    }
     Ok(())
 }
 
@@ -226,7 +192,6 @@ pub fn run(case: &Value) -> Result<(), WireError> {
         }
         "transport" => transport_case::<ClientEnvelope>(&source(&case["source"]), framing),
         "chunks" => chunks_case(case),
-        "history" => history_case(case),
         _ => panic!("unknown fixture mode"),
     }
 }
