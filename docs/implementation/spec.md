@@ -101,7 +101,7 @@ The fields below, this spec's common Definition of Done and the linked A-rows fo
 
 **Acceptance:** only the controlling client can request mutations; wrong/stale identities and versions reject; domain/state does not live in widgets. Lost acknowledgement is queried, no duplicate Objective. Database write failure/corruption is visible and preserved; reopening never silently resets the store. Client loss does not stop service availability; service restart invalidates authority as specified. No blocking I/O on GTK's main context.
 
-**Evidence:** IPC integration tests, migration/fault traces and reconnect snapshots; diagnostic fixtures without secrets/bodies. **A coverage:** A09/A10/A12/A21/A24. **Excluded:** agent execution and any promise that session files participate in SQLite transactions.
+**Evidence:** IPC integration tests, migration/fault traces and reconnect snapshots; diagnostic fixtures without secrets/bodies. **A coverage:** A04/A09/A10/A12/A21/A24. **Excluded:** agent execution and any promise that session files participate in SQLite transactions.
 
 <a id="imp-004"></a>
 ### IMP-004 — Inspect and search exact retained repository context
@@ -112,7 +112,7 @@ The fields below, this spec's common Definition of Done and the linked A-rows fo
 
 **Acceptance:** uncommitted text is retained without creating a development commit; viewing does not freeze writers. A working capture never claims atomic multi-file state. Unicode/CRLF/non-UTF-8 paths, symlinks, renames, binary/large files, external changes and search-result staleness behave explicitly. Read access cannot escape grants. Disk-full at each publication step preserves prior references; Cleanup/Git GC cannot erase referenced bytes. Stress content is bounded/paged, not apparently complete truncation.
 
-**Evidence:** exact byte/hash fixtures, race/symlink cases, storage faults and native version-labelled captures. **A coverage:** A01/A02/A03/A06/A19/A24. **Excluded:** semantic navigation engine, automatic re-anchoring and embedded editing.
+**Evidence:** exact byte/hash fixtures, race/symlink cases, storage faults and native version-labelled captures. **A coverage:** A01/A02/A03/A04/A06/A19/A24. **Excluded:** semantic navigation engine, automatic re-anchoring and embedded editing.
 
 <a id="imp-005"></a>
 ### IMP-005 — Save, restore and explicitly submit versioned feedback
@@ -156,7 +156,7 @@ The fields below, this spec's common Definition of Done and the linked A-rows fo
 
 **Acceptance:** maintain clear/abort/steering/follow-up ordering; settled turn is not Objective completion. Preserve native tool payloads and logical large results. Persist/reconcile selected tree-leaf identity and live-versus-history differences. Host owns semantic-UI cancellation and stale replies; respect valid pending interactions and actual timeout/disconnect policy. Required unsupported extension UI is rejected before activation, not by assuming an exception vetoes effects. Crash-before/after dispatch/tool effects remains known or explicitly uncertain, with no blind resend.
 
-**Evidence:** retained SDK seam scenarios adapted to Rust supervision, real framed IPC, worker/service fault injection and context-generation rejection. **A coverage:** A02/A03/A09/A10/A12/A15/A16 foundations. **Excluded:** loop reimplementation, fixtures as full provider conformance and test-provider-only release scope.
+**Evidence:** retained SDK seam scenarios adapted to Rust supervision, real framed IPC, worker/service fault injection and context-generation rejection. **A coverage:** A02/A03/A09/A10/A12/A15/A16/A19 foundations. **Excluded:** loop reimplementation, fixtures as full provider conformance and test-provider-only release scope.
 
 <a id="imp-009"></a>
 ### IMP-009 — Freeze, verify, approve and integrate an exact Change Set
@@ -245,37 +245,6 @@ The fields below, this spec's common Definition of Done and the linked A-rows fo
 **Acceptance:** all applicable rows have evidence, responsible driver and disposition; no security, durability, accessibility, provider or comprehension failure is waived by a passing happy path. Budgets use the accepted method, not prototype proxies. The maintainer records release go/no-go. No issue closure is interpreted as proof without its artifacts.
 
 **Evidence:** release manifest, acceptance report linked to all source commits/runs, supported-host records and explicit decision. **A coverage:** A01–A24. **Excluded:** autonomous release, remote deployment or self-granted authorization.
-
-## 6. Coverage crosswalk
-
-This is a navigation index, not a replacement acceptance matrix. IMP-016 verifies **every** row on the installed release; the table lists the main implementation owners and supporting issues. Initial fixtures never count as the complete obligation.
-
-| Accepted gate | Main implementation evidence |
-| --- | --- |
-| A01 Intent/understanding | IMP-002, IMP-004, IMP-010, IMP-015 |
-| A02 Valid feedback | IMP-004, IMP-005, IMP-008, IMP-010 |
-| A03 Stale context/routing | IMP-004, IMP-005, IMP-008, IMP-011 |
-| A04 Draft/submission durability | IMP-003, IMP-004, IMP-005, IMP-010 |
-| A05 Frozen return | IMP-009, IMP-010 |
-| A06 Revision comparison | IMP-004, IMP-009, IMP-010 |
-| A07 Target/checkout safety | IMP-006, IMP-009, IMP-013 |
-| A08 Verification provenance | IMP-009, IMP-010 |
-| A09 Input crash phases | IMP-003, IMP-005, IMP-008, IMP-013 |
-| A10 Recovery/authority expiry | IMP-003, IMP-006, IMP-008, IMP-009, IMP-012, IMP-013, IMP-014 |
-| A11 Filesystem/Git containment | IMP-006, IMP-009, IMP-013 |
-| A12 Forged authority | IMP-001, IMP-003, IMP-006, IMP-007, IMP-008, IMP-013 |
-| A13 Descendants/revocation | IMP-006, IMP-007, IMP-012, IMP-013 |
-| A14 Network/trust/credentials | IMP-007, IMP-011, IMP-013, IMP-014 |
-| A15 SDK conformance | IMP-001, IMP-008, IMP-011, IMP-013 |
-| A16 Full provider/auth | IMP-007, IMP-011, IMP-013, IMP-014 |
-| A17 Keyboard/focus | IMP-002, IMP-010, IMP-012, IMP-013 |
-| A18 Orca/contrast/scaling | IMP-002, IMP-010, IMP-012, IMP-013 |
-| A19 Load/backpressure | IMP-001, IMP-004, IMP-008, IMP-010, IMP-012, IMP-013 |
-| A20 End actions/integration | IMP-006, IMP-009, IMP-010 |
-| A21 Platform/lifetime/attention | IMP-003, IMP-012, IMP-014 |
-| A22 Distribution/update | IMP-001, IMP-014 |
-| A23 Product comprehension | IMP-015 |
-| A24 Diagnostics/retention | IMP-003, IMP-004, IMP-005, IMP-006, IMP-010, IMP-013, IMP-014 |
 
 ## 7. Common Definition of Done and change control
 
