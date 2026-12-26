@@ -194,7 +194,7 @@ def heading_anchors(path):
 def doc_links(root):
     """Relative Markdown links point at files that exist and headings that exist."""
     errors = []
-    skip = {'node_modules', 'target', '.git', 'vendor', '.tools', 'evals'}
+    skip = {'node_modules', 'target', 'dist', '.git', 'vendor', '.tools', 'evals'}
     for doc in sorted(p for p in root.rglob('*.md') if not skip & set(p.relative_to(root).parts)):
         for link in re.findall(r'\]\(([^)\s]+)\)', re.sub(r'```.*?```', '', doc.read_text(), flags=re.S)):
             if re.match(r'[a-z]+:', link):
