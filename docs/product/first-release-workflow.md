@@ -140,6 +140,6 @@ These are **normative logical examples reviewed for the release boundary, not ex
 
 ## 7. Attention and scope
 
-Retain the lifecycle board precedence: **Needs attention → Ready for review → Working → Idle**, with secondary badges (including canceled/stopped) and separate completed/discarded archives. These are system-derived categories, not draggable stages. Opening an Objective, notification, file or review content never authorizes freezing or integration. The Objective sidebar complements the Workspace board.
+The Objectives rail is the overview of the Workspace; there is no separate board. It keeps the lifecycle precedence **Needs attention → Ready for review → Working → Idle**, with secondary badges (such as interrupted, stale feedback or target moved) and one list of completed and discarded Objectives. These are system-derived categories, not draggable stages. Opening an Objective, notification, file or review content never authorizes freezing or integration.
 
 The [acceptance matrix](../planning/implementation-readiness.md#acceptance-matrix) carries valid/stale feedback, draft/storage failures, return-for-revision, advancing targets, absent/failed/stale verification, crash windows and adversarial authority scenarios. Defer semantic re-anchoring, universal review threads, arbitrary revision graphs and IDE-level navigation; do not defer the existing security, pi compatibility or recovery contract to make a demo appear complete.

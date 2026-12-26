@@ -18,15 +18,15 @@ The concept composition is not a literal specification of code, labels, fixture 
 
 | Region | Function |
 | --- | --- |
-| Header | LADE mark and **LADE** only beside it, search and profile. The fixed view navigation (including Workspace overview) sits in the tab row above the work-area pane, beside the inspector's own tabs. No “Agentic development environment” subtitle. |
-| Left column | Objectives with brief context, selected Objective and system-derived attention/status. No lateral accent stripe or border on Objective cards/rows. |
+| Header | LADE mark and **LADE** only beside it, search and profile. The fixed view navigation (Workbench, Activity, Terminal) sits in the tab row above the work-area pane, beside the inspector's own tabs. No “Agentic development environment” subtitle. |
+| Left column | The Objectives rail: the active Workspace's Objectives grouped by system-derived attention, each by its title and, where its group does not say it, a status sign; the selected Objective. No lateral accent stripe or border on Objective cards/rows. |
 | Dominant center | Objective intent/discussion when defining work; Read-only Inspection of full files and Change Sets when understanding results; revision comparison when checking corrections. |
 | Right panel | Summary, observed evidence and its provenance, Contextual Feedback, review and integration actions with reasons for blocked/unavailable actions. |
 | Contextual surfaces | Agent Session, tool activity and terminal in the selected Objective context, accessible on demand without forcing conversation or terminal use for every task. |
 
-The Workspace Objectives board remains the overview; a sidebar does not replace it. Retain the lifecycle attention precedence and secondary badges; no draggable stages. The visible **Inspect → Feedback → Agent revision → Review → Integrate** journey, shown as its current step with the full list in the tooltip, explains collaboration, not an automatic pipeline, irreversible wizard or new lifecycle.
+The Objectives rail is the overview of the Workspace; there is no separate board or overview screen. It groups open Objectives by the lifecycle attention precedence, leaves out empty groups, and keeps closed ones in a collapsed *Completed and discarded* list. An Objective's badges appear as the sign in its row, spelled out in the row's tooltip and accessible name; there are no draggable stages. The visible **Inspect → Feedback → Agent revision → Review → Integrate** journey, shown as its current step with the full list in the tooltip, explains collaboration, not an automatic pipeline, irreversible wizard or new lifecycle.
 
-This supersedes the original mandatory Agent Session-centered dedicated screen and the editor pane, not the board/navigation/attention rules. Conversation remains useful while defining intent and responding to the agent. Do not silently switch the main surface or focus when background work changes state; task-led defaults guide explicit navigation, not unsolicited mode changes.
+This supersedes the original mandatory Agent Session-centered dedicated screen and the editor pane, not the navigation/attention rules. Conversation remains useful while defining intent and responding to the agent. Do not silently switch the main surface or focus when background work changes state; task-led defaults guide explicit navigation, not unsolicited mode changes.
 
 ## Operational Scandinavian-style rules
 
@@ -71,9 +71,9 @@ Show only a circular placeholder avatar and the local user's display name (the s
 
 Preserve the accessibility baseline except its superseded editor-specific assumptions and mandatory first-visit Agent Session input:
 
-- Conventional, remappable keyboard navigation with conflicts, reset and discoverable shortcut reference. Board groups retain Tab/Shift+Tab between groups, Up/Down and Home/End within them, Enter to open. Where tabs exist, preserve arrow keys and Enter/Space.
+- Conventional, remappable keyboard navigation with conflicts, reset and discoverable shortcut reference. The rail's groups retain Tab/Shift+Tab between groups, Up/Down and Home/End within them, Enter to open. Where tabs exist, preserve arrow keys and Enter/Space.
 - F6/Shift+F6 cycle major regions in both directions: header, Objectives, active central surface, right review/feedback panel, and contextual terminal when open. There must always be a working terminal escape route; remapping cannot remove it. Tab remains local and Escape dismisses local menus/dialogs, not the whole pane unexpectedly.
-- Explicit opening moves focus to the requested task; closing returns to the opener or a predictable available fallback. Returning to an Objective restores its selected surface and focus; returning to the board restores its card. System-driven reordering keeps focus on the same Objective or a predictable neighbor/heading if removed.
+- Explicit opening moves focus to the requested task; closing returns to the opener or a predictable available fallback. Returning to an Objective restores its selected surface and focus; returning to the rail finds its row still selected. System-driven reordering keeps focus on the same Objective or a predictable neighbor/heading if removed.
 - **Proposed first-visit task defaults carried from the client decision into the native component checkpoint:** intent input during definition, inspected-content heading for inspection, comparison heading for revision review. Explicit Respond/Review goes directly to the relevant content. These refine the former fixed Agent Session-input rule and require keyboard/Orca validation before finalization.
 - No background event, attention request, incoming revision or notification steals focus. Announce concise important action/error/attention changes politely, group bursts, permit disabling announcements; do not narrate streaming output automatically. Content remains readable on demand.
 - Meaningful names include Objective identity, not just a status; expose roles, selection, draft/save/send status, stale references, errors and action outcomes. Keyboard text/range selection, creating feedback, collecting drafts, explicit sending and comparing revisions must be possible without a mouse.
