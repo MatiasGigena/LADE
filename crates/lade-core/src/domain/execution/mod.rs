@@ -325,39 +325,4 @@ impl Execution {
         current.model = model;
         Ok(())
     }
-
-    /// Binds a stopped run to another session and model, and returns the new association revision.
-    ///
-    /// # Errors
-    ///
-    /// - `DomainError::InvalidLifecycle` while the run is live.
-    /// - `DomainError::ExecutionUnavailable` when no session is bound.
-    /// - `DomainError::InvalidRequest` when `session_id` is the current session.
-    /// - `DomainError::LimitReached` when the association revision is exhausted.
-    pub fn replace_session(
-        &mut self,
-        session_id: SessionId,
-        model: ModelRef,
-    ) -> Result<Revision, DomainError> {
-        if self.state.is_live() {
-            return Err(DomainError::InvalidLifecycle(
-                "Stop the agent before replacing its session.",
-            ));
-        }
-        let Some(current) = &self.session else {
-            return Err(DomainError::ExecutionUnavailable);
-        };
-        if current.session_id == session_id {
-            return Err(DomainError::InvalidRequest(
-                "replacement session must differ",
-            ));
-        }
-        let association_revision = current.association_revision.advance()?;
-        self.session = Some(SessionAssociation {
-            session_id,
-            association_revision,
-            model,
-        });
-        Ok(association_revision)
-    }
 }

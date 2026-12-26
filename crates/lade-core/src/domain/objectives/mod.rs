@@ -337,25 +337,6 @@ impl Objective {
         })
     }
 
-    /// # Errors
-    ///
-    /// - `DomainError::InvalidLifecycle` when the Objective is closed.
-    /// - Otherwise fails as `Execution::replace_session` does, or with `DomainError::LimitReached`
-    ///   when the revision is exhausted.
-    pub fn replace_session(
-        &mut self,
-        session_id: SessionId,
-        model: ModelRef,
-        now: Timestamp,
-    ) -> Result<Revision, DomainError> {
-        self.update(now, |record| {
-            if record.lifecycle.is_terminal() {
-                return Err(DomainError::InvalidLifecycle(CLOSED));
-            }
-            record.execution.replace_session(session_id, model)
-        })
-    }
-
     /// Marks a closed Objective cleaned up; unsent drafts need `confirm_data_loss`.
     ///
     /// # Errors

@@ -177,7 +177,6 @@ impl AcceptedInput {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::execution::ModelRef;
     use crate::domain::feedback::accept_message;
     use crate::domain::feedback::fixtures::acceptance;
     use crate::domain::objectives::BranchName;
@@ -310,17 +309,13 @@ mod tests {
     fn stale_association_is_reported_before_lifecycle_and_references() {
         let (mut objective, generation) = active_objective();
         let mut input = queued(&objective);
-        objective.request_stop(ts(6)).expect("stop");
         objective
-            .observe_stopped(generation, ts(6))
+            .rebind_live_session(generation, session_id(2), ts(6))
+            .expect("rebind");
+        objective.request_stop(ts(7)).expect("stop");
+        objective
+            .observe_stopped(generation, ts(7))
             .expect("stopped");
-        objective
-            .replace_session(
-                session_id(2),
-                ModelRef::new("p", "m").expect("model"),
-                ts(7),
-            )
-            .expect("replace");
         assert_eq!(
             input.dispatch(&objective, References::Stale),
             Ok(DispatchDecision::Blocked {

@@ -1,5 +1,4 @@
 use super::*;
-use crate::domain::execution::ModelRef;
 use crate::domain::feedback::BlockedReason;
 use crate::domain::feedback::fixtures::{FILE, acceptance, reference_for, save_new};
 use crate::testing::{
@@ -157,17 +156,9 @@ fn destination_must_match_current_association() {
     let (mut objective, generation) = active_objective();
     let mut draft = save_new(&objective, 1, "fn main()", "a");
     let old = acceptance(&objective);
-    objective.request_stop(ts(4)).expect("stop");
     objective
-        .observe_stopped(generation, ts(4))
-        .expect("stopped");
-    objective
-        .replace_session(
-            session_id(2),
-            ModelRef::new("p", "m").expect("model"),
-            ts(4),
-        )
-        .expect("replace");
+        .rebind_live_session(generation, session_id(2), ts(4))
+        .expect("rebind");
     let mut batch = [entry(&mut draft)];
     assert_eq!(
         accept_feedback(&objective, old, &mut batch, None, ts(5)),
@@ -184,12 +175,7 @@ fn destination_must_match_current_association() {
         .expect("explicit retarget");
     batch[0].revision = Revision::new(2);
     let input = accept_feedback(&objective, new, &mut batch, None, ts(7)).expect("accepted");
-    assert_eq!(
-        input.delivery,
-        DeliveryState::Blocked {
-            reason: BlockedReason::ExecutionUnavailable
-        }
-    );
+    assert_eq!(input.delivery, DeliveryState::Queued);
 }
 
 #[test]
