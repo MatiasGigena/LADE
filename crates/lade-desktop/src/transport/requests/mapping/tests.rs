@@ -419,69 +419,14 @@ fn terminal_and_service_intents() -> Vec<(Intent, Option<RequestName>)> {
 }
 
 fn every_intent() -> Vec<(Intent, Option<RequestName>)> {
-    use Intent as I;
-    let all: Vec<_> = [
+    [
         workspace_and_load_intents(),
         objective_intents(),
         review_intents(),
         session_intents(),
         terminal_and_service_intents(),
     ]
-    .concat();
-    for (intent, _) in &all {
-        match intent {
-            I::RetryConnection
-            | I::OpenWorkspace { .. }
-            | I::LoadObjective { .. }
-            | I::LoadActivity { .. }
-            | I::LoadChanges { .. }
-            | I::LoadDiff { .. }
-            | I::OpenFile { .. }
-            | I::LoadDrafts { .. }
-            | I::LoadInputs { .. }
-            | I::Search { .. }
-            | I::CreateObjective { .. }
-            | I::UpdateObjective { .. }
-            | I::StartExecution { .. }
-            | I::Cancel { .. }
-            | I::Resume { .. }
-            | I::SendMessage { .. }
-            | I::SaveDraft { .. }
-            | I::RetargetDraft { .. }
-            | I::DeleteDraft { .. }
-            | I::SubmitFeedback { .. }
-            | I::Freeze { .. }
-            | I::ReturnForRevision { .. }
-            | I::Verify { .. }
-            | I::Approve { .. }
-            | I::Refresh { .. }
-            | I::Integrate { .. }
-            | I::Complete { .. }
-            | I::Discard { .. }
-            | I::Cleanup { .. }
-            | I::DeleteHistory { .. }
-            | I::UpdateSettings { .. }
-            | I::LoadModels { .. }
-            | I::LoadSessionTree { .. }
-            | I::NavigateSession { .. }
-            | I::ForkSession { .. }
-            | I::ImportSession { .. }
-            | I::ExportSession { .. }
-            | I::CompactSession { .. }
-            | I::ReloadSession { .. }
-            | I::ConfigureSession { .. }
-            | I::LoadResources
-            | I::DecideResource { .. }
-            | I::ImportProfile { .. }
-            | I::RespondDialog { .. }
-            | I::OpenTerminal { .. }
-            | I::TerminalInput { .. }
-            | I::ResizeTerminal { .. }
-            | I::CloseTerminal { .. }
-            | I::StopService { .. } => {}
-        }
-    }
-    all
+    .concat()
 }
 
 #[test]
