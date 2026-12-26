@@ -9,8 +9,6 @@ export const BUNDLE = "0.2.0";
 
 export const MAX_ITEM_TEXT_BYTES = 192 * 1024;
 
-const MAX_PATH_BYTES = 4096;
-
 export interface Schema {
   $ref?: string;
   oneOf?: Schema[];
@@ -39,69 +37,16 @@ export function isString<Value>(value: Value): value is Value & string {
 
 const U64_MAX = 2n ** 64n - 1n;
 
-const MAX_PAGE_LIMIT = 200n;
-
-const MAX_READ_LIMIT = 256n * 1024n;
-
-const UNIX_EPOCH_YEAR = 1970;
-
-const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-
 const DECIMAL = /^(?:0|[1-9][0-9]{0,19})$/;
-
-const TIMESTAMP = /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})\.[0-9]{3}Z$/;
-
-const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 
-const SHA1_HEX = /^[0-9a-f]{40}$/;
-
-function decimal(value: string): bigint | undefined {
-  return DECIMAL.test(value) && BigInt(value) <= U64_MAX ? BigInt(value) : undefined;
-}
-
-function daysIn(year: number, month: number): number | undefined {
-  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-
-  return month === 2 && leap ? 29 : DAYS_IN_MONTH[month - 1];
-}
-
-function timestamp(value: string): boolean {
-  const parts = TIMESTAMP.exec(value);
-
-  if (!parts) return false;
-  const [year, month, day, hour, minute, second] = parts.slice(1).map(Number);
-
-  if (year === undefined || month === undefined || day === undefined || hour === undefined || minute === undefined || second === undefined) return false;
-  const days = daysIn(year, month);
-
-  return days !== undefined && year >= UNIX_EPOCH_YEAR && day >= 1 && day <= days && hour < 24 && minute < 60 && second < 60;
-}
-
-function inRange(value: bigint | undefined, max: bigint): boolean {
-  return value !== undefined && value >= 1n && value <= max;
-}
-
-function pathBytes(value: string): boolean {
-  if (!BASE64.test(value)) return false;
-  const bytes = Buffer.from(value, "base64");
-
-  return bytes.toString("base64") === value && bytes.length >= 1 && bytes.length <= MAX_PATH_BYTES;
-}
-
 const FORMATS = new Map<string, (value: string) => boolean>([
   ["uuid-v4", value => UUID_V4.test(value)],
-  ["u64", value => decimal(value) !== undefined],
-  ["page-limit", value => inRange(decimal(value), MAX_PAGE_LIMIT)],
-  ["read-limit", value => inRange(decimal(value), MAX_READ_LIMIT)],
+  ["u64", value => DECIMAL.test(value) && BigInt(value) <= U64_MAX],
   ["sha256", value => SHA256_HEX.test(value)],
-  ["capability", value => SHA256_HEX.test(value)],
-  ["git-sha1", value => SHA1_HEX.test(value)],
-  ["timestamp", timestamp],
-  ["path-b64", pathBytes],
 ]);
 
 function matchesFormat(value: string, kind: string): boolean {

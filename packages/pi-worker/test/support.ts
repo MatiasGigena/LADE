@@ -2,26 +2,33 @@ import assert from "node:assert/strict";
 import fixtures from "../../../contracts/v1/fixtures.json" with { type: "json" };
 import { boundedJson, MAX_ENTRIES, MAX_NODES, WireError } from "../src/json.ts";
 import type { WireCode } from "../src/json.ts";
-import { BUNDLE } from "../src/schema.ts";
-import { decodeWorkerFrame } from "../src/worker/contract.ts";
-import { decode } from "./reference/protocol.ts";
-import { decoder, encode, encodeWorker, framed } from "./reference/framing.ts";
-import type { Framing } from "./reference/framing.ts";
-import type { Envelope, WorkerEnvelope } from "../src/dto.ts";
+import { BUNDLE, VERSION } from "../src/schema.ts";
+import { decodeWorkerFrame, validateWorker } from "../src/worker/contract.ts";
+import { LineDecoder } from "../src/worker/wire.ts";
+import type { WorkerBody, WorkerEnvelope } from "../src/dto.ts";
 
 interface Source { value?: unknown; text?: string; hex?: string; depth?: number; array?: number; string?: number; nodes?: boolean; padding?: number }
 
-interface Fixture { id: string; mode: string; source: Source; expected: string; framing?: string; contract?: string }
+interface Fixture { id: string; mode: string; source: Source; expected: string; contract?: string }
 
-interface Codec<Frame> { decode: (bytes: Uint8Array) => Frame; encode: (frame: Frame, framing: Framing) => Buffer; valid: Buffer }
+function line(body: Buffer): Buffer { return Buffer.concat([body, Buffer.from("\n")]); }
 
-function validFrame(body: { kind: string }): Buffer { return Buffer.from(JSON.stringify({ protocol: 1, bundle: BUNDLE, body })); }
+function encodeWorker(frame: WorkerEnvelope): Buffer {
+  validateWorker(frame);
+  const body = Buffer.from(JSON.stringify(frame));
+  decodeWorkerFrame(body);
 
-const clientCodec: Codec<Envelope> = { decode, encode, valid: validFrame({ kind: "hello" }) };
+  return line(body);
+}
 
-const workerCodec: Codec<WorkerEnvelope> = { decode: decodeWorkerFrame, encode: encodeWorker, valid: validFrame({ kind: "session.abort" }) };
+export function encodeWorkerBody(body: WorkerBody): Buffer {
+  return encodeWorker({ protocol: VERSION, bundle: BUNDLE, body });
+}
 
-export const corpus: Fixture[] = fixtures;
+const VALID = encodeWorkerBody({ kind: "session.abort" });
+
+/** The shared cases the worker takes part in: the bounded parser and the worker contract. */
+export const corpus: Fixture[] = fixtures.filter((fixture: Fixture) => fixture.mode === "json" || fixture.contract === "worker");
 
 /** A read size that splits frames across a 64 KiB boundary. */
 const LARGE_STRIDE = 64 * 1024 + 1;
@@ -58,13 +65,8 @@ function outcome(action: () => void): Outcome {
   }
 }
 
-function transportFraming(fixture: Fixture): Framing {
-  if (fixture.framing === "client" || fixture.framing === "worker") return fixture.framing;
-  throw new Error("missing fixture framing");
-}
-
-function stream<Frame>(codec: Codec<Frame>, bytes: Buffer, framing: Framing, stride: number, expectedCount: number): Outcome {
-  const frames = decoder(framing, codec.decode);
+function stream(bytes: Buffer, stride: number, expectedCount: number): Outcome {
+  const frames = new LineDecoder(decodeWorkerFrame);
   let count = 0;
 
   return outcome(() => {
@@ -72,15 +74,14 @@ function stream<Frame>(codec: Codec<Frame>, bytes: Buffer, framing: Framing, str
       try {
         frames.push(bytes.subarray(pos, pos + stride), message => {
           count++;
-          const other = decoder(framing, codec.decode);
-          other.push(codec.encode(message, framing), decoded => assert.deepEqual(decoded, message));
+          const other = new LineDecoder(decodeWorkerFrame);
+          other.push(encodeWorker(message), decoded => assert.deepEqual(decoded, message));
           other.finish();
         });
       } catch (error) {
         assert.ok(error instanceof WireError, "invalid bytes must produce a protocol rejection");
         assert.equal(count, 0, "invalid input must not emit a command");
-        const valid = framed(codec.valid, framing);
-        assert.equal(outcome(() => frames.push(valid, () => { count++; })), "closed");
+        assert.equal(outcome(() => frames.push(VALID, () => { count++; })), "closed");
         assert.equal(outcome(() => frames.finish()), "closed");
         assert.equal(count, 0, "a failed connection must not deliver later valid messages");
         throw error;
@@ -92,46 +93,27 @@ function stream<Frame>(codec: Codec<Frame>, bytes: Buffer, framing: Framing, str
   });
 }
 
-function frameCase<Frame>(codec: Codec<Frame>, bytes: Buffer): Outcome {
-  let previous = outcome(() => assert.deepEqual(codec.decode(bytes), boundedJson(bytes)));
+function frameCase(bytes: Buffer): Outcome {
+  const decoded = outcome(() => assert.deepEqual(decodeWorkerFrame(bytes), boundedJson(bytes)));
+  const wire = Buffer.concat([line(bytes), line(bytes), VALID]);
 
-  for (const framing of ["client", "worker"] as const) {
-    const wire = Buffer.concat([framed(bytes, framing), framed(bytes, framing), framed(codec.valid, framing)]);
+  for (const stride of [1, 2, 3, 7, LARGE_STRIDE, wire.length]) assert.equal(stream(wire, stride, 3), decoded);
 
-    for (const stride of [1, 2, 3, 7, LARGE_STRIDE, wire.length]) {
-      const result = stream(codec, wire, framing, stride, 3);
-      assert.equal(result, previous);
-      previous = result;
-    }
-  }
-
-  return previous;
+  return decoded;
 }
 
-function transportCase<Frame>(codec: Codec<Frame>, bytes: Buffer, framing: Framing): Outcome {
-  const [first, ...others] = [1, 3, LARGE_STRIDE, bytes.length].map(stride => stream(codec, bytes, framing, stride, 0));
+function transportCase(bytes: Buffer): Outcome {
+  const [first, ...others] = [1, 3, LARGE_STRIDE, bytes.length].map(stride => stream(bytes, stride, 0));
 
   for (const result of others) assert.equal(result, first);
 
   return first ?? assert.fail("no transport stride ran");
 }
 
-function frameMode(c: Fixture): void {
-  const result = c.contract === "worker" ? frameCase(workerCodec, source(c.source)) : frameCase(clientCodec, source(c.source));
-
-  if (result !== "ok") throw new WireError(result);
-}
-
-function transportMode(c: Fixture): void {
-  const result = c.contract === "worker" ? transportCase(workerCodec, source(c.source), transportFraming(c)) : transportCase(clientCodec, source(c.source), transportFraming(c));
-
-  if (result !== "ok") throw new WireError(result);
-}
-
-const MODES = new Map<string, (c: Fixture) => void>([
-  ["json", c => { boundedJson(source(c.source)); }],
-  ["frame", frameMode],
-  ["transport", transportMode],
+const MODES = new Map<string, (bytes: Buffer) => Outcome>([
+  ["json", bytes => outcome(() => { boundedJson(bytes); })],
+  ["frame", frameCase],
+  ["transport", transportCase],
 ]);
 
 export function run(c: Fixture): Outcome {
@@ -139,5 +121,5 @@ export function run(c: Fixture): Outcome {
 
   if (mode === undefined) throw new Error("unknown fixture mode");
 
-  return outcome(() => mode(c));
+  return mode(source(c.source));
 }

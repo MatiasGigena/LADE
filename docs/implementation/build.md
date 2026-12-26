@@ -16,7 +16,7 @@ The tracked pre-commit hook runs only the worker's anti-slop lint command agains
 ./scripts/verify
 ```
 
-This runs locked workspace build/tests, formatting and Clippy, crate/source architecture checks, TypeScript linting/checking/tests, byte-fragmented common fixtures in both languages, and executable version/fail-closed smoke checks. Individual commands:
+This runs locked workspace build/tests, formatting and Clippy, crate/source architecture checks, TypeScript linting/checking/tests, byte-fragmented contract fixtures (the worker contract in both languages), and executable version/fail-closed smoke checks. Individual commands:
 
 ```sh
 ./scripts/cargo build --workspace --locked

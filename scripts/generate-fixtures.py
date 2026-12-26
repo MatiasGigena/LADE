@@ -3,7 +3,8 @@
 
 Valid examples are built from the checked-in schemas (full = every optional field and the last
 alternative of each choice; minimal = required fields and the first alternative). Each derived
-invalid case states the exact rejection both codecs must produce.
+invalid case states the exact rejection every validator of its contract must produce: the Rust
+suite runs every case, the TypeScript suite the parser and worker cases.
 """
 import base64
 import copy
@@ -361,6 +362,24 @@ frame('worker-error-unknown-code', dict(error_body, code='crashed'), 'invalid_sc
 item = sample(variants('worker', 'WorkerToService')[2], 'worker', True)
 frame('worker-item-null-tool', dict(item, tool_name=None), 'invalid_schema', contract='worker')
 frame('worker-item-separators', dict(item, text='a b c\nd'), contract='worker')
+loaded = sample(next(v for v in variants('worker', 'WorkerToService') if const_of(v, 'kind') == 'resources.loaded'),
+                'worker', True)
+for name, path, replacement, expected in [
+        ('generation-max', ['generation'], '18446744073709551615', 'ok'),
+        ('generation-overflow', ['generation'], '18446744073709551616', 'invalid_schema'),
+        ('generation-leading-zero', ['generation'], '03', 'invalid_schema'),
+        ('generation-number', ['generation'], 3, 'invalid_schema'),
+        ('generation-missing', ['generation'], DELETE, 'invalid_schema'),
+        ('sha256-short', ['resources', 0, 'sha256'], 'a' * 63, 'invalid_schema'),
+        ('sha256-uppercase', ['resources', 0, 'sha256'], 'A' * 64, 'invalid_schema'),
+        ('at-limit', ['resources'], loaded['resources'] * 256, 'ok'),
+        ('over-limit', ['resources'], loaded['resources'] * 257, 'invalid_schema')]:
+    frame('worker-resources-' + name, edit(loaded, path, replacement), expected, contract='worker')
+for name, value in [('nil', '00000000-0000-0000-0000-000000000000'), ('v1', '00000000-0000-1000-8000-000000000000'),
+                    ('uppercase', 'ABCDEF00-0000-4000-8000-000000000000')]:
+    frame('worker-uuid-' + name, dict(deliver, input_id=value), 'invalid_schema', contract='worker')
+case('worker-wrong-bundle-invalid-body', 'frame', val(dict(abort, bundle='0.1.0-imp001', body={})), 'version_mismatch',
+     contract='worker')
 case('worker-wrong-bundle', 'frame', val(dict(abort, bundle='0.1.0-imp001')), 'version_mismatch', contract='worker')
 case('worker-numeric-protocol-string', 'frame', val(dict(abort, protocol='1')), 'version_mismatch', contract='worker')
 

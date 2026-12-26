@@ -1,21 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decode } from "./reference/protocol.ts";
 import { BUNDLE, isServiceToWorker, parseId } from "../src/schema.ts";
 import { decodeWorkerFrame } from "../src/worker/contract.ts";
-import { decoder, encode, encodeWorkerBody } from "./reference/framing.ts";
+import { LineDecoder } from "../src/worker/wire.ts";
+import { encodeWorkerBody } from "./support.ts";
 import { boundedJson, MAX_NODES, WireError } from "../src/json.ts";
 
 test("downstream backpressure stops before later frames", () => {
-  for (const framing of ["client", "worker"] as const) {
-    const hello = encode(decode(Buffer.from(JSON.stringify({ protocol: 1, bundle: BUNDLE, body: { kind: "hello" } }))), framing);
-    const wire = Buffer.concat([hello, hello]);
-    const frames = decoder(framing, decode);
-    let calls = 0;
-    assert.throws(() => frames.push(wire, () => { calls++; throw new WireError("limit_reached"); }), { code: "limit_reached" });
-    assert.equal(calls, 1);
-    assert.throws(() => frames.push(wire, () => {}), { code: "closed" });
-  }
+  const abort = encodeWorkerBody({ kind: "session.abort" });
+  const wire = Buffer.concat([abort, abort]);
+  const frames = new LineDecoder(decodeWorkerFrame);
+  let calls = 0;
+  assert.throws(() => frames.push(wire, () => { calls++; throw new WireError("limit_reached"); }), { code: "limit_reached" });
+  assert.equal(calls, 1);
+  assert.throws(() => frames.push(wire, () => {}), { code: "closed" });
 });
 
 test("worker API distinguishes directions and rejects client bodies", () => {
