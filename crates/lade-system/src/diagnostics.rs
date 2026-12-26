@@ -245,23 +245,15 @@ impl RotatingLog {
         Ok(())
     }
 
-    /// Appends one record (cut to fit a file) as a line, rotating the files first when it
-    /// would not fit in the current one.
+    /// Appends one record as a line, rotating the files first when it would not fit in the
+    /// current one.
     ///
     /// # Errors
     ///
     /// Returns the operating system's error when the log directory is unsafe or a file cannot be
     /// opened, rotated or written.
     pub fn append(&mut self, record: &str) -> io::Result<()> {
-        let limit = usize::try_from(self.file_bytes)
-            .unwrap_or(usize::MAX)
-            .max(2)
-            - 1;
-        let mut end = record.len().min(limit);
-        while !record.is_char_boundary(end) {
-            end -= 1;
-        }
-        let bytes = format!("{}\n", &record[..end]);
+        let bytes = format!("{record}\n");
         let size = bytes.len() as u64;
         let (_, len) = self.open_current()?;
         if *len > 0 && *len + size > self.file_bytes {
@@ -621,8 +613,6 @@ mod tests {
         assert_eq!(count, 4);
         assert!(total > 3 * 3500, "older files are full: {total}");
         assert_eq!(mode(&dir), 0o700);
-        log.append(&"y".repeat(10_000)).expect("append");
-        assert!(fs::metadata(dir.join(LOG_FILE)).expect("meta").len() <= 4096);
     }
 
     #[test]
