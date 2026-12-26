@@ -106,6 +106,10 @@ fn not_sent(intent: &Intent, code: ReportCode, reason: &str, draft_message: Stri
     }
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent fact about the link or a request under way"
+)]
 pub struct Core {
     new_id: Box<dyn FnMut() -> Id + Send>,
     connected: bool,

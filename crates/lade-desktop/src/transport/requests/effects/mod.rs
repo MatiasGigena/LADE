@@ -19,6 +19,10 @@ use crate::transport::{agent_session, convert};
 
 /// The effects of a successful reply. Every reply kind has its own arm, so a new one must be
 /// classified here; a reply whose [`Context`] does not match its kind is logged and dropped.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one arm per reply kind, so that a new one must be classified"
+)]
 pub fn reply_effects(context: &Context, data: &ReplyData) -> Effects {
     let mut effects = command_settled(context);
     let updates = &mut effects.updates;

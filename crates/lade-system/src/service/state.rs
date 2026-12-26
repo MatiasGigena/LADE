@@ -60,6 +60,10 @@ pub enum Busy {
 }
 
 #[derive(Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about a worker that can hold at the same time"
+)]
 pub struct Runtime {
     pub control: Option<Box<dyn WorkerControl>>,
     pub launching: Option<u64>,
