@@ -613,13 +613,14 @@ release builds; the systemd unit never sets it). `laded` then logs `warning: off
 and `LauncherConfig::test_fixture_provider`, and passes the switch into the sandbox of the model catalogue and of each
 worker launch, which register the provider only with it. Without the switch, at every layer:
 
-- the worker and the catalogue do not register the provider, and the service drops it from `models.list` (also the
-  fallback catalogue used when the SDK catalogue cannot run, which is then empty with its error);
+- the worker and the catalogue do not register the provider, and the service drops it from `models.list`;
 - `execution.start`, `execution.resume` and `session.configure` naming it — for example from a stale stored
   default model or an Objective started by a test build — are refused with `execution_unavailable` and the detail
   `lade-fixture is an offline test provider; it is available only when laded runs with
   LADE_TEST_FIXTURE_PROVIDER=1 (test harnesses only)`; a launch reaching the sandboxed launcher (restart recovery)
   fails with the same reason.
+
+When the SDK catalogue cannot run, `models.list` is empty with its error, with or without the switch.
 
 With the switch the provider is an ordinary catalogue entry (no special badge or label in the client). The Rust
 integration tests (`tests/service_support`), the worker tests, `tests/load.rs` and `scripts/e2e-gui`,

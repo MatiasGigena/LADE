@@ -95,35 +95,6 @@ fn text(value: &str, max: usize) -> Option<String> {
     Some(preview(value, max)).filter(|s| !s.is_empty())
 }
 
-fn fallback_catalog(test_fixture_provider: bool, error: String) -> CatalogData {
-    let fixture = (
-        ProviderFacts {
-            id: FIXTURE_PROVIDER.into(),
-            name: "LADE fixture provider (offline, scripted; not a real model)".into(),
-            api_key: true,
-            oauth: None,
-            subscription: false,
-            base_url: None,
-        },
-        vec![ModelInfo {
-            provider: FIXTURE_PROVIDER.into(),
-            id: "scripted".into(),
-            name: "LADE fixture: scripted (offline test model)".into(),
-            reasoning: false,
-            thinking_levels: vec![ThinkingLevel::Off],
-        }],
-    );
-    CatalogData {
-        sdk_version: "1.11.0".into(),
-        providers: if test_fixture_provider {
-            vec![fixture]
-        } else {
-            Vec::new()
-        },
-        error: Some(error),
-    }
-}
-
 pub(crate) fn parse_catalog(bytes: &[u8]) -> Result<CatalogData, String> {
     let catalog: Catalog = serde_json::from_slice(bytes)
         .map_err(|e| format!("catalogue output is not a catalogue: {e}"))?;
@@ -227,10 +198,11 @@ impl Service {
                 self.catalog.data = Some(data.clone());
                 data
             }
-            Err(message) => Arc::new(fallback_catalog(
-                self.test_fixture_provider,
-                preview(&message, 512),
-            )),
+            Err(message) => Arc::new(CatalogData {
+                sdk_version: "1.11.0".into(),
+                providers: Vec::new(),
+                error: Some(preview(&message, 512)),
+            }),
         };
         for (ctx, query) in std::mem::take(&mut self.catalog.waiting) {
             let reply = self.catalog_reply(&data, &query);

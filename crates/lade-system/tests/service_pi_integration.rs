@@ -162,18 +162,6 @@ fn the_fixture_provider_is_absent_and_refused_without_the_test_switch() {
 }
 
 #[test]
-fn the_fixture_provider_is_listed_with_the_test_switch() {
-    let env = Env::new("svc-fixture-fallback");
-    let service = env.start(FakeLauncher::shared());
-    let mut client = env.connect();
-    let (providers, _) = provider_ids(&mut client, None);
-    assert_eq!(providers, ["lade-fixture"]);
-    assert_eq!(provider_ids(&mut client, Some("lade-fixture")).1, 1);
-    drop(client);
-    service.shutdown();
-}
-
-#[test]
 fn models_come_from_the_sdk_catalogue_with_explicit_provider_access() {
     let env = Env::new("svc-models");
     let (launcher, _) = best_launcher(&env);
