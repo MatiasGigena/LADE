@@ -1,5 +1,5 @@
-//! Conversions between the service protocol and the view model, and the checks that keep a
-//! view value the protocol would refuse from being sent.
+//! Conversions between the service protocol and the view model, for the types the two do not
+//! share, and the checks that keep a view value the protocol would refuse from being sent.
 
 use lade_protocol::client as wire;
 use lade_protocol::types::{self, Id, WirePath};
@@ -38,20 +38,13 @@ pub fn id(value: &str, what: &str) -> Result<Id, Invalid> {
 
 pub fn git_id(g: &types::GitId) -> view::GitId {
     view::GitId {
-        algorithm: match g.algorithm() {
-            types::GitAlgorithm::Sha1 => view::GitAlgorithm::Sha1,
-            types::GitAlgorithm::Sha256 => view::GitAlgorithm::Sha256,
-        },
+        algorithm: g.algorithm(),
         hex: g.hex().to_owned(),
     }
 }
 
 pub fn to_git_id(g: &view::GitId) -> Result<types::GitId, Invalid> {
-    let algorithm = match g.algorithm {
-        view::GitAlgorithm::Sha1 => types::GitAlgorithm::Sha1,
-        view::GitAlgorithm::Sha256 => types::GitAlgorithm::Sha256,
-    };
-    types::GitId::new(algorithm, g.hex.clone()).map_err(|_| Invalid::new("commit id"))
+    types::GitId::new(g.algorithm, g.hex.clone()).map_err(|_| Invalid::new("commit id"))
 }
 
 pub fn path(p: &WirePath) -> view::RepoPath {
@@ -73,44 +66,6 @@ pub fn to_model(m: &view::ModelRef) -> types::Model {
     types::Model {
         provider: m.provider.clone(),
         id: m.id.clone(),
-    }
-}
-
-pub fn delivery_mode(m: types::DeliveryMode) -> view::DeliveryMode {
-    match m {
-        types::DeliveryMode::Prompt => view::DeliveryMode::Prompt,
-        types::DeliveryMode::Steer => view::DeliveryMode::Steer,
-        types::DeliveryMode::FollowUp => view::DeliveryMode::FollowUp,
-    }
-}
-
-pub fn to_delivery_mode(m: view::DeliveryMode) -> types::DeliveryMode {
-    match m {
-        view::DeliveryMode::Prompt => types::DeliveryMode::Prompt,
-        view::DeliveryMode::Steer => types::DeliveryMode::Steer,
-        view::DeliveryMode::FollowUp => types::DeliveryMode::FollowUp,
-    }
-}
-
-pub fn side(s: wire::Side) -> view::Side {
-    match s {
-        wire::Side::Old => view::Side::Old,
-        wire::Side::New => view::Side::New,
-    }
-}
-
-pub fn to_side(s: view::Side) -> wire::Side {
-    match s {
-        view::Side::Old => wire::Side::Old,
-        view::Side::New => wire::Side::New,
-    }
-}
-
-pub fn to_scope(s: view::SearchScope) -> wire::SearchScope {
-    match s {
-        view::SearchScope::Objectives => wire::SearchScope::Objectives,
-        view::SearchScope::Files => wire::SearchScope::Files,
-        view::SearchScope::Content => wire::SearchScope::Content,
     }
 }
 

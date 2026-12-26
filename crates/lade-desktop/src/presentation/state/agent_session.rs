@@ -4,6 +4,8 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
+pub use lade_protocol::types::ForkPosition;
+
 use super::model::{ModelRef, ObjectiveId};
 use super::store::Change;
 
@@ -319,12 +321,6 @@ impl SessionTree {
             truncated,
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ForkPosition {
-    Before,
-    At,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

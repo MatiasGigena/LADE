@@ -11,7 +11,7 @@ use super::{
     ACTIVITY_PAGE, Context, SEARCH_LIMIT, candidate, drafts_page, inputs_page, limit, read_limit,
     selector, start_point,
 };
-use crate::presentation::controller::intents::{Intent, StopReason};
+use crate::presentation::controller::intents::Intent;
 use crate::presentation::state::model::{ActionSurface, ObjectiveId};
 use crate::transport::agent_session;
 use crate::transport::convert::{self, Invalid, id, to_basis, to_path};
@@ -66,7 +66,7 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
         } => (
             Request::Search(wire::SearchQuery {
                 workspace_id: id(workspace_id.as_str(), "workspace id")?,
-                scope: convert::to_scope(*scope),
+                scope: *scope,
                 query: query.clone(),
                 limit: limit(SEARCH_LIMIT)?,
                 objective_id: objective_id
@@ -109,12 +109,7 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
             Context::command(label, None, None),
         ),
         I::StopService { reason } => (
-            Request::ServiceStop(wire::ServiceStopCommand {
-                reason: match reason {
-                    StopReason::Exit => wire::StopReason::Exit,
-                    StopReason::Logout => wire::StopReason::Logout,
-                },
-            }),
+            Request::ServiceStop(wire::ServiceStopCommand { reason: *reason }),
             Context::Stop,
         ),
         I::LoadModels { provider } => (
@@ -192,7 +187,7 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
                 objective_id: id(objective_id.as_str(), "objective id")?,
                 basis: to_basis(basis)?,
                 path: to_path(path)?,
-                side: convert::to_side(*side),
+                side: *side,
                 offset: Counter::new(*offset),
                 limit: read_limit()?,
             }),
@@ -257,7 +252,7 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
             Request::MessageSend(wire::MessageSendCommand {
                 objective_id: id(objective_id.as_str(), "objective id")?,
                 text: text.clone(),
-                mode: convert::to_delivery_mode(*mode),
+                mode: *mode,
             }),
             command(objective_id, S::Send),
         ),
@@ -357,7 +352,7 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
                         })
                     })
                     .collect::<Result<_, Invalid>>()?,
-                mode: convert::to_delivery_mode(*mode),
+                mode: *mode,
                 note: None,
             }),
             Context::Command {
@@ -492,7 +487,7 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
             Request::SessionFork(wire::SessionForkCommand {
                 objective_id: id(objective_id.as_str(), "objective id")?,
                 entry_id: bounded_text(entry_id, "the entry id")?,
-                position: agent_session::to_fork(*position),
+                position: *position,
             }),
             command(objective_id, S::Session),
         ),

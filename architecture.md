@@ -59,7 +59,7 @@ These are modules, not five deployable services. They expose domain values and t
 - **Adapters/composition:** implements persistence, filesystem/Git, process supervision, gateway, credential custody and transports. Wires explicit dependencies at startup.
 - **Client presentation:** projects authoritative state, keeps transient selection/layout/unsaved editing state, and requests actions. It never independently authorizes a domain transition.
 
-Dependency arrows point from adapters into application/domain contracts, not outward from domain code. Protocol DTOs are a boundary representation, not the mutable domain entities or pi's exported SDK types.
+Dependency arrows point from adapters into application/domain contracts, not outward from domain code. Protocol DTOs are a boundary representation, not the mutable domain entities or pi's exported SDK types. The desktop's view model has its own types, converted in `lade-desktop/src/transport/`, but re-exports the closed protocol enums it reads unchanged instead of copying them.
 
 ### Repository layout
 

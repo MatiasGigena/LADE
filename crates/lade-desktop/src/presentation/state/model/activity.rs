@@ -1,16 +1,10 @@
 //! The Agent Session's activity log, and the drafts and inputs addressed to it.
 
+use lade_protocol::client::{DeliveryState, DraftState};
+use lade_protocol::types::{ActivityRole, DeliveryMode};
+
 use super::ids::{ActivityItemId, DraftId, InputId, ObjectiveId, SessionId, Timestamp};
 use super::review::Reference;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ActivityRole {
-    User,
-    Assistant,
-    Thinking,
-    Tool,
-    System,
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActivityItem {
@@ -24,19 +18,6 @@ pub struct ActivityItem {
     pub truncated: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum DeliveryMode {
-    Prompt,
-    Steer,
-    FollowUp,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DraftState {
-    Unsent,
-    Submitted,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Draft {
     pub id: DraftId,
@@ -47,15 +28,6 @@ pub struct Draft {
     pub revision: u64,
     pub state: DraftState,
     pub stale: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DeliveryState {
-    Queued,
-    Dispatched,
-    Received,
-    Uncertain,
-    Blocked,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -21,15 +21,7 @@ pub(super) fn lifecycle(l: wire::Lifecycle) -> view::Lifecycle {
 
 pub(super) fn execution(e: &wire::Execution) -> view::Execution {
     view::Execution {
-        state: match e.state {
-            wire::ExecutionState::None => view::ExecutionState::None,
-            wire::ExecutionState::Starting => view::ExecutionState::Starting,
-            wire::ExecutionState::Running => view::ExecutionState::Running,
-            wire::ExecutionState::Idle => view::ExecutionState::Idle,
-            wire::ExecutionState::Stopping => view::ExecutionState::Stopping,
-            wire::ExecutionState::Cancelled => view::ExecutionState::Cancelled,
-            wire::ExecutionState::Failed => view::ExecutionState::Failed,
-        },
+        state: e.state,
         reason: e.reason.clone(),
     }
 }
@@ -124,11 +116,7 @@ pub fn candidate(c: &wire::CandidateSummary) -> view::CandidateSummary {
         ordinal: c.ordinal.value(),
         commit: git_id(&c.commit),
         base_target_commit: git_id(&c.base_target_commit),
-        status: match c.status {
-            wire::CandidateStatus::Current => view::CandidateStatus::Current,
-            wire::CandidateStatus::Historical => view::CandidateStatus::Historical,
-            wire::CandidateStatus::Invalidated => view::CandidateStatus::Invalidated,
-        },
+        status: c.status,
         files: c.files.value(),
         added: c.added.value(),
         removed: c.removed.value(),
@@ -141,13 +129,7 @@ pub fn verification(v: &wire::VerificationSummary) -> view::VerificationSummary 
         objective_id: view::ObjectiveId::new(v.objective_id.as_str()),
         candidate_id: view::CandidateId::new(v.candidate_id.as_str()),
         command: v.command.clone(),
-        state: match v.state {
-            wire::VerificationState::Running => view::VerificationState::Running,
-            wire::VerificationState::Passed => view::VerificationState::Passed,
-            wire::VerificationState::Failed => view::VerificationState::Failed,
-            wire::VerificationState::Interrupted => view::VerificationState::Interrupted,
-            wire::VerificationState::Error => view::VerificationState::Error,
-        },
+        state: v.state,
         exit_code: v.exit_code.as_ref().map(Counter::value),
         started_at: timestamp(&v.started_at),
         ended_at: v.ended_at.as_ref().map(timestamp),
@@ -160,11 +142,7 @@ pub fn approval(a: &wire::ApprovalSummary) -> view::ApprovalSummary {
     view::ApprovalSummary {
         approval_id: view::ApprovalId::new(a.approval_id.as_str()),
         override_reason: a.override_reason.clone(),
-        state: match a.state {
-            wire::ApprovalState::Valid => view::ApprovalState::Valid,
-            wire::ApprovalState::Consumed => view::ApprovalState::Consumed,
-            wire::ApprovalState::Invalidated => view::ApprovalState::Invalidated,
-        },
+        state: a.state,
     }
 }
 

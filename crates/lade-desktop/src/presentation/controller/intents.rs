@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+pub use lade_protocol::client::StopReason;
+
 use crate::presentation::state::agent_session::{ForkPosition, ThinkingLevel, UiAnswer};
 use crate::presentation::state::model::{
     ApprovalId, Basis, CandidateId, DeliveryMode, DraftId, GitId, Intent as ObjectiveIntent,
@@ -18,12 +20,6 @@ pub enum StartPoint {
 pub struct DraftRevisionRef {
     pub draft_id: DraftId,
     pub revision: u64,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StopReason {
-    Exit,
-    Logout,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

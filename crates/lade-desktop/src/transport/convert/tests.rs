@@ -35,29 +35,15 @@ fn a_basis_with_a_malformed_candidate_id_is_not_sent() {
 #[test]
 fn commit_ids_round_trip_and_reject_the_wrong_length() {
     let sha1 = view::GitId {
-        algorithm: view::GitAlgorithm::Sha1,
+        algorithm: types::GitAlgorithm::Sha1,
         hex: "a".repeat(40),
     };
     assert_eq!(git_id(&to_git_id(&sha1).unwrap()), sha1);
     let short = view::GitId {
-        algorithm: view::GitAlgorithm::Sha256,
+        algorithm: types::GitAlgorithm::Sha256,
         hex: "a".repeat(40),
     };
     assert_eq!(to_git_id(&short), Err(Invalid("invalid commit id".into())));
-}
-
-#[test]
-fn delivery_modes_and_sides_round_trip() {
-    for mode in [
-        view::DeliveryMode::Prompt,
-        view::DeliveryMode::Steer,
-        view::DeliveryMode::FollowUp,
-    ] {
-        assert_eq!(delivery_mode(to_delivery_mode(mode)), mode);
-    }
-    for s in [view::Side::Old, view::Side::New] {
-        assert_eq!(side(to_side(s)), s);
-    }
 }
 
 #[test]

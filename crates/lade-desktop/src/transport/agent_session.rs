@@ -5,9 +5,9 @@ use lade_protocol::types as wt;
 
 use super::convert::model;
 use crate::presentation::state::agent_session::{
-    Catalog, ForkPosition, Inventory, ModelInfo, ProviderInfo, ProviderStatus, ResourceEntry,
-    ResourceKind, ResourceState, SessionState, SessionTree, ThinkingLevel, TreeEntryKind, TreeNode,
-    UiAnswer, UiDialog, UiPrompt,
+    Catalog, Inventory, ModelInfo, ProviderInfo, ProviderStatus, ResourceEntry, ResourceKind,
+    ResourceState, SessionState, SessionTree, ThinkingLevel, TreeEntryKind, TreeNode, UiAnswer,
+    UiDialog, UiPrompt,
 };
 use crate::presentation::state::model::ObjectiveId;
 
@@ -32,13 +32,6 @@ pub fn to_thinking(level: ThinkingLevel) -> wt::ThinkingLevel {
         ThinkingLevel::High => wt::ThinkingLevel::High,
         ThinkingLevel::Xhigh => wt::ThinkingLevel::Xhigh,
         ThinkingLevel::Max => wt::ThinkingLevel::Max,
-    }
-}
-
-pub fn to_fork(position: ForkPosition) -> wt::ForkPosition {
-    match position {
-        ForkPosition::Before => wt::ForkPosition::Before,
-        ForkPosition::At => wt::ForkPosition::At,
     }
 }
 

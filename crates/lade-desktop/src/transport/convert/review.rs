@@ -5,25 +5,15 @@ use lade_protocol::client as wire;
 use lade_protocol::types::{self, Counter};
 
 use super::objective::target;
-use super::{Invalid, delivery_mode, id, path, side, timestamp, to_path, to_side};
+use super::{Invalid, id, path, timestamp, to_path};
 use crate::presentation::state::model as view;
 use crate::presentation::terminal::TerminalEnd;
-
-pub(super) fn activity_role(r: types::ActivityRole) -> view::ActivityRole {
-    match r {
-        types::ActivityRole::User => view::ActivityRole::User,
-        types::ActivityRole::Assistant => view::ActivityRole::Assistant,
-        types::ActivityRole::Thinking => view::ActivityRole::Thinking,
-        types::ActivityRole::Tool => view::ActivityRole::Tool,
-        types::ActivityRole::System => view::ActivityRole::System,
-    }
-}
 
 pub fn activity_item(i: &wire::ActivityItem) -> view::ActivityItem {
     view::ActivityItem {
         item_id: view::ActivityItemId::new(i.item_id.as_str()),
         seq: i.seq.value(),
-        role: activity_role(i.role),
+        role: i.role,
         title: i.title.clone(),
         text: i.text.clone(),
         tool_name: i.tool_name.clone(),
@@ -36,13 +26,7 @@ pub(super) fn changed_file(f: &wire::ChangedFile) -> view::ChangedFile {
     view::ChangedFile {
         path: path(&f.path),
         old_path: f.old_path.as_ref().map(path),
-        status: match f.status {
-            wire::ChangeStatus::Added => view::ChangeStatus::Added,
-            wire::ChangeStatus::Modified => view::ChangeStatus::Modified,
-            wire::ChangeStatus::Deleted => view::ChangeStatus::Deleted,
-            wire::ChangeStatus::Renamed => view::ChangeStatus::Renamed,
-            wire::ChangeStatus::TypeChanged => view::ChangeStatus::TypeChanged,
-        },
+        status: f.status,
         added: f.added.value(),
         removed: f.removed.value(),
         binary: f.binary,
@@ -111,11 +95,7 @@ pub fn file_diff(
                     .iter()
                     .map(|l| view::DiffLine {
                         no_newline: l.no_newline,
-                        kind: match l.kind {
-                            wire::DiffLineKind::Context => view::DiffLineKind::Context,
-                            wire::DiffLineKind::Add => view::DiffLineKind::Add,
-                            wire::DiffLineKind::Del => view::DiffLineKind::Del,
-                        },
+                        kind: l.kind,
                         old_no: l.old_no.as_ref().map(Counter::value),
                         new_no: l.new_no.as_ref().map(Counter::value),
                         text: l.text.clone(),
@@ -145,10 +125,7 @@ pub fn file_page(
         total_bytes: c.total_bytes.value(),
         offset: c.offset.value(),
         length: c.length.value(),
-        encoding: match c.encoding {
-            wire::FileEncoding::Utf8 => view::FileEncoding::Utf8,
-            wire::FileEncoding::Binary => view::FileEncoding::Binary,
-        },
+        encoding: c.encoding,
         text: c.text.clone(),
         eof: c.eof,
         version_label: c.version_label.clone(),
@@ -171,7 +148,7 @@ pub fn reference(r: &wire::Reference) -> view::Reference {
         artifact_digest: digest(&r.artifact_digest),
         path: path(&r.path),
         version: reference_version(&r.version),
-        side: side(r.side),
+        side: r.side,
         byte_start: r.byte_start.value(),
         byte_end: r.byte_end.value(),
         selected_text: r.selected_text.clone(),
@@ -194,7 +171,7 @@ pub fn to_reference(r: &view::Reference) -> Result<wire::Reference, Invalid> {
                 }
             }
         },
-        side: to_side(r.side),
+        side: r.side,
         byte_start: Counter::new(r.byte_start),
         byte_end: Counter::new(r.byte_end),
         selected_text: r.selected_text.clone(),
@@ -210,10 +187,7 @@ pub fn draft(d: &wire::Draft) -> view::Draft {
         reference: reference(&d.reference),
         body: d.body.clone(),
         revision: d.revision.value(),
-        state: match d.state {
-            wire::DraftState::Unsent => view::DraftState::Unsent,
-            wire::DraftState::Submitted => view::DraftState::Submitted,
-        },
+        state: d.state,
         stale: d.stale,
     }
 }
@@ -222,27 +196,17 @@ pub fn input(i: &wire::InputSummary) -> view::InputSummary {
     view::InputSummary {
         input_id: view::InputId::new(i.input_id.as_str()),
         objective_id: view::ObjectiveId::new(i.objective_id.as_str()),
-        mode: delivery_mode(i.mode),
+        mode: i.mode,
         text_preview: i.text_preview.clone(),
         accepted_at: timestamp(&i.accepted_at),
-        delivery: match i.delivery {
-            wire::DeliveryState::Queued => view::DeliveryState::Queued,
-            wire::DeliveryState::Dispatched => view::DeliveryState::Dispatched,
-            wire::DeliveryState::Received => view::DeliveryState::Received,
-            wire::DeliveryState::Uncertain => view::DeliveryState::Uncertain,
-            wire::DeliveryState::Blocked => view::DeliveryState::Blocked,
-        },
+        delivery: i.delivery,
         blocked_reason: i.blocked_reason.clone(),
     }
 }
 
 pub fn search_result(r: &wire::SearchResult) -> view::SearchResult {
     view::SearchResult {
-        kind: match r.kind {
-            wire::SearchResultKind::Objective => view::SearchResultKind::Objective,
-            wire::SearchResultKind::File => view::SearchResultKind::File,
-            wire::SearchResultKind::Content => view::SearchResultKind::Content,
-        },
+        kind: r.kind,
         objective_id: r
             .objective_id
             .as_ref()

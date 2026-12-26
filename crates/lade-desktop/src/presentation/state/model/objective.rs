@@ -1,6 +1,8 @@
 //! Objectives: their summaries and details, candidates, checks, approvals and the actions
 //! the service offers on them.
 
+use lade_protocol::client::{ApprovalState, CandidateStatus, ExecutionState, VerificationState};
+
 use super::ids::{
     ApprovalId, CandidateId, GitId, ModelRef, ObjectiveId, SessionId, Timestamp, VerificationId,
     WorkspaceId,
@@ -47,17 +49,6 @@ impl Lifecycle {
             Self::Integrated | Self::CompletedNoChanges | Self::Discarded
         )
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ExecutionState {
-    None,
-    Starting,
-    Running,
-    Idle,
-    Stopping,
-    Cancelled,
-    Failed,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -161,13 +152,6 @@ pub struct SessionInfo {
     pub thinking: Option<ThinkingLevel>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum CandidateStatus {
-    Current,
-    Historical,
-    Invalidated,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CandidateSummary {
     pub candidate_id: CandidateId,
@@ -178,15 +162,6 @@ pub struct CandidateSummary {
     pub files: u64,
     pub added: u64,
     pub removed: u64,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum VerificationState {
-    Running,
-    Passed,
-    Failed,
-    Interrupted,
-    Error,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -201,13 +176,6 @@ pub struct VerificationSummary {
     pub ended_at: Option<Timestamp>,
     pub output_tail: String,
     pub truncated: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ApprovalState {
-    Valid,
-    Consumed,
-    Invalidated,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

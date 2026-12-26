@@ -4,14 +4,6 @@ use lade_protocol::client as wire;
 
 use crate::presentation::state::model as view;
 
-pub fn notice_level(l: wire::NoticeLevel) -> view::NoticeLevel {
-    match l {
-        wire::NoticeLevel::Info => view::NoticeLevel::Info,
-        wire::NoticeLevel::Warning => view::NoticeLevel::Warning,
-        wire::NoticeLevel::Error => view::NoticeLevel::Error,
-    }
-}
-
 pub fn advice(code: wire::ErrorCode, action: wire::SafeAction) -> Option<&'static str> {
     use wire::ErrorCode as E;
     let stale = matches!(
@@ -60,7 +52,7 @@ pub fn fallback_reason(code: wire::ErrorCode) -> &'static str {
 
 pub fn notice(n: &wire::ServiceNotice) -> view::ServiceNotice {
     view::ServiceNotice {
-        level: notice_level(n.level),
+        level: n.level,
         code: view::ReportCode::Service(n.code),
         message: n.message.clone(),
         scope: view::NoticeScope::General,

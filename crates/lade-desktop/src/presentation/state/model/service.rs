@@ -1,6 +1,6 @@
 //! Service-wide state: search, the connection, notices, settings and loading state.
 
-use lade_protocol::client::{ErrorCode, NoticeCode};
+use lade_protocol::client::{ErrorCode, NoticeCode, NoticeLevel, SearchResultKind, SearchScope};
 
 use super::ids::{ModelRef, ObjectiveId, RepoPath};
 use super::review::Basis;
@@ -33,20 +33,6 @@ pub enum ReportCode {
     KeybindingsIgnored,
     /// A profile import finished.
     ProfileImported,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum SearchScope {
-    Objectives,
-    Files,
-    Content,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SearchResultKind {
-    Objective,
-    File,
-    Content,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -90,13 +76,6 @@ impl ConnectionState {
     pub fn is_connected(&self) -> bool {
         matches!(self, Self::Connected)
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NoticeLevel {
-    Info,
-    Warning,
-    Error,
 }
 
 /// What a notice is about, so a later outcome can resolve the notices it answers.

@@ -1,6 +1,8 @@
 //! The Change Set under review: bases, changed files, diffs, file pages and references into
 //! them.
 
+use lade_protocol::client::{ChangeStatus, DiffLineKind, FileEncoding, Side};
+
 use super::ids::{ArtifactDigest, CandidateId, CaptureId, ObjectiveId, RepoPath};
 use super::objective::TargetRef;
 
@@ -14,15 +16,6 @@ pub enum Basis {
         from_candidate_id: CandidateId,
         to_candidate_id: CandidateId,
     },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ChangeStatus {
-    Added,
-    Modified,
-    Deleted,
-    Renamed,
-    TypeChanged,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,13 +51,6 @@ pub struct ChangeList {
     pub notices: Vec<ContentNotice>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum DiffLineKind {
-    Context,
-    Add,
-    Del,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiffLine {
     pub kind: DiffLineKind,
@@ -95,18 +81,6 @@ pub struct FileDiff {
     pub binary: bool,
     pub hunks: Vec<DiffHunk>,
     pub truncated: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Side {
-    Old,
-    New,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FileEncoding {
-    Utf8,
-    Binary,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
