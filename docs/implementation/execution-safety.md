@@ -4,8 +4,8 @@ Status: implementation record for `launcher/`, `gateway/` and `{credentials,secr
 `crates/lade-system/src/supervision/`.
 It implements the execution boundary in [architecture §5](../../architecture.md#5-host-authority-and-protected-git).
 The service (`laded`) consumes it through the `supervision` contract (`WorkerLauncher`, `WorkerControl`,
-`SupervisorEvent`); it never runs a worker outside this path. The "Not enforced" list at the end feeds
-`limitations.md`.
+`SupervisorEvent`); it never runs a worker outside this path. What it does not enforce is
+listed in [limitations.md](limitations.md#execution-sandbox-and-resources).
 
 ## Launch sequence
 
@@ -462,53 +462,3 @@ worker limits, no credentials/network/host paths, job control, writes land in th
 cannot change or create worktree files, `kill` ends a `setsid nohup` double-forked daemon and removes the pidfile,
 exit status, resize (`stty size`), and a `/dev/zero` flood that overflows the ring and is counted while `^C` still
 interrupts it.
-
-## Not enforced (feeds limitations.md)
-
-- **Disk usage**: the 2 GiB writable-storage limit is a periodic monitor (every 5 s), not a quota: a burst between two
-  checks can exceed it, and nothing reserves disk for `~/.local/state/lade`. True quotas remain an installation gate.
-- **Memory**: without a delegated cgroup only `RLIMIT_AS` (8 GiB virtual for the worker, 4 GiB for terminals)
-  applies; resident memory and `/tmp` tmpfs pages are then not capped per Objective or in aggregate. With delegation
-  the per-Objective `memory.max` applies; no aggregate limit across Objectives is set.
-- **Process count**: without delegation only `RLIMIT_NPROC` applies, per sandbox (512 processes/threads each, so
-  an Objective with a worker, terminals and checks can hold several times 512) and not for root; the per-Objective
-  `pids.max` applies only with delegation.
-- **CPU**: no CPU ceiling for workers or terminals (none is proposed; `cpu.max` is configurable).
-- **Delegated cgroup path partly executed**: the real placement and `pids.max` test passes on the development host
-  in transient delegated units (`systemd-run --user`); CI has no delegated cgroup v2, the installed unit has not been
-  run, and `memory.max` enforcement is untested.
-- **Supervisor-loss window**: a sandbox whose supervisor died after opening the gate but before bwrap armed its
-  parent-death signals keeps running until the next `laded` start (startup sweep by marker) or until the unit stops.
-- **Seccomp scope**: a denylist; `ptrace` and `io_uring` are not filtered; the remaining kernel attack surface is that
-  of an unprivileged user namespace.
-- **Service loss with four executions**: killing `laded` with four running workers and four terminals (each
-  with a `setsid nohup` daemon) leaves no process behind (`service_crash.rs`, IMP-013).
-- **Network scope**: the allowlist is per provider host, not per request; any code in the sandbox (tools,
-  extensions) can use the provider tunnel with the released key. Destination filtering is not data-loss
-  prevention: content sent to an allowed host is not inspected. Through an upstream proxy, DNS-based
-  private-address checks are delegated to the proxy.
-- **Per-extension secrecy**: none; every process in the sandbox can read the credential variables.
-- **Key at rest**: with the Secret Service the key rests encrypted in the user's keyring, but the Secret Service
-  has no per-application access control: any process of the user's unlocked desktop session can read LADE's items.
-  The environment and `credentials.env` remain plaintext options; there is no LADE-managed memory-only mode (a
-  variable set only in the service's environment, for example `systemctl --user set-environment`, stays out of
-  files but lives in the user manager). With a usable keyring, the picker shows a provider with no key at all as
-  available until its start is refused, and a locked keyring can delay the synchronous start preflight by up to 5 s.
-- **Credential refresh**: interactive OAuth logins and refresh-token custody are restricted pending the maintainer's decision (see
-  [credential refresh flows](#credential-refresh-flows-restricted)).
-- **Tool network**: `fetch`/undici, the global `WebSocket` and `node:http(s)` clients using the global agents are
-  tunnelled; clients with their own agent or sockets (the `ws` package), raw sockets, other runtimes (Python, curl)
-  and UDP have no network at all (not a bypass, a functional limitation).
-- **Worker output**: frames are schema-validated; content of valid frames (activity text) is untrusted and not
-  otherwise filtered.
-- **Terminal quotas**: without delegation the terminal gets the per-process `prlimit` values and its own
-  `RLIMIT_NPROC` budget (root: not enforced), not an aggregate per-Objective budget. With delegation the terminal
-  shares the Objective's cgroup limits with the agent. IMP-013 adds **counting** across Objectives in the
-  service (`--max-workers`, `--max-terminals`, a free-space reserve on the state filesystem that refuses new
-  writers; see [service.md](service.md#aggregate-limits-and-storage-pressure-imp-013)) — that bounds how many
-  sandboxes exist, not what each may consume.
-- **Terminal and agent write concurrently** while the Objective is active: the terminal is a second writer of the
-  worktree until a freeze excludes both. Changes a terminal makes appear in the Change Set like the agent's (and
-  count toward the writable-storage budget).
-- **Terminal output** is untrusted bytes shown as text; escape sequences are interpreted by the client's minimal
-  VT parser only (no clipboard, title or hyperlink effects).

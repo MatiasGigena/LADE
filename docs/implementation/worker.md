@@ -3,6 +3,7 @@
 `packages/pi-worker/src/worker.ts` is the per-Objective Agent Session process. It drives a real pi `AgentSession`
 through the pinned `@earendil-works/pi-coding-agent@1.11.0` SDK (root exports only, no patches) and speaks the
 [worker protocol](protocol-v1.md#service--worker-worker-schemajson-jsonl) as LF-delimited JSON on stdin/stdout.
+What it leaves out is listed in [limitations.md](limitations.md#agent-sessions-pi-compatibility-subset).
 
 ## Launch
 
@@ -59,7 +60,7 @@ error), plus per-kind aliases of the generated bodies.
 
 | Inbound | Worker action |
 | --- | --- |
-| `worker.start` | Open the given `session_file` when it exists (it takes precedence over `resume`; the service sends one only with `resume:true`, and one outside `<session_dir>/sessions/` fails with `startup_failed`), otherwise create (`resume:false`) or reopen the most recent session in `<session_dir>/sessions` (`resume:true`) for the pi session with the optional `thinking` level and `resources` snapshot, then `worker.ready {pi_session_id, session_file}`, `session.changed {reason:"start", generation:"1"}` and `resources.loaded`. |
+| `worker.start` | Open the given `session_file` when it exists (it takes precedence over `resume`; the service sends one only with `resume:true`, and one outside `<session_dir>/sessions/` fails with `startup_failed`), otherwise create (`resume:false`) or reopen the most recent session in `<session_dir>/sessions` (`resume:true`; a new one when there is none) for the pi session with the optional `thinking` level and `resources` snapshot, then `worker.ready {pi_session_id, session_file}`, `session.changed {reason:"start", generation:"1"}` and `resources.loaded`. |
 | `input.deliver` | `input.received {input_id}` first, then deliver by mode (below). |
 | `session.abort` | Cancels inputs not yet accepted (closing their dialogs), `clearQueue()` (reported as a `system` item "Queue cleared" with counts only), then `abort()`, which also stops compaction and retries; waits until the session is idle. |
 | `session.command {command_id, command}` | One session operation (`tree`, `navigate`, `fork`, `import`, `export`, `compact`, `reload`, `configure`), answered by `session.result {command_id, ok, message?, entries?, leaf_id?, truncated?}`. Not awaited by the read loop (an operation can wait for a dialog); a second command while one runs fails at once. Operations that change the session need an idle session. |
@@ -260,29 +261,3 @@ cannot add a second copy with transitive versions outside the upstream lock.
 rejects a bare `@earendil-works/pi-ai` import anywhere in the worker. The path depends on npm hoisting
 pi-ai to the top level, which the lockfile pins and `test/worker-deps.test.ts` checks; an SDK upgrade
 must re-run that test.
-
-## Limitations (v1)
-
-- **Resources only from the LADE profile snapshot**: themes, `SYSTEM.md`/`APPEND_SYSTEM.md`,
-  packages, `settings.json` and the repository's `.pi/` are never loaded; see
-  [pi-compatibility.md](pi-compatibility.md) for the full inventory.
-- **Terminal-only extension UI** fails explicitly (`custom()`, editor control) or is ignored
-  (status, widgets); approved extensions run with the worker's authority in the sandbox.
-- **Durability**: inherited from pi — no session file before the first user message; no fsync.
-  `resume:true` whose `session_file` is missing reopens the newest session in `<session_dir>/sessions`, or
-  starts a new one when there is none. The service records the reported `pi_session_id` without comparing it
-  with the earlier one and sends no notice.
-- **pi session ids are UUIDv7-shaped** strings chosen by pi, not UUIDv4, so the worker schema types
-  `pi_session_id` as a bounded string.
-- **Network coverage**: undici/global `fetch` traffic and `node:http(s)` clients that use the global
-  agents are routed through the gateway (`src/worker/gateway.ts`). SDKs that bring their own agent
-  (or `agent: false`), raw sockets and other runtimes have no network in the sandbox. TLS through the
-  real gateway is tested against a local origin with a test-generated certificate, for both `fetch`
-  and `node:https` (`supervision_gateway.rs::worker_https_and_wss_reach_a_local_tls_origin_through_the_gateway`, skipped
-  without openssl), and the worker's own tunnel for `fetch`, `node:https` and `wss` in `test/worker-gateway.test.ts`.
-- **Tool output isolation**: pi's `bash` tool spawns children with piped stdout, but nothing in the
-  worker stops a hostile process from writing to the worker's inherited fd 1 via `/proc`; the
-  service must treat every frame as untrusted (it does: closed schema validation).
-- **Install scripts**: installed with `--ignore-scripts`; the reasoning per package is in
-  [build.md](build.md#worker-dependencies-and-install-scripts). None of the skipped scripts is needed.
-- **Images** are not part of the §4.2 input body; tool images appear as `[image]` in activity text.

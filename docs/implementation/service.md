@@ -3,7 +3,8 @@
 `laded` is the authoritative System Layer process: it owns product identities, the product store, Objective
 lifecycles, Git mutations, worker supervision and client admission. It implements the domain rules in `lade-core`, the wire contract in [protocol-v1.md](protocol-v1.md), the adapters in
 `lade-system::adapters` and the launcher contract in `lade-system::supervision` (see [execution-safety.md](execution-safety.md)).
-Source: `crates/lade-system/src/{bin/laded.rs,service,storage,transport}`.
+Source: `crates/lade-system/src/{bin/laded.rs,service,storage,transport}`. Known gaps are listed in
+[limitations.md](limitations.md#service-durability-and-recovery).
 
 ```sh
 laded --version
@@ -635,24 +636,3 @@ the host and else in the unsandboxed test launcher. Tests of the sandbox itself,
 (`service_crash.rs`, which runs the `laded` binary) are skipped without bubblewrap (see
 [build.md](build.md#executables)). `tests/load.rs` (ignored; run by `scripts/load`) holds the canonical load, launch
 and soak procedures. The evidence per requirement is in [acceptance-status.md](acceptance-status.md).
-
-## Known gaps
-
-- Diagnostics bounds (4 × 1 MiB, 2,048-byte lines) and the redaction rules are proposals pending the maintainer's approval;
-  a secret in an unusual shape can pass redaction. Lines written to stderr while the log file is unavailable
-  (state directory not yet created) reach only the journal.
-
-- The working-basis Change Set compares against the current target commit; if the target moved after the start
-  commit, target-side changes appear as reverted until a candidate is frozen (candidates merge onto the target).
-- The lease refusal is a `service.notice` event (the protocol has no request to reply to).
-- `SIGTERM` is not handled gracefully; recovery on the next start is the contract. Graceful stops go through
-  `service.stop` (Exit, logout with a running client).
-- A terminal needs an existing worktree: an Objective that never ran its agent has none (no provisioning from
-  `terminal.open`).
-- Files above 1 GiB cannot be inspected (`unsupported_content`); a chunk of a large text file that is not UTF-8
-  is refused rather than shown with a gap.
-- Search byte ranges are omitted for matched files above 16 MiB (line and column remain), and case-insensitive
-  matching folds ASCII only (Git runs with `LC_ALL=C`).
-- Filtered/LFS content is detected and labelled but not supported: raw working-tree bytes are compared and would
-  be committed unfiltered; integrating into a checked-out target whose filtered files differ from their raw blobs
-  is refused as dirty.
