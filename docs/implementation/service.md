@@ -171,8 +171,8 @@ lease is held — sends one `service.notice {level: error, code: "lease_held"}` 
 link. The lease frees when its link closes; the next client re-queries `snapshot`.
 
 After admission, frames are decoded with `decode_client_frame`: a schema-invalid request with a readable
-`request_id` is answered `invalid_request` and the link stays; any other decode failure, a second `hello`, `auth`
-or `chunk.*` closes it. Each link has a reader thread and a writer thread fed by a bounded queue (256 frames /
+`request_id` is answered `invalid_request` and the link stays; any other decode failure, a second `hello`
+or `auth` closes it. Each link has a reader thread and a writer thread fed by a bounded queue (256 frames /
 8 MiB). The service never blocks on a client: on overflow the queue is discarded, a `service.notice
 {code: "link_overflow"}` is sent and the link closes; the client resyncs from `snapshot`. A frame write that
 makes no progress for 10 s (`WRITE_STALL_TIMEOUT`, a client that stopped reading) ends the link too, so a stalled

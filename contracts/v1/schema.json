@@ -1011,17 +1011,6 @@
         "message": {"$ref": "#/$defs/ShortText"}
       }
     },
-    "Scope": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["workspace_id", "objective_id", "session_id", "association_revision"],
-      "properties": {
-        "workspace_id": {"$ref": "#/$defs/Id"},
-        "objective_id": {"$ref": "#/$defs/Id"},
-        "session_id": {"$ref": "#/$defs/Id"},
-        "association_revision": {"$ref": "#/$defs/Counter"}
-      }
-    },
     "TerminalMode": {"enum": ["read_write", "read_only"]},
     "TerminalOpenCommand": {
       "type": "object",
@@ -3780,43 +3769,7 @@
         },
         {"$ref": "#/$defs/Request"},
         {"$ref": "#/$defs/Reply"},
-        {"$ref": "#/$defs/Event"},
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["kind", "transfer_id", "owner", "execution_generation", "total_bytes", "sha256"],
-          "properties": {
-            "kind": {"const": "chunk.start"},
-            "transfer_id": {"$ref": "#/$defs/Id"},
-            "owner": {"$ref": "#/$defs/Scope"},
-            "execution_generation": {"$ref": "#/$defs/Counter"},
-            "total_bytes": {"$ref": "#/$defs/Counter"},
-            "sha256": {"$ref": "#/$defs/Digest"}
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["kind", "transfer_id", "index", "hex"],
-          "properties": {
-            "kind": {"const": "chunk.data"},
-            "transfer_id": {"$ref": "#/$defs/Id"},
-            "index": {"$ref": "#/$defs/Counter"},
-            "hex": {"type": "string", "format": "chunk-hex"}
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["kind", "transfer_id"],
-          "properties": {"kind": {"const": "chunk.end"}, "transfer_id": {"$ref": "#/$defs/Id"}}
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["kind", "transfer_id"],
-          "properties": {"kind": {"const": "chunk.cancel"}, "transfer_id": {"$ref": "#/$defs/Id"}}
-        }
+        {"$ref": "#/$defs/Event"}
       ]
     }
   }

@@ -7,8 +7,6 @@ export const VERSION = 1;
 
 export const BUNDLE = "0.2.0";
 
-export const MAX_CHUNK = 64 * 1024;
-
 export const MAX_ITEM_TEXT_BYTES = 192 * 1024;
 
 const MAX_PATH_BYTES = 4096;
@@ -61,8 +59,6 @@ const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 const SHA1_HEX = /^[0-9a-f]{40}$/;
 
-const HEX = /^[0-9a-f]+$/;
-
 function decimal(value: string): bigint | undefined {
   return DECIMAL.test(value) && BigInt(value) <= U64_MAX ? BigInt(value) : undefined;
 }
@@ -96,10 +92,6 @@ function pathBytes(value: string): boolean {
   return bytes.toString("base64") === value && bytes.length >= 1 && bytes.length <= MAX_PATH_BYTES;
 }
 
-function chunkHex(value: string): boolean {
-  return value.length > 0 && value.length <= 2 * MAX_CHUNK && value.length % 2 === 0 && HEX.test(value);
-}
-
 const FORMATS = new Map<string, (value: string) => boolean>([
   ["uuid-v4", value => UUID_V4.test(value)],
   ["u64", value => decimal(value) !== undefined],
@@ -108,7 +100,6 @@ const FORMATS = new Map<string, (value: string) => boolean>([
   ["sha256", value => SHA256_HEX.test(value)],
   ["capability", value => SHA256_HEX.test(value)],
   ["git-sha1", value => SHA1_HEX.test(value)],
-  ["chunk-hex", chunkHex],
   ["timestamp", timestamp],
   ["path-b64", pathBytes],
 ]);

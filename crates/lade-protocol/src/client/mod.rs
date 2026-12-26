@@ -51,7 +51,7 @@ pub use commands::{
     OperationGetQuery, ReviewApproveCommand, ReviewIntegrateCommand, ReviewVerifyCommand,
     SearchQuery, ServiceStopCommand, SettingsUpdateCommand, WorkspaceOpenCommand,
 };
-pub use envelope::{ClientBody, ClientEnvelope, Scope};
+pub use envelope::{ClientBody, ClientEnvelope};
 pub use event::{ActivityAppended, ActivityDelta, EventFrame, ServiceNotice, WorktreeChanged};
 pub use feedback::{Draft, DraftRevision, InputSummary};
 pub use inspection::{

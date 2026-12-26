@@ -203,8 +203,6 @@ export type NoticeCode = "lease_held" | "link_overflow" | "recovery" | "executio
 
 export type ServiceNotice = { "level": "info" | "warning" | "error"; "code": NoticeCode; "message": ShortText };
 
-export type Scope = { "workspace_id": Id; "objective_id": Id; "session_id": Id; "association_revision": Counter };
-
 export type TerminalMode = "read_write" | "read_only";
 
 export type TerminalOpenCommand = { "objective_id": Id; "cols": Counter; "rows": Counter };
@@ -279,7 +277,7 @@ export type Outcome = { "name": "workspace.open"; "result": { "status": "ok"; "d
 
 export type Event = { "kind": "event"; "service_epoch": Id; "sequence": Counter; "name": "objective.changed"; "payload": ObjectiveSummary } | { "kind": "event"; "service_epoch": Id; "sequence": Counter; "name": "objective.detail"; "payload": ObjectiveDetail } | { "kind": "event"; "service_epoch": Id; "sequence": Counter; "name": "activity.appended"; "payload": ActivityAppended } | { "kind": "event"; "service_epoch": Id; "sequence": Counter; "name": "activity.delta"; "payload": ActivityDelta } | { "kind": "event"; "service_epoch": Id; "sequence": Counter; "name": "draft.changed"; "payload": Draft } | { "kind": "event"; "service_epoch": Id; "sequence": Counter; "name": "input.changed"; "payload": InputSummary } | { "kind": "event"; "service_epoch": Id; "sequence": Counter; "name": "worktree.changed"; "payload": WorktreeChanged } | { "kind": "event"; "service_epoch": Id; "sequence": Counter; "name": "verification.changed"; "payload": VerificationSummary } | { "kind": "event"; "service_epoch": Id; "sequence": Counter; "name": "service.notice"; "payload": ServiceNotice } | { "kind": "event"; "service_epoch": Id; "sequence": Counter; "name": "terminal.output"; "payload": TerminalOutput } | { "kind": "event"; "service_epoch": Id; "sequence": Counter; "name": "terminal.closed"; "payload": TerminalClosed } | { "kind": "event"; "service_epoch": Id; "sequence": Counter; "name": "session.changed"; "payload": SessionState } | { "kind": "event"; "service_epoch": Id; "sequence": Counter; "name": "ui.request"; "payload": UiRequest } | { "kind": "event"; "service_epoch": Id; "sequence": Counter; "name": "ui.closed"; "payload": UiClosed } | { "kind": "event"; "service_epoch": Id; "sequence": Counter; "name": "resources.changed"; "payload": ResourceInventory };
 
-export type Body = { "kind": "hello" } | { "kind": "auth"; "capability": Capability } | { "kind": "welcome"; "service_epoch": Id; "lease_id": Id } | Request | Reply | Event | { "kind": "chunk.start"; "transfer_id": Id; "owner": Scope; "execution_generation": Counter; "total_bytes": Counter; "sha256": Digest } | { "kind": "chunk.data"; "transfer_id": Id; "index": Counter; "hex": string } | { "kind": "chunk.end"; "transfer_id": Id } | { "kind": "chunk.cancel"; "transfer_id": Id };
+export type Body = { "kind": "hello" } | { "kind": "auth"; "capability": Capability } | { "kind": "welcome"; "service_epoch": Id; "lease_id": Id } | Request | Reply | Event;
 
 export type WorkerErrorCode = "startup_failed" | "session_failed" | "provider_failed" | "delivery_failed" | "protocol_violation" | "limit_reached" | "internal";
 

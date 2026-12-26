@@ -16,7 +16,7 @@ export type JsonValue = null | boolean | number | string | JsonValue[] | JsonObj
  * Rejection codes of the bounded parser, the frame codecs and the conformance corpus (`contracts/v1/fixtures.json`);
  * the same wire codes as the Rust `lade_protocol::WireError`.
  */
-export type WireCode = "closed" | "truncated_frame" | "frame_size" | "invalid_utf8" | "invalid_json" | "duplicate_key" | "invalid_schema" | "version_mismatch" | "limit_reached" | "stale_execution" | "chunk_order" | "chunk_length" | "chunk_checksum";
+export type WireCode = "closed" | "truncated_frame" | "frame_size" | "invalid_utf8" | "invalid_json" | "duplicate_key" | "invalid_schema" | "version_mismatch" | "limit_reached";
 
 export class WireError extends Error {
   readonly name = "WireError";

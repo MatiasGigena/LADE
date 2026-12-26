@@ -29,19 +29,19 @@ The implementation driver produces evidence; the maintainer approves consequenti
 
 These decisions make the first increment concrete. They are **implementation proposals for review**, not assertions about existing code. IMP-001 ratifies the wire envelope and toolchain; each storage/security/Git increment ratifies its bounded protocol before effects.
 
-The foundational DTO/schema, framing, identities and decoded/chunk bounds are defined in the [wire contract](protocol-v1.md), with [build commands](build.md) and [service admission](service.md#admission-transport). Independent wire/security sign-off remains pending. `contracts/v1/schema.json` specifies the actual envelope. Current implementation coverage and remaining gates are recorded in [acceptance status](acceptance-status.md).
+The foundational DTO/schema, framing, identities and decoded bounds are defined in the [wire contract](protocol-v1.md), with [build commands](build.md) and [service admission](service.md#admission-transport). Independent wire/security sign-off remains pending. `contracts/v1/schema.json` specifies the actual envelope. Current implementation coverage and remaining gates are recorded in [acceptance status](acceptance-status.md).
 
 ### 3.1 Identity and command envelope
 
 Propose protocol major version 1. Use opaque typed IDs with explicit validation; UUIDv4 is the proposed generated-ID representation. Carry integer revisions/sequence values as bounded decimal strings across Rust/TypeScript to avoid numeric precision loss. Do not encode authorization in an ID. Git identities carry the repository object-format algorithm and complete object ID; do not assume every repository uses SHA-1.
 
-Client frames: four-byte unsigned big-endian UTF-8 JSON body length, followed by exactly that body. Worker frames: one UTF-8 JSON object per byte LF. Escape embedded newlines; do not split JSONL on Unicode U+2028/U+2029. Both instantiate the already accepted 1 MiB encoded-body cap. Reserve control capacity and apply the canonical frame, queue and replay limits **before** unbounded allocation. Define bounded JSON depth/collections/strings and finite chunk reassembly in IMP-001; an encoded-size check alone is insufficient.
+Client frames: four-byte unsigned big-endian UTF-8 JSON body length, followed by exactly that body. Worker frames: one UTF-8 JSON object per byte LF. Escape embedded newlines; do not split JSONL on Unicode U+2028/U+2029. Both instantiate the already accepted 1 MiB encoded-body cap. Reserve control capacity and apply the canonical frame, queue and replay limits **before** unbounded allocation. Define bounded JSON depth/collections/strings in IMP-001; an encoded-size check alone is insufficient.
 
 The service derives caller authority from the admitted channel, never a payload `actor`, `role` or `approved` field. Service/association/execution generations reject stale requests but are not secrets. A separate authenticated connection/control capability protocol must prevent workers from impersonating the single controlling client.
 
 Response families: rejection with typed reason; durable acceptance with input/operation identity; query result; ordered state/event projection. Operation completion is a separate result. After lost acknowledgement query `operation.get`; do not submit the action as a new operation to make the error disappear. Matching duplicate operation/payload returns the original input outcome; mismatched reuse rejects.
 
-Large logical pi messages/images/tool results are chunked or referenced through authorized artifacts, not truncated to 1 MiB. Pin correlation, order, checksum/length, ownership, cancellation and reassembly bounds. Streaming visual projections may be coalesced; accepted input, evidence, protected transitions and pi semantics may not be silently dropped. A slow client resynchronizes from a snapshot and paged history; a worker has a bounded drain/spool or explicit failure path, never unbounded disk buffering.
+Large logical pi messages/images/tool results are paged or referenced through authorized artifacts, not truncated to 1 MiB; no single payload is split over several frames. Streaming visual projections may be coalesced; accepted input, evidence, protected transitions and pi semantics may not be silently dropped. A slow client resynchronizes from a snapshot and paged history; a worker has a bounded drain/spool or explicit failure path, never unbounded disk buffering.
 
 ### 3.2 Exact inspection and drafts
 
@@ -115,7 +115,7 @@ The fields below, this spec's common Definition of Done and the linked A-rows fo
 
 **Outcome:** the selected native/Rust/Node arrangement can build from pinned inputs, with machine-checkable dependency boundaries and protocol fixtures before runtime features.
 
-**Scope:** review the four-crate layout and proposed Rust/gtk4-rs client; pin supported compiler/native/runtime/dependency set on Mint; preserve the narrow pi fork/patch manifest. Establish command/response/event DTOs, framing, identity validation, admission design, decoded/chunk bounds and error fixtures. Add build/test commands, locked manifests and architecture checks. No provider calls, shell tools or user-repository writes.
+**Scope:** review the four-crate layout and proposed Rust/gtk4-rs client; pin supported compiler/native/runtime/dependency set on Mint; preserve the narrow pi fork/patch manifest. Establish command/response/event DTOs, framing, identity validation, admission design, decoded bounds and error fixtures. Add build/test commands, locked manifests and architecture checks. No provider calls, shell tools or user-repository writes.
 
 **Acceptance:** clean checkout builds the minimal native shell and service entry points; the client cannot depend on service/storage; domain tests need neither GTK nor SQLite. Rust/TypeScript fixtures agree on valid/invalid frames, Unicode, partial reads and oversized/deep input; service tests cover duplicate requests. Exact version mismatches reject before commands. Wire/security reviewers sign off the controlling-client versus worker admission design; a UI role field is insufficient.
 

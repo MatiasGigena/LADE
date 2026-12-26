@@ -7,12 +7,11 @@ import { decodeWorkerFrame } from "../src/worker/contract.ts";
 import { decode } from "./reference/protocol.ts";
 import { decoder, encode, encodeWorker, framed } from "./reference/framing.ts";
 import type { Framing } from "./reference/framing.ts";
-import { Reassembler } from "./reference/chunks.ts";
 import type { Envelope, WorkerEnvelope } from "../src/dto.ts";
 
-interface Source { value?: unknown; text?: string; hex?: string; depth?: number; array?: number; string?: number; nodes?: boolean; padding?: number; steps?: unknown[] }
+interface Source { value?: unknown; text?: string; hex?: string; depth?: number; array?: number; string?: number; nodes?: boolean; padding?: number }
 
-interface Fixture { id: string; mode: string; source: Source; expected: string; framing?: string; contract?: string; owner?: unknown; generation?: string; output_hex?: string }
+interface Fixture { id: string; mode: string; source: Source; expected: string; framing?: string; contract?: string }
 
 interface Codec<Frame> { decode: (bytes: Uint8Array) => Frame; encode: (frame: Frame, framing: Framing) => Buffer; valid: Buffer }
 
@@ -62,25 +61,6 @@ function outcome(action: () => void): Outcome {
 function transportFraming(fixture: Fixture): Framing {
   if (fixture.framing === "client" || fixture.framing === "worker") return fixture.framing;
   throw new Error("missing fixture framing");
-}
-
-function reassemblyContext(fixture: Fixture) {
-  const envelope = decode(Buffer.from(JSON.stringify({
-    protocol: 1,
-    bundle: BUNDLE,
-    body: {
-      kind: "chunk.start",
-      transfer_id: "00000000-0000-4000-8000-000000000000",
-      owner: fixture.owner,
-      execution_generation: fixture.generation,
-      total_bytes: "1",
-      sha256: "0".repeat(64),
-    },
-  })));
-
-  if (envelope.body.kind !== "chunk.start") throw new Error("invalid reassembly context");
-
-  return { owner: envelope.body.owner, generation: envelope.body.execution_generation };
 }
 
 function stream<Frame>(codec: Codec<Frame>, bytes: Buffer, framing: Framing, stride: number, expectedCount: number): Outcome {
@@ -148,33 +128,10 @@ function transportMode(c: Fixture): void {
   if (result !== "ok") throw new WireError(result);
 }
 
-function chunksMode(c: Fixture): void {
-  const context = reassemblyContext(c);
-  const chunks = new Reassembler(context.owner, context.generation);
-  const output: Buffer[] = [];
-
-  for (const step of c.source.steps ?? []) {
-    const message = decode(Buffer.from(JSON.stringify(step)));
-
-    try {
-      const bytes = chunks.accept(message.body);
-
-      if (bytes) output.push(bytes);
-    } catch (error) {
-      assert.throws(() => chunks.accept(message.body), { code: "closed" });
-      throw error;
-    }
-  }
-
-  assert.equal(Buffer.concat(output).toString("hex"), c.output_hex);
-  chunks.close();
-}
-
 const MODES = new Map<string, (c: Fixture) => void>([
   ["json", c => { boundedJson(source(c.source)); }],
   ["frame", frameMode],
   ["transport", transportMode],
-  ["chunks", chunksMode],
 ]);
 
 export function run(c: Fixture): Outcome {

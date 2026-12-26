@@ -7,7 +7,6 @@ invalid case states the exact rejection both codecs must produce.
 """
 import base64
 import copy
-import hashlib
 import json
 from pathlib import Path
 import sys
@@ -18,11 +17,10 @@ schemas = {name: json.loads((root / f'contracts/v1/{file}').read_text())
 BUNDLE = schemas['client']['properties']['bundle']['const']
 assert BUNDLE == schemas['worker']['properties']['bundle']['const']
 uid = lambda n: f'00000000-0000-4000-8000-{n:012x}'
-scope = dict(workspace_id=uid(1), objective_id=uid(2), session_id=uid(3), association_revision='3')
 PATH_BYTES = b'src/\xff\xfename\n.rs'
 SAMPLES = {
     'uuid-v4': None, 'u64': '7', 'page-limit': '50', 'read-limit': '65536', 'sha256': 'ab' * 32,
-    'capability': '0123456789abcdef' * 4, 'git-sha1': '1234567890' * 4, 'chunk-hex': '61',
+    'capability': '0123456789abcdef' * 4, 'git-sha1': '1234567890' * 4,
     'timestamp': '2026-10-10T12:34:56.789Z', 'path-b64': base64.b64encode(PATH_BYTES).decode(),
 }
 ids = iter(range(100, 1 << 40))
@@ -366,54 +364,19 @@ frame('worker-item-separators', dict(item, text='a b c\nd'), contract='worke
 case('worker-wrong-bundle', 'frame', val(dict(abort, bundle='0.1.0-imp001')), 'version_mismatch', contract='worker')
 case('worker-numeric-protocol-string', 'frame', val(dict(abort, protocol='1')), 'version_mismatch', contract='worker')
 
-payload = 'á\r\n😀  '.encode()
-start = dict(kind='chunk.start', transfer_id=uid(9), owner=scope, execution_generation='4', total_bytes=str(len(payload)),
-             sha256=hashlib.sha256(payload).hexdigest())
-data = dict(kind='chunk.data', transfer_id=uid(9), index='0', hex=payload.hex())
-end = dict(kind='chunk.end', transfer_id=uid(9))
-cancel = dict(kind='chunk.cancel', transfer_id=uid(9))
-for name, body in [('start', start), ('data', data), ('end', end), ('cancel', cancel)]:
-    frame('chunk-dto-' + name, body)
-for name, replacement in [('object', {}), ('object-array', [{}]), ('array', []), ('null', None), ('boolean', True),
-                          ('number', 7)]:
-    frame('transfer-id-' + name, dict(end, transfer_id=replacement), 'invalid_schema')
 for name, original, path in [
         ('request-id', envelope(command), ['body', 'request_id']),
         ('operation-id', envelope(command), ['body', 'operation_id']),
         ('draft-revision', envelope(command), ['body', 'payload', 'expected_revision']),
         ('sequence', envelope(changed), ['body', 'sequence']),
-        ('execution-generation', envelope(start), ['body', 'execution_generation']),
-        ('total-bytes', envelope(start), ['body', 'total_bytes']),
-        ('digest', envelope(start), ['body', 'sha256']),
-        ('chunk-index', envelope(data), ['body', 'index']),
-        ('chunk-hex', envelope(data), ['body', 'hex']),
         ('worker-input-id', envelope(deliver), ['body', 'input_id'])]:
     for kind, replacement in [('object', {}), ('object-array', [{}])]:
         case(name + '-' + kind, 'frame', val(edit(original, path, replacement)), 'invalid_schema',
              contract='worker' if name.startswith('worker') else 'client')
 for name, replacement in [('string', '0.1.0'), ('object', {}), ('object-array', [{}])]:
-    v = envelope(dict(end, transfer_id={}))
+    v = envelope(dict(kind='hello', unexpected=True))
     v['bundle'] = replacement
-    case('bundle-' + name + '-invalid-transfer', 'frame', val(v), 'version_mismatch', contract='client')
-for name, steps, expected in [
-        ('chunk-roundtrip', [start, data, end], 'ok'), ('chunk-cancel', [start, cancel], 'ok'),
-        ('chunk-unstarted', [data], 'chunk_order'), ('chunk-repeat-start', [start, start], 'chunk_order'),
-        ('chunk-after-cancel', [start, cancel, data], 'chunk_order'), ('chunk-early-end', [start, end], 'chunk_length'),
-        ('chunk-bad-digest', [dict(start, sha256='0' * 64), data, end], 'chunk_checksum'),
-        ('chunk-out-of-order', [start, dict(data, index='1')], 'chunk_order'),
-        ('chunk-length-over', [dict(start, total_bytes='1'), data], 'limit_reached'),
-        ('chunk-size-over', [dict(start, total_bytes='8388609')], 'limit_reached'),
-        ('chunk-empty', [dict(start, total_bytes='0')], 'limit_reached'),
-        ('chunk-stale-generation', [dict(start, execution_generation='5')], 'stale_execution'),
-        ('chunk-wrong-owner', [dict(start, owner=dict(scope, objective_id=uid(99)))], 'stale_execution'),
-        ('chunk-transfer-count', [start, dict(start, transfer_id=uid(10)), dict(start, transfer_id=uid(11))],
-         'limit_reached')]:
-    case(name, 'chunks', dict(steps=[envelope(s) for s in steps]), expected, owner=scope, generation='4',
-         output_hex=payload.hex() if name == 'chunk-roundtrip' else '')
-frame('chunk-over-limit', dict(data, hex='aa' * 65537), 'invalid_schema')
-frame('chunk-at-limit', dict(data, hex='aa' * 65536))
-frame('chunk-invalid-hex', dict(data, hex='AA'), 'invalid_schema')
-frame('chunk-odd-hex', dict(data, hex='a'), 'invalid_schema')
+    case('bundle-' + name + '-invalid-body', 'frame', val(v), 'version_mismatch', contract='client')
 
 output = '[\n' + ',\n'.join(json.dumps(c, ensure_ascii=False) for c in corpus) + '\n]\n'
 path = root / 'contracts/v1/fixtures.json'

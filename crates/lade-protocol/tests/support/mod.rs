@@ -1,6 +1,6 @@
 use lade_protocol::{
-    ClientEnvelope, FrameIoError, FrameReader, Framing, Message, Reassembler, WireError,
-    WorkerEnvelope, bounded_json, client::Scope, encode, types::Counter,
+    ClientEnvelope, FrameIoError, FrameReader, Framing, Message, WireError, WorkerEnvelope,
+    bounded_json, encode,
 };
 use serde_json::{Value, json};
 use std::{fmt::Debug, io::Read};
@@ -145,37 +145,6 @@ fn transport_case<M: Message + PartialEq + Debug>(
     outcome.unwrap()
 }
 
-/// Feeds a chunk fixture's steps to one reassembler and checks the reassembled bytes; after a
-/// refusal the reassembler stays closed.
-fn chunks_case(case: &Value) -> Result<(), WireError> {
-    let owner: Scope = serde_json::from_value(case["owner"].clone()).unwrap();
-    let generation: Counter = serde_json::from_value(case["generation"].clone()).unwrap();
-    let mut chunks = Reassembler::new(owner, generation);
-    let mut output = Vec::new();
-    for frame in steps(case) {
-        let body = frame?.body;
-        match chunks.accept(&body) {
-            Ok(Some(bytes)) => output.extend(bytes),
-            Ok(None) => (),
-            Err(error) => {
-                assert_eq!(chunks.accept(&body), Err(WireError::Closed));
-                return Err(error);
-            }
-        }
-    }
-    assert_eq!(output, unhex(case["output_hex"].as_str().unwrap()));
-    chunks.close();
-    Ok(())
-}
-
-fn steps(case: &Value) -> impl Iterator<Item = Result<ClientEnvelope, WireError>> {
-    case["source"]["steps"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|step| ClientEnvelope::decode(&serde_json::to_vec(step).unwrap()))
-}
-
 pub fn run(case: &Value) -> Result<(), WireError> {
     let worker = case["contract"] == "worker";
     let framing = if case["framing"] == "client" {
@@ -191,7 +160,6 @@ pub fn run(case: &Value) -> Result<(), WireError> {
             transport_case::<WorkerEnvelope>(&source(&case["source"]), framing)
         }
         "transport" => transport_case::<ClientEnvelope>(&source(&case["source"]), framing),
-        "chunks" => chunks_case(case),
         _ => panic!("unknown fixture mode"),
     }
 }

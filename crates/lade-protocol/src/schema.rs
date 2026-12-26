@@ -1,4 +1,4 @@
-use crate::{MAX_CHUNK, WireError};
+use crate::WireError;
 use serde_json::Value;
 use std::sync::LazyLock;
 
@@ -170,12 +170,6 @@ pub(crate) fn format(s: &str, kind: &str) -> bool {
         "read-limit" => canonical_decimal(s).is_some_and(|n| (1..=262_144).contains(&n)),
         "sha256" | "capability" => s.len() == 64 && s.bytes().all(lower_hex),
         "git-sha1" => s.len() == 40 && s.bytes().all(lower_hex),
-        "chunk-hex" => {
-            !s.is_empty()
-                && s.len() <= MAX_CHUNK * 2
-                && s.len().is_multiple_of(2)
-                && s.bytes().all(lower_hex)
-        }
         "timestamp" => timestamp_parts(s).is_some(),
         "path-b64" => crate::base64::decode(s)
             .is_some_and(|b| (1..=crate::types::MAX_PATH_BYTES).contains(&b.len())),
