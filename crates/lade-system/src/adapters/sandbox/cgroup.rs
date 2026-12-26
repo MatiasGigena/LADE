@@ -374,11 +374,6 @@ impl SandboxCgroups {
     }
 
     #[must_use]
-    pub fn limits(&self) -> CgroupLimits {
-        self.limits
-    }
-
-    #[must_use]
     pub fn delegation(&self) -> &str {
         &self.delegation
     }
@@ -392,8 +387,8 @@ impl SandboxCgroups {
         proved.map_err(CgroupError::NotEnforced)
     }
 
-    /// Creates the leaf `name` under the Objective's group, creating the group with the
-    /// configured limits first.
+    /// Creates the leaf `name` under the Objective's group, creating the group when it
+    /// is missing and applying the configured limits to it first.
     ///
     /// # Errors
     ///
@@ -410,12 +405,11 @@ impl SandboxCgroups {
         let group = self.root.join(objective);
         let path = group.join(name);
         for attempt in 0..2 {
-            match fs::create_dir(&group) {
-                Ok(()) => self.apply_limits(&group)?,
-                Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
-                Err(e) => return Err(e),
-            }
-            match fs::create_dir(&path) {
+            // An existing group may have lost its limits to a failed write, so set them again.
+            let created = mkdir(&group)
+                .and_then(|()| self.apply_limits(&group))
+                .and_then(|()| fs::create_dir(&path));
+            match created {
                 Ok(()) => return Ok(CgroupLeaf { path, group }),
                 Err(e) if e.kind() == ErrorKind::NotFound && attempt == 0 => {}
                 Err(e) => return Err(e),
@@ -491,13 +485,13 @@ fn prove_in(probe: &Path) -> Result<(), String> {
         });
     let deadline = Instant::now() + QUERY_WAIT;
     while released.is_ok()
-        && fork_refusals(probe) == 0
+        && event_count(probe, "pids.events", "max ") == 0
         && matches!(shell.try_wait(), Ok(None))
         && Instant::now() < deadline
     {
         thread::sleep(PROBE_POLL);
     }
-    let refused = fork_refusals(probe);
+    let refused = event_count(probe, "pids.events", "max ");
     let _ = shell.kill();
     let _ = shell.wait();
     released?;
@@ -511,13 +505,14 @@ fn prove_in(probe: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn fork_refusals(group: &Path) -> u64 {
-    fs::read_to_string(group.join("pids.events"))
+/// The count on the line starting with `key` in the events `file` of `group`, or 0.
+fn event_count(group: &Path, file: &str, key: &str) -> u64 {
+    fs::read_to_string(group.join(file))
         .ok()
         .and_then(|events| {
             events
                 .lines()
-                .find_map(|l| l.strip_prefix("max ")?.trim().parse().ok())
+                .find_map(|l| l.strip_prefix(key)?.trim().parse().ok())
         })
         .unwrap_or(0)
 }
@@ -581,14 +576,7 @@ impl CgroupLeaf {
 
     #[must_use]
     pub fn oom_kills(&self) -> u64 {
-        fs::read_to_string(self.path.join("memory.events"))
-            .ok()
-            .and_then(|events| {
-                events
-                    .lines()
-                    .find_map(|l| l.strip_prefix("oom_kill ")?.trim().parse().ok())
-            })
-            .unwrap_or(0)
+        event_count(&self.path, "memory.events", "oom_kill ")
     }
 }
 

@@ -1,9 +1,11 @@
 //! Objectives: their summaries and details, candidates, checks, approvals and the actions
 //! the service offers on them.
 
+use lade_protocol::client::{ApprovalState, CandidateStatus, ExecutionState, VerificationState};
+
 use super::ids::{
-    ApprovalId, CandidateId, GitId, ModelRef, ObjectiveId, RepoPath, SessionId, Timestamp,
-    VerificationId, WorkspaceId,
+    ApprovalId, CandidateId, GitId, ModelRef, ObjectiveId, SessionId, Timestamp, VerificationId,
+    WorkspaceId,
 };
 use super::service::ReportCode;
 use crate::presentation::state::agent_session::ThinkingLevel;
@@ -11,8 +13,6 @@ use crate::presentation::state::agent_session::ThinkingLevel;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Workspace {
     pub id: WorkspaceId,
-    pub path: RepoPath,
-    pub name: String,
     pub default_branch: Option<String>,
     pub branches: Vec<String>,
 }
@@ -51,33 +51,10 @@ impl Lifecycle {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ExecutionState {
-    None,
-    Starting,
-    Running,
-    Idle,
-    Stopping,
-    Cancelled,
-    Failed,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Execution {
     pub state: ExecutionState,
-    pub generation: u64,
     pub reason: Option<String>,
-}
-
-impl Execution {
-    #[cfg(test)]
-    pub fn new(state: ExecutionState, generation: u64) -> Self {
-        Self {
-            state,
-            generation,
-            reason: None,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -175,13 +152,6 @@ pub struct SessionInfo {
     pub thinking: Option<ThinkingLevel>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum CandidateStatus {
-    Current,
-    Historical,
-    Invalidated,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CandidateSummary {
     pub candidate_id: CandidateId,
@@ -192,21 +162,6 @@ pub struct CandidateSummary {
     pub files: u64,
     pub added: u64,
     pub removed: u64,
-    pub created_at: Timestamp,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum VerificationState {
-    Running,
-    Passed,
-    Failed,
-    Interrupted,
-    Error,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Provenance {
-    ServiceObserved,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -221,30 +176,13 @@ pub struct VerificationSummary {
     pub ended_at: Option<Timestamp>,
     pub output_tail: String,
     pub truncated: bool,
-    pub provenance: Provenance,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ApprovalState {
-    Valid,
-    Consumed,
-    Invalidated,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApprovalSummary {
     pub approval_id: ApprovalId,
-    pub candidate_id: CandidateId,
-    pub target_commit: GitId,
     pub override_reason: Option<String>,
     pub state: ApprovalState,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub struct ChangeCounts {
-    pub files: u64,
-    pub added: u64,
-    pub removed: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -322,38 +260,34 @@ pub struct ObjectiveDetail {
     pub candidates: Vec<CandidateSummary>,
     pub approval: Option<ApprovalSummary>,
     pub verifications: Vec<VerificationSummary>,
-    pub change_counts: ChangeCounts,
     pub unsent_drafts: u64,
     pub available_actions: Vec<AvailableAction>,
     pub terminal_open: Option<TerminalOpenAction>,
     pub history_deleted: bool,
 }
 
+/// Maps an offered action's enabled flag and reason to what the window shows.
+fn offered(action: Option<(bool, Option<&str>)>) -> ActionAvailability {
+    match action {
+        None => ActionAvailability::NotOffered,
+        Some((true, _)) => ActionAvailability::Enabled,
+        Some((false, reason)) => ActionAvailability::Disabled {
+            reason: reason
+                .unwrap_or("Unavailable — the service gave no reason")
+                .to_owned(),
+        },
+    }
+}
+
 impl ObjectiveDetail {
     pub fn availability(&self, action: ActionName) -> ActionAvailability {
-        match self.available_actions.iter().find(|a| a.action == action) {
-            None => ActionAvailability::NotOffered,
-            Some(a) if a.enabled => ActionAvailability::Enabled,
-            Some(a) => ActionAvailability::Disabled {
-                reason: a
-                    .reason
-                    .clone()
-                    .unwrap_or_else(|| "Unavailable — the service gave no reason".to_owned()),
-            },
-        }
+        let action = self.available_actions.iter().find(|a| a.action == action);
+        offered(action.map(|a| (a.enabled, a.reason.as_deref())))
     }
 
     pub fn terminal_availability(&self) -> ActionAvailability {
-        match &self.terminal_open {
-            None => ActionAvailability::NotOffered,
-            Some(a) if a.enabled => ActionAvailability::Enabled,
-            Some(a) => ActionAvailability::Disabled {
-                reason: a
-                    .reason
-                    .clone()
-                    .unwrap_or_else(|| "Unavailable — the service gave no reason".to_owned()),
-            },
-        }
+        let action = self.terminal_open.as_ref();
+        offered(action.map(|a| (a.enabled, a.reason.as_deref())))
     }
 
     pub fn terminal_note(&self) -> Option<&str> {

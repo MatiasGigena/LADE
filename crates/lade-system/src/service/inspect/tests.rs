@@ -1,9 +1,10 @@
+use super::pages::chunk_page;
 use super::*;
 use crate::adapters::git;
 use crate::adapters_support;
 use lade_core::domain::ids::GitAlgorithm;
-use lade_protocol::client::{ClientBody, ClientEnvelope, Reply};
-use lade_protocol::types::{Id, PageLimit};
+use lade_protocol::client::{ClientBody, ClientEnvelope, ErrorCode, Reply, Side};
+use lade_protocol::types::{Id, PageLimit, ReadLimit, WirePath};
 
 #[test]
 fn change_lists_with_long_renamed_paths_fit_the_wire_frame() {
@@ -63,6 +64,8 @@ fn change_lists_with_long_renamed_paths_fit_the_wire_frame() {
                 .expect("long paths must yield a bounded change list");
             assert!(!list.files.is_empty());
             assert!(list.truncated);
+            assert!(list.files.len() < MAX_FILES);
+            assert_eq!(list.total_files.value(), MAX_FILES as u64);
             assert_eq!(list.total_added.value(), (MAX_FILES * 2) as u64);
             assert_eq!(list.total_removed.value(), MAX_FILES as u64);
         }
@@ -138,4 +141,39 @@ fn file_search_preserves_non_ascii_query_bytes() {
         "ÉCOLE.rs".as_bytes()
     );
     assert!(!found.truncated);
+}
+
+#[test]
+fn a_chunked_file_that_ends_inside_a_character_is_refused_at_its_end() {
+    let dir = adapters_support::TempDir::new("chunk-truncated-character");
+    let artifacts =
+        ArtifactStore::open(&dir.path().join("artifacts"), &dir.path().join("tmp")).unwrap();
+    let digest = artifacts.put(b"text \xc3\x84 end \xc3").unwrap();
+    let page = |offset: u64, limit: &str| {
+        chunk_page(
+            &artifacts,
+            &digest,
+            &FileReadQuery {
+                objective_id: Id::from_random_bytes([1; 16]),
+                basis: Basis::Working,
+                path: WirePath::from_bytes(b"large.txt".to_vec()).unwrap(),
+                side: Side::New,
+                offset: Counter::new(offset),
+                limit: ReadLimit::parse(limit).unwrap(),
+            },
+            "working",
+        )
+    };
+    let cut = page(0, "6").unwrap();
+    assert_eq!(
+        cut.text.as_deref(),
+        Some("text "),
+        "the next page has the rest"
+    );
+    assert!(!cut.eof);
+    for offset in [5, 12] {
+        let refused = page(offset, "1024").unwrap_err();
+        assert_eq!(refused.code, ErrorCode::UnsupportedContent);
+        assert!(refused.detail.contains("at byte 12"), "{}", refused.detail);
+    }
 }

@@ -3,7 +3,7 @@
 use lade_protocol::client as wire;
 use lade_protocol::types::Counter;
 
-use super::{git_id, model, path, timestamp};
+use super::{git_id, model, timestamp};
 use crate::presentation::state::model as view;
 use crate::transport::agent_session;
 
@@ -21,16 +21,7 @@ pub(super) fn lifecycle(l: wire::Lifecycle) -> view::Lifecycle {
 
 pub(super) fn execution(e: &wire::Execution) -> view::Execution {
     view::Execution {
-        state: match e.state {
-            wire::ExecutionState::None => view::ExecutionState::None,
-            wire::ExecutionState::Starting => view::ExecutionState::Starting,
-            wire::ExecutionState::Running => view::ExecutionState::Running,
-            wire::ExecutionState::Idle => view::ExecutionState::Idle,
-            wire::ExecutionState::Stopping => view::ExecutionState::Stopping,
-            wire::ExecutionState::Cancelled => view::ExecutionState::Cancelled,
-            wire::ExecutionState::Failed => view::ExecutionState::Failed,
-        },
-        generation: e.generation.value(),
+        state: e.state,
         reason: e.reason.clone(),
     }
 }
@@ -92,8 +83,6 @@ pub fn settings(s: &wire::Settings) -> view::Settings {
 pub fn workspace(w: &wire::Workspace) -> view::Workspace {
     view::Workspace {
         id: view::WorkspaceId::new(w.workspace_id.as_str()),
-        path: path(&w.path),
-        name: w.name.clone(),
         default_branch: w.default_branch.clone(),
         branches: w.branches.clone(),
     }
@@ -127,15 +116,10 @@ pub fn candidate(c: &wire::CandidateSummary) -> view::CandidateSummary {
         ordinal: c.ordinal.value(),
         commit: git_id(&c.commit),
         base_target_commit: git_id(&c.base_target_commit),
-        status: match c.status {
-            wire::CandidateStatus::Current => view::CandidateStatus::Current,
-            wire::CandidateStatus::Historical => view::CandidateStatus::Historical,
-            wire::CandidateStatus::Invalidated => view::CandidateStatus::Invalidated,
-        },
+        status: c.status,
         files: c.files.value(),
         added: c.added.value(),
         removed: c.removed.value(),
-        created_at: timestamp(&c.created_at),
     }
 }
 
@@ -145,35 +129,20 @@ pub fn verification(v: &wire::VerificationSummary) -> view::VerificationSummary 
         objective_id: view::ObjectiveId::new(v.objective_id.as_str()),
         candidate_id: view::CandidateId::new(v.candidate_id.as_str()),
         command: v.command.clone(),
-        state: match v.state {
-            wire::VerificationState::Running => view::VerificationState::Running,
-            wire::VerificationState::Passed => view::VerificationState::Passed,
-            wire::VerificationState::Failed => view::VerificationState::Failed,
-            wire::VerificationState::Interrupted => view::VerificationState::Interrupted,
-            wire::VerificationState::Error => view::VerificationState::Error,
-        },
+        state: v.state,
         exit_code: v.exit_code.as_ref().map(Counter::value),
         started_at: timestamp(&v.started_at),
         ended_at: v.ended_at.as_ref().map(timestamp),
         output_tail: v.output_tail.clone(),
         truncated: v.truncated,
-        provenance: match v.provenance {
-            wire::Provenance::ServiceObserved => view::Provenance::ServiceObserved,
-        },
     }
 }
 
 pub fn approval(a: &wire::ApprovalSummary) -> view::ApprovalSummary {
     view::ApprovalSummary {
         approval_id: view::ApprovalId::new(a.approval_id.as_str()),
-        candidate_id: view::CandidateId::new(a.candidate_id.as_str()),
-        target_commit: git_id(&a.target_commit),
         override_reason: a.override_reason.clone(),
-        state: match a.state {
-            wire::ApprovalState::Valid => view::ApprovalState::Valid,
-            wire::ApprovalState::Consumed => view::ApprovalState::Consumed,
-            wire::ApprovalState::Invalidated => view::ApprovalState::Invalidated,
-        },
+        state: a.state,
     }
 }
 
@@ -199,11 +168,6 @@ pub fn detail(d: &wire::ObjectiveDetail) -> view::ObjectiveDetail {
         candidates: d.candidates.iter().map(candidate).collect(),
         approval: d.approval.as_ref().map(approval),
         verifications: d.verifications.iter().map(verification).collect(),
-        change_counts: view::ChangeCounts {
-            files: d.change_counts.files.value(),
-            added: d.change_counts.added.value(),
-            removed: d.change_counts.removed.value(),
-        },
         unsent_drafts: d.unsent_drafts.value(),
         available_actions: d
             .available_actions

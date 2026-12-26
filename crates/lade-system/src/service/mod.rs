@@ -27,7 +27,7 @@ use std::sync::mpsc::{Receiver, SyncSender};
 use std::time::Duration;
 
 use lade_core::DomainError;
-use lade_core::domain::ids::{CandidateId, ObjectiveId, Uuid, VerificationId, WorkspaceId};
+use lade_core::domain::ids::{CandidateId, GitId, ObjectiveId, Uuid, VerificationId, WorkspaceId};
 use lade_core::domain::review::IntegrationPlan;
 use lade_protocol::client::{ErrorCode, Outcome, Rejection, ReplyData, RequestName, Settings};
 use lade_protocol::types::Id;
@@ -35,7 +35,7 @@ use lade_protocol::worker::WorkerResources;
 use rusqlite::Transaction;
 
 use crate::adapters::artifacts::ArtifactStore;
-use crate::adapters::git::{GitError, SquashOutcome};
+use crate::adapters::git::GitError;
 use crate::adapters::profile::ImportReport;
 use crate::adapters::sandbox::{
     STORAGE_CHECK_INTERVAL, SandboxCgroups, SandboxError, SandboxTools, sandbox_available,
@@ -114,7 +114,7 @@ pub(crate) enum Completed {
         ctx: ReqCtx,
         plan: IntegrationPlan,
         journal_id: Uuid,
-        result: Result<SquashOutcome, GitError>,
+        result: Result<GitId, GitError>,
     },
     Cleanup {
         oid: ObjectiveId,
@@ -162,7 +162,6 @@ pub(crate) enum Completed {
     Sandbox {
         result: Result<SandboxTools, SandboxError>,
     },
-    Done,
 }
 
 pub(crate) struct ReqCtx {
@@ -203,8 +202,7 @@ const STORAGE_CHECK_TICKS: u128 = STORAGE_CHECK_INTERVAL.as_millis() / TICK.as_m
 /// records are shared by every capability, while each remaining capability keeps its state in
 /// one field owned by its module.
 pub(crate) struct Service {
-    // Infrastructure, set up by mod.rs and startup.rs; link.rs holds jobs while a request is
-    // dispatched, and the service.stop handler sets `stopping`.
+    // Infrastructure, set up by mod.rs and startup.rs; the service.stop handler sets `stopping`.
     store: Store,
     paths: Paths,
     artifacts: Arc<ArtifactStore>,
@@ -213,7 +211,6 @@ pub(crate) struct Service {
     supervisor_tx: SyncSender<SupervisorEvent>,
     queue_tx: SyncSender<Msg>,
     pools: jobs::Pools,
-    held: Option<Vec<(bool, jobs::Task)>>,
     sandbox: SandboxProbe,
     cgroups: Option<Arc<SandboxCgroups>>,
     limits: ResourceLimits,
@@ -244,6 +241,7 @@ pub(crate) struct Service {
     agent_sessions: agent_session::AgentSessions,         // agent_session/
     terminals: terminal::Terminals,                       // terminal.rs
     integrations: review::Integrations, // review/integrate.rs; targets also by projection/
+    unsaved_checks: Vec<review::FinishedCheck>, // review/mod.rs
     storage: limits::StorageState,      // limits.rs (free space), execution/writable.rs (usage)
 }
 
@@ -304,7 +302,7 @@ impl Service {
             limits: config.limits.clone(),
             recovery_notes: Vec::new(),
             integrations: review::Integrations::default(),
-            held: None,
+            unsaved_checks: Vec::new(),
             storage: limits::StorageState::new(config.storage_limit_bytes),
             cgroups: config.cgroups.clone(),
             test_fixture_provider: config.test_fixture_provider,
@@ -428,16 +426,13 @@ impl Service {
         let task: jobs::Task = Box::new(move || {
             let _ = tx.send(Msg::Job(work()));
         });
-        if let Some(held) = self.held.as_mut() {
-            held.push((verify, task));
-            return;
-        }
         self.pools.submit(verify, task);
     }
 
     pub(crate) fn reap(&self, work: impl FnOnce() + Send + 'static) {
-        if let Some(reaper) = &self.pools.reaper {
-            reaper.submit(work);
+        match &self.pools.reaper {
+            Some(reaper) => reaper.submit(work),
+            None => work(),
         }
     }
 
@@ -447,6 +442,7 @@ impl Service {
         self.pump_terminals();
         if self.ticks.is_multiple_of(10) {
             self.flush_activity();
+            self.save_checks();
             self.check_free_space();
         }
         if u128::from(self.ticks).is_multiple_of(STORAGE_CHECK_TICKS) {

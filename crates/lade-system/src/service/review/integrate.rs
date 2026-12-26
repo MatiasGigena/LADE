@@ -9,12 +9,12 @@ use lade_core::domain::ids::{ApprovalId, GitId, ObjectiveId, Uuid, WorkspaceId};
 use lade_core::domain::review::{IntegrationPlan, InvalidationReason};
 use lade_protocol::client::{Rejection, ReplyData, ReviewIntegrateCommand};
 
-use crate::adapters::git::{GitError, Repository, SquashOutcome, SquashRequest};
+use crate::adapters::git::{GitError, Repository, SquashRequest};
 use crate::fault;
 use crate::service::convert::{domain_rejection, git_rejection, not_found, parse_uuid};
 use crate::service::state::{Busy, ObjState};
 use crate::service::{Completed, Flow, ReqCtx, Service};
-use crate::storage::{self, JournalRow, JournalState, OperationState};
+use crate::storage::{self, JournalRow, JournalState};
 use crate::support::{new_uuid, now_ms, ts_now};
 
 /// Integrations in flight, keyed by workspace and target branch: requests queued behind the
@@ -54,7 +54,7 @@ impl Service {
             Err(rejection) => return self.reject(ctx, rejection),
         };
         let journal = integration_journal(oid, &st, &plan);
-        if let Err(rejection) = self.record_integration_intent(&ctx, &journal) {
+        if let Err(rejection) = self.record_integration_intent(&journal) {
             return self.reject(ctx, rejection);
         }
         fault::point("integrate.intent");
@@ -121,27 +121,10 @@ impl Service {
         }
     }
 
-    /// Journals the integration intent, together with the request's pending operation, before
-    /// the squash runs.
-    fn record_integration_intent(
-        &mut self,
-        ctx: &ReqCtx,
-        journal: &JournalRow,
-    ) -> Result<(), Rejection> {
-        let op = ctx.op.clone();
-        let name = ctx.name;
+    /// Journals the integration intent before the squash runs.
+    fn record_integration_intent(&mut self, journal: &JournalRow) -> Result<(), Rejection> {
         self.commit(None, None, |tx| {
-            storage::insert_journal(tx, journal, now_ms())?;
-            if let Some(op) = &op {
-                storage::record_operation(
-                    tx,
-                    op.key(name),
-                    OperationState::Pending,
-                    None,
-                    now_ms(),
-                )?;
-            }
-            Ok(())
+            storage::insert_journal(tx, journal, now_ms())
         })
     }
 
@@ -180,11 +163,11 @@ impl Service {
         mut ctx: ReqCtx,
         plan: &IntegrationPlan,
         journal_id: Uuid,
-        result: Result<SquashOutcome, GitError>,
+        result: Result<GitId, GitError>,
     ) {
         self.rt(oid).busy = None;
         let outcome = match result {
-            Ok(squash) => self.integration_applied(oid, &mut ctx, plan, journal_id, &squash),
+            Ok(commit) => self.integration_applied(oid, &mut ctx, plan, journal_id, &commit),
             Err(error) => Err(self.integration_refused(oid, journal_id, error)),
         };
         self.finish(ctx, outcome);
@@ -198,7 +181,7 @@ impl Service {
         ctx: &mut ReqCtx,
         plan: &IntegrationPlan,
         journal_id: Uuid,
-        squash: &SquashOutcome,
+        commit: &GitId,
     ) -> Result<ReplyData, Rejection> {
         fault::point("integrate.applied");
         let mut st = self.obj(oid)?.clone();
@@ -209,42 +192,41 @@ impl Service {
         let data = ReplyData::ReviewIntegrate(Box::new(self.fresh_detail(&st)));
         let now = now_ms();
         self.commit_obj_with(Some(ctx), Some(&data), st, |tx| {
-            storage::update_journal(
-                tx,
-                journal_id,
-                JournalState::Done,
-                Some(&squash.commit),
-                None,
-                now,
-            )
+            storage::update_journal(tx, journal_id, JournalState::Done, Some(commit), None, now)
         })?;
         Ok(data)
     }
 
     /// Records a refused squash in the journal, and on the Objective a moved target or a
-    /// checkout conflict, then rejects with the Git error.
+    /// checkout conflict, then rejects with the Git error. When the squash could not be taken back
+    /// off the target, the journal entry stays open for the next start to reconcile.
     fn integration_refused(
         &mut self,
         oid: ObjectiveId,
         journal_id: Uuid,
         error: GitError,
     ) -> Rejection {
-        let now = now_ms();
-        let journaled = self.commit(None, None, |tx| {
-            storage::update_journal(
-                tx,
-                journal_id,
-                JournalState::Failed,
-                None,
-                Some(error.code()),
-                now,
-            )
-        });
-        Self::persisted("the failed integration journal", oid, journaled);
-        eprintln!(
-            "laded: integration refused objective={oid} code={}",
-            error.code()
-        );
+        if !matches!(
+            error,
+            GitError::CheckoutFailed {
+                reverted: false,
+                ..
+            }
+        ) {
+            let now = now_ms();
+            let journaled = self.commit(None, None, |tx| {
+                storage::update_journal(
+                    tx,
+                    journal_id,
+                    JournalState::Failed,
+                    None,
+                    Some(error.code()),
+                    now,
+                )
+            });
+            Self::persisted("the failed integration journal", oid, journaled);
+        }
+        eprintln!("laded: integration refused objective={oid} code={error}");
         if let Ok(mut st) = self.obj(oid).cloned() {
             match &error {
                 GitError::TargetMoved { .. } => {
@@ -308,8 +290,6 @@ fn integration_journal(oid: ObjectiveId, st: &ObjState, plan: &IntegrationPlan) 
         target_branch: record.integration_target.as_str().to_string(),
         expected_target: plan.expected_target.clone(),
         candidate_tree: plan.candidate_tree.clone(),
-        state: JournalState::Intent,
-        result_commit: None,
         message: format!(
             "{}\n\nIntegrated by LADE from objective {oid} (candidate {}).",
             record.title.as_str(),

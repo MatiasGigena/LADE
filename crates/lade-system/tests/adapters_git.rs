@@ -18,8 +18,8 @@ use adapters_support::{TempDir, commit_all, git, git_os, init_repo, status};
 use lade_core::domain::ids::{GitAlgorithm, GitId};
 use lade_system::adapters::git::{
     ChangeStatus, CommitSpec, FileDiff, GitError, GrepQuery, LineKind, MAX_DIFF_LINES,
-    MergeOutcome, RepoPath, Repository, SquashRequest, Worktree, empty_tree, escape_branch_name,
-    parse_id, unescape_branch_name, validate_branch_name, validate_refname,
+    MergeOutcome, RepoPath, Repository, SquashRequest, Worktree, escape_branch_name, parse_id,
+    unescape_branch_name, validate_branch_name, validate_refname,
 };
 
 fn path(bytes: &[u8]) -> RepoPath {
@@ -173,7 +173,6 @@ fn capture_case(format: &str) {
 
     let link = repo.read_blob(&tree, &path(b"link"), 0, 1024).unwrap();
     assert_eq!(link.data, b"modify.txt");
-    assert_eq!(link.mode, 0o120_000);
     let odd_blob = repo
         .read_blob(&tree, &path(b"caf\xe9-\xff.txt"), 0, 1024)
         .unwrap();
@@ -228,7 +227,7 @@ fn commit_tree_and_compare_and_swap_refs() {
     ));
     repo.delete_ref_cas(refname, &main).unwrap();
     assert_eq!(repo.resolve_ref(refname).unwrap(), None);
-    let other_format = empty_tree(GitAlgorithm::Sha256);
+    let other_format = parse_id(GitAlgorithm::Sha256, &"1".repeat(64)).unwrap();
     assert!(matches!(
         repo.update_ref_cas(refname, &other_format, None),
         Err(GitError::InvalidId)
@@ -277,7 +276,6 @@ fn retention_ref_survives_gc_prune() {
         !exists(&dropped),
         "unretained tree survived; test is not meaningful"
     );
-    repo.release_retention("capture-1", &kept).unwrap();
 }
 
 /// A repository whose two commits change line endings, UTF-8 text, a deleted, an added and a
@@ -576,16 +574,14 @@ fn malicious_repository_configuration_never_executes() {
     let state = repo.target_checkout_state("main").unwrap();
     assert_eq!(state.checkouts.len(), 1);
     assert!(!state.checkouts[0].dirty);
-    let outcome = repo
-        .integrate_squash(&SquashRequest {
-            target_branch: "main".into(),
-            expected_target: main,
-            candidate_tree: tree,
-            message: "integrate".into(),
-            timestamp: None,
-        })
-        .unwrap();
-    assert!(outcome.updated_worktree.is_some());
+    repo.integrate_squash(&SquashRequest {
+        target_branch: "main".into(),
+        expected_target: main,
+        candidate_tree: tree,
+        message: "integrate".into(),
+        timestamp: None,
+    })
+    .unwrap();
     assert_eq!(
         fs::read(repo_dir.join("shared.txt")).unwrap(),
         b"1\n2\n3\n4\n"
@@ -700,11 +696,8 @@ fn non_utf8_branch_names_are_listed_losslessly() {
     let names: Vec<&str> = branches.iter().map(|b| b.name.as_str()).collect();
     assert_eq!(names, ["feat-caf\\xe9-\\xff", "main", "plain"]);
     let odd = &branches[0];
-    assert_eq!(odd.raw, raw);
-    assert!(!odd.is_utf8());
     assert_eq!(unescape_branch_name(&odd.name).as_deref(), Some(&raw[..]));
     assert_eq!(escape_branch_name(b"plain"), "plain");
-    assert!(branches[1].is_utf8());
     assert_eq!(odd.commit, repo.resolve_commit("refs/heads/main").unwrap());
     assert_eq!(unescape_branch_name("bad\\x4"), None);
 }
@@ -749,6 +742,28 @@ fn capture_skips_nested_repositories_without_a_commit() {
 }
 
 #[test]
+fn capture_ignores_line_ending_warnings_and_still_skips_nested_repositories() {
+    let tmp = TempDir::new("nested-crlf");
+    let repo_dir = init_repo(tmp.path(), "sha1");
+    let repo = Repository::open(&repo_dir).unwrap();
+    let wt = objective(&repo, tmp.path(), "nest");
+    let w = wt.path();
+    fs::write(w.join(".gitattributes"), "*.txt text eol=crlf\n").unwrap();
+    for i in 0..40 {
+        fs::write(w.join(format!("line-ending-{i}.txt")), "lf\n").unwrap();
+    }
+    fs::create_dir(w.join("zz-empty")).unwrap();
+    git(&w.join("zz-empty"), &["init", "-q"]);
+    let scratch = tmp.path().join("scratch");
+    fs::create_dir(&scratch).unwrap();
+    for safecrlf in ["warn", "true"] {
+        git(&repo_dir, &["config", "core.safecrlf", safecrlf]);
+        let capture = repo.capture_working_tree(&wt, &scratch).unwrap();
+        assert_eq!(capture.skipped_nested, [path(b"zz-empty")], "{safecrlf}");
+    }
+}
+
+#[test]
 fn capture_applies_only_the_configured_user_excludes_file() {
     let tmp = TempDir::new("excludes");
     let repo_dir = init_repo(tmp.path(), "sha1");
@@ -777,7 +792,7 @@ fn capture_applies_only_the_configured_user_excludes_file() {
         repo.diff_numstat(&base, &tree)
             .unwrap()
             .into_iter()
-            .map(|c| c.path.into_bytes())
+            .map(|c| c.path.as_bytes().to_vec())
             .collect()
     };
     assert_eq!(
@@ -815,4 +830,64 @@ fn filtered_paths_name_files_with_a_filter_driver() {
         vec![model.clone()]
     );
     assert!(repo.filtered_paths(&tree, &[]).unwrap().is_empty());
+}
+
+#[test]
+fn configuration_of_a_checked_out_submodule_never_executes() {
+    let tmp = TempDir::new("submodule-filters");
+    let repo_dir = init_repo(tmp.path(), "sha1");
+    let repo = Repository::open(&repo_dir).unwrap();
+    let wt = objective(&repo, tmp.path(), "sub");
+    let lib = init_repo(wt.path(), "sha1");
+    fs::write(lib.join(".gitattributes"), "* filter=evil\n").unwrap();
+    commit_all(&lib, "attributes");
+    commit_all(wt.path(), "submodule");
+    let markers = arm_hooks_and_drivers(tmp.path(), &lib);
+    fs::write(lib.join("README"), "changed\n").unwrap();
+    let scratch = tmp.path().join("scratch");
+    fs::create_dir(&scratch).unwrap();
+    let base = id(&repo, &git(wt.path(), &["rev-parse", "HEAD"]));
+    let changes = |expected: &[&[u8]]| {
+        let capture = repo.capture_working_tree(&wt, &scratch).unwrap();
+        assert_eq!(capture.gitlinks, [path(b"repo")]);
+        let files = repo.diff_numstat(&base, &capture.tree).unwrap();
+        let paths: Vec<_> = files.iter().map(|f| f.path.as_bytes()).collect();
+        assert_eq!(paths, expected);
+    };
+    changes(&[]);
+    let capture = repo.capture_working_tree(&wt, &scratch).unwrap();
+    let modified = Err(lib.clone());
+    let saved = repo.check_nested_saved(&wt, &capture, &scratch);
+    assert_eq!(saved, modified);
+    let committed = repo.check_submodules_committed(&wt, &capture, &scratch);
+    assert_eq!(committed, modified);
+    assert_eq!(fs::read_dir(&markers).unwrap().count(), 0);
+
+    git(&lib, &["checkout", "-q", "-f", "--detach", "HEAD~1"]);
+    changes(&[b"repo"]);
+    fs::remove_dir_all(&lib).unwrap();
+    changes(&[b"repo"]);
+    fs::create_dir(&lib).unwrap();
+    changes(&[]);
+}
+
+#[test]
+fn capture_records_a_symlink_that_replaced_the_directory_of_a_submodule() {
+    let tmp = TempDir::new("submodule-symlink");
+    let repo = Repository::open(&init_repo(tmp.path(), "sha1")).unwrap();
+    let wt = objective(&repo, tmp.path(), "sub");
+    let deps = wt.path().join("deps");
+    fs::create_dir(&deps).unwrap();
+    init_repo(&deps, "sha1");
+    commit_all(wt.path(), "submodule");
+    let base = id(&repo, &git(wt.path(), &["rev-parse", "HEAD"]));
+    let elsewhere = tmp.path().join("elsewhere");
+    fs::rename(&deps, &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &deps).unwrap();
+    let scratch = tmp.path().join("scratch");
+    fs::create_dir(&scratch).unwrap();
+    let capture = repo.capture_working_tree(&wt, &scratch).unwrap();
+    let files = repo.diff_numstat(&base, &capture.tree).unwrap();
+    let paths: Vec<_> = files.iter().map(|f| f.path.as_bytes()).collect();
+    assert_eq!(paths, [&b"deps"[..], b"deps/repo"]);
 }

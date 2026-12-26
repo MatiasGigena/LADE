@@ -1,5 +1,5 @@
 use super::*;
-use crate::transport::requests::tests::{C, O, oid, reference, timestamp, wire_detail};
+use crate::transport::requests::tests::{O, oid, reference, timestamp, wire_detail};
 
 #[test]
 fn repository_paths_keep_their_exact_bytes_across_the_wire() {
@@ -35,29 +35,15 @@ fn a_basis_with_a_malformed_candidate_id_is_not_sent() {
 #[test]
 fn commit_ids_round_trip_and_reject_the_wrong_length() {
     let sha1 = view::GitId {
-        algorithm: view::GitAlgorithm::Sha1,
+        algorithm: types::GitAlgorithm::Sha1,
         hex: "a".repeat(40),
     };
     assert_eq!(git_id(&to_git_id(&sha1).unwrap()), sha1);
     let short = view::GitId {
-        algorithm: view::GitAlgorithm::Sha256,
+        algorithm: types::GitAlgorithm::Sha256,
         hex: "a".repeat(40),
     };
     assert_eq!(to_git_id(&short), Err(Invalid("invalid commit id".into())));
-}
-
-#[test]
-fn delivery_modes_and_sides_round_trip() {
-    for mode in [
-        view::DeliveryMode::Prompt,
-        view::DeliveryMode::Steer,
-        view::DeliveryMode::FollowUp,
-    ] {
-        assert_eq!(delivery_mode(to_delivery_mode(mode)), mode);
-    }
-    for s in [view::Side::Old, view::Side::New] {
-        assert_eq!(side(to_side(s)), s);
-    }
 }
 
 #[test]
@@ -97,19 +83,7 @@ fn objective_detail_converts_field_by_field() {
 }
 
 #[test]
-fn references_and_paths_round_trip_losslessly() {
+fn references_round_trip_losslessly() {
     let r = reference();
     assert_eq!(review::reference(&to_reference(&r).unwrap()), r);
-    let raw = view::RepoPath::from_bytes(b"a/\xfe\xff".to_vec());
-    let wire_path = to_path(&raw).unwrap();
-    assert_eq!(wire_path.as_bytes(), raw.bytes.as_slice());
-    assert_eq!(path(&wire_path), raw);
-    for basis in [
-        view::Basis::Working,
-        view::Basis::Candidate {
-            candidate_id: view::CandidateId::new(C),
-        },
-    ] {
-        assert!(to_basis(&basis).is_ok());
-    }
 }

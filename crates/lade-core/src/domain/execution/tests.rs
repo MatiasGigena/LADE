@@ -134,45 +134,6 @@ fn failure_reasons_are_clipped_on_char_boundaries() {
 }
 
 #[test]
-fn replacing_session_advances_association_revision() {
-    let (mut execution, generation) = started();
-    assert!(
-        execution.replace_session(session_id(2), model()).is_err(),
-        "live"
-    );
-    execution.request_stop().expect("stop");
-    execution.stopped(generation).expect("stopped");
-    assert!(
-        execution.replace_session(session_id(1), model()).is_err(),
-        "same session"
-    );
-    assert_eq!(
-        execution.replace_session(session_id(2), model()),
-        Ok(Revision::new(2))
-    );
-    assert_eq!(
-        execution.check_association(session_id(1), Revision::new(1)),
-        Err(DomainError::StaleAssociation)
-    );
-    assert_eq!(
-        execution.check_association(session_id(2), Revision::new(1)),
-        Err(DomainError::StaleAssociation)
-    );
-    assert_eq!(
-        execution.check_association(session_id(2), Revision::new(2)),
-        Ok(())
-    );
-    assert_eq!(
-        Execution::new().check_association(session_id(2), Revision::new(2)),
-        Err(DomainError::ExecutionUnavailable)
-    );
-    assert_eq!(
-        Execution::new().replace_session(session_id(2), model()),
-        Err(DomainError::ExecutionUnavailable)
-    );
-}
-
-#[test]
 fn restore_rejects_impossible_states() {
     assert!(Execution::restore(ExecutionState::None, ExecutionGeneration::NONE, None).is_ok());
     assert!(Execution::restore(ExecutionState::Idle, ExecutionGeneration::NONE, None).is_err());
@@ -217,7 +178,15 @@ fn live_rebind_needs_an_idle_current_generation_and_makes_the_old_association_st
         execution.check_association(original.session_id, original.association_revision),
         Err(DomainError::StaleAssociation)
     );
+    assert_eq!(
+        execution.check_association(session_id(2), original.association_revision),
+        Err(DomainError::StaleAssociation)
+    );
     assert!(execution.check_association(session_id(2), revision).is_ok());
+    assert_eq!(
+        Execution::new().check_association(session_id(2), revision),
+        Err(DomainError::ExecutionUnavailable)
+    );
     assert_eq!(execution.session().unwrap().model, original.model);
     execution.observe_turn(generation, true).expect("running");
     assert!(matches!(

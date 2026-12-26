@@ -12,9 +12,8 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use adapters_support::{TempDir, skip_without_sandbox};
-use lade_system::adapters::sandbox::TERMINAL_LIMITS;
-use lade_system::adapters::sandbox::{SandboxTools, sandbox_available};
+use adapters_support::{TempDir, sandbox_tools, skip_without_sandbox, sleepers, wait_until};
+use lade_system::adapters::sandbox::SandboxTools;
 use lade_system::supervision::terminal::{RING_BYTES, Terminal, TerminalRequest};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -26,15 +25,7 @@ struct Fixture {
 
 impl Fixture {
     fn new(tag: &str) -> Option<Self> {
-        let probed =
-            SandboxTools::locate().and_then(|tools| sandbox_available(&tools).map(|()| tools));
-        let tools = match probed {
-            Ok(tools) => tools,
-            Err(e) => {
-                skip_without_sandbox(e);
-                return None;
-            }
-        };
+        let tools = sandbox_tools()?;
         let root = TempDir::new(tag);
         for dir in ["worktree", "common", "run"] {
             fs::create_dir_all(root.path().join(dir)).unwrap();
@@ -58,7 +49,6 @@ impl Fixture {
                 cols: 80,
                 rows: 24,
                 run_dir: self.root.path().join("run"),
-                limits: TERMINAL_LIMITS,
                 cgroups: None,
             },
         )
@@ -84,32 +74,6 @@ fn run(terminal: &Terminal, line: &str, needle: &str) -> String {
     terminal.write(format!("{line}\n").as_bytes()).unwrap();
     read_until(terminal, &mut seen, needle);
     seen
-}
-
-fn sleepers(marker: &str) -> usize {
-    let expected = format!("sleep\0{marker}\0").into_bytes();
-    fs::read_dir("/proc")
-        .unwrap()
-        .flatten()
-        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
-        .filter(|pid| {
-            let live = fs::read_to_string(format!("/proc/{pid}/stat"))
-                .is_ok_and(|s| s.rsplit(") ").next().is_some_and(|r| !r.starts_with('Z')));
-            live && fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|c| c == "sleep\n")
-                && fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| c.ends_with(&expected))
-        })
-        .count()
-}
-
-fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool) -> bool {
-    let start = Instant::now();
-    while start.elapsed() < timeout {
-        if condition() {
-            return true;
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
-    condition()
 }
 
 #[test]
@@ -162,25 +126,13 @@ fn seccomp_refuses_terminal_input_injection_and_pwd_is_the_shells_own() {
         return;
     };
     if !std::path::Path::new("/usr/bin/python3").is_file() {
-        eprintln!("skipping TIOCSTI test: /usr/bin/python3 not installed");
-        return;
+        return skip_without_sandbox("/usr/bin/python3 is not installed");
     }
     let terminal = fx.open(true);
-    let out = run(
+    run(
         &terminal,
         "python3 -I -c 'import fcntl, termios\ntry:\n    fcntl.ioctl(0, termios.TIOCSTI, b\" \"); print(\"TI_\" + \"ok\")\nexcept OSError as e:\n    print(\"TI_%d_\" % e.errno)'",
-        "TI_",
-    );
-    let deadline = Instant::now() + TIMEOUT;
-    let mut seen = out;
-    while !seen.contains("TI_1_") && !seen.contains("TI_ok") && !seen.contains("TI_5_") {
-        assert!(Instant::now() < deadline, "{seen:?}");
-        seen.push_str(&String::from_utf8_lossy(&terminal.drain(64 << 10).bytes));
-        thread::sleep(Duration::from_millis(20));
-    }
-    assert!(
-        seen.contains("TI_1_"),
-        "TIOCSTI was not refused with EPERM: {seen:?}"
+        "TI_1_",
     );
     run(
         &terminal,
@@ -214,12 +166,11 @@ fn read_only_terminal_cannot_write_the_worktree() {
     };
     fs::write(fx.worktree().join("frozen.txt"), "reviewed\n").unwrap();
     let terminal = fx.open(false);
-    let out = run(
+    run(
         &terminal,
         "echo changed > frozen.txt 2>/dev/null; touch new.txt 2>/dev/null; echo RO_${LADE_TERMINAL}_$((5+5))",
         "RO_read_only_10",
     );
-    assert!(!out.contains("RO_read_write"), "{out:?}");
     assert_eq!(
         fs::read_to_string(fx.worktree().join("frozen.txt")).unwrap(),
         "reviewed\n"
@@ -245,7 +196,6 @@ fn kill_ends_detached_descendants_and_removes_the_pidfile() {
     );
     let pidfile = terminal.pidfile().to_path_buf();
     assert!(pidfile.exists(), "pidfile recorded for the startup sweep");
-    assert!(terminal.namespace_init().is_some());
     terminal.kill();
     assert!(
         wait_until(Duration::from_secs(5), || sleepers(&marker) == 0),

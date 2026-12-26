@@ -202,6 +202,24 @@ test("character-bounded titles, labels and messages never end in half a surrogat
   for (const body of sent) assert.doesNotThrow(() => encodeOutbound(body), `${body.kind} encodes`);
 });
 
+test("a lone surrogate inside a title, label, dialog or message is replaced before the frame is encoded", async () => {
+  const half = "cut \uD83D";
+  const sent: WorkerToService[] = [];
+  const mapper = new ActivityMapper(body => { sent.push(body); });
+  mapper.handle({ type: "tool_execution_start", toolCallId: "call-1", toolName: "bash", args: { command: half } });
+  const entry = treeEntry({ type: "message", id: "e1", parentId: null, timestamp: "2026-01-01T00:00:00.000Z", message: { role: "user", content: half, timestamp: 0 } }, half);
+  sent.push({ kind: "session.result", command_id: ID, ok: false, message: safeMessage(half), entries: [entry] });
+  const ui = new UiBridge(body => { sent.push(body); }, () => {});
+  const chosen = ui.context().select(half, [half, "whole"]);
+  const request = sent.at(-1);
+  assert.ok(request?.kind === "ui.request" && request.prompt.kind === "select");
+  assert.equal(request.prompt.title, "cut \uFFFD");
+
+  for (const body of sent) assert.doesNotThrow(() => encodeOutbound(body), `${body.kind} encodes`);
+  ui.respond({ kind: "ui.respond", ui_id: request.ui_id, generation: request.generation, answer: { kind: "value", value: request.prompt.options[0] ?? "" } });
+  assert.equal(await chosen, half, "the extension gets back the option it offered");
+});
+
 test("select answers map back to the full option and an empty choice is refused", async () => {
   const sent: WorkerToService[] = [];
   const ui = new UiBridge(body => { sent.push(body); }, () => {});

@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { FIXTURE_PROVIDER, FIXTURE_SWITCH } from "../src/worker/fixture.ts";
 import { extensionHash } from "../src/worker/resources.ts";
 import type { JsonObject, JsonValue } from "../src/json.ts";
-import { cleanup, deliverBody, envelope, record, sandbox, startBody, text, TIMEOUT_MS, Worker, WORKER } from "./worker-support.ts";
-import type { Sandbox } from "./worker-support.ts";
+import { cleanup, deliverBody, envelope, record, sandbox, startBody, text, TIMEOUT_MS, withWorker, WORKER } from "./worker-support.ts";
+import type { Sandbox, Worker } from "./worker-support.ts";
 
 // The input handler's dialog waits as long as the test does, so a slow host cannot time it out before the answer;
 // the timeout close itself is covered by `/ask quick`.
@@ -38,6 +38,15 @@ const EXTENSION = `export default function (pi) {
     if (event.text !== "confirm-input") return { action: "continue" };
     const ok = await ctx.ui.confirm("Accept input?", "Confirm before the turn starts", { timeout: ${TIMEOUT_MS} });
     return { action: "transform", text: "lade-fixture: echo confirmed=" + ok };
+  });
+}
+`;
+
+/** Asks for a confirmation in every `session_start`, without a timeout. */
+const STARTUP_EXTENSION = `export default function (pi) {
+  pi.on("session_start", async (event, ctx) => {
+    const ok = await ctx.ui.confirm("Start?", "Confirm before the session starts");
+    ctx.ui.notify(event.reason + " confirmed=" + ok);
   });
 }
 `;
@@ -94,21 +103,14 @@ function command(worker: Worker, payload: JsonObject): Promise<JsonObject> {
   return worker.waitFor(frame => frame.kind === "session.result" && frame.command_id === id, mark);
 }
 
-async function withProfile(run: (worker: Worker, box: Sandbox, found: Profile) => Promise<void>, sha256?: string): Promise<void> {
-  const box = sandbox();
-  const found = profile(box);
-  const worker = new Worker(box);
-
-  try {
+function withProfile(run: (worker: Worker, box: Sandbox, found: Profile) => Promise<void>, sha256?: string): Promise<void> {
+  return withWorker(async (worker, box) => {
+    const found = profile(box);
     worker.send({ ...startBody(box, false), resources: resources(found, sha256) });
     await worker.waitFor(frame => frame.kind === "worker.ready");
     await worker.waitFor(frame => frame.kind === "resources.loaded");
     await run(worker, box, found);
-  } finally {
-    worker.child.kill("SIGKILL");
-    await worker.exited;
-    cleanup(box);
-  }
+  });
 }
 
 test("extension hashes match the service's algorithm (shared constants)", () => {
@@ -206,6 +208,38 @@ test("a dialog opened by an input handler can receive its answer before prefligh
   assert.equal(worker.kinds("ui.closed").some(frame => frame.ui_id === request.ui_id && frame.reason === "timeout"), false);
 }));
 
+test("a dialog opened by session_start can be answered before the session is ready", () => withWorker(async (worker, box) => {
+  const found = profile(box);
+  writeFileSync(found.extension, STARTUP_EXTENSION);
+
+  const answer = async (mark: number, generation: string): Promise<void> => {
+    const request = await worker.waitFor(frame => frame.kind === "ui.request", mark);
+    assert.equal(request.generation, generation);
+    worker.send({ kind: "ui.respond", ui_id: text(request.ui_id), generation, answer: { kind: "confirm", confirmed: true } });
+  };
+
+  worker.send({ ...startBody(box, false), resources: resources(found) });
+  await answer(0, "1");
+  await worker.waitFor(frame => frame.kind === "worker.ready");
+  await worker.waitFor(frame => frame.kind === "activity.item" && frame.text === "startup confirmed=true");
+
+  const mark = worker.frames.length;
+  const reload = command(worker, { op: "reload", resources: resources(found) });
+  await answer(mark, "2");
+  assert.equal((await reload).ok, true);
+  await worker.waitFor(frame => frame.kind === "activity.item" && frame.text === "reload confirmed=true", mark);
+  await prompt(worker, "after start");
+}));
+
+test("shutdown closes a session_start dialog", () => withWorker(async (worker, box) => {
+  const found = profile(box);
+  writeFileSync(found.extension, STARTUP_EXTENSION);
+  worker.send({ ...startBody(box, false), resources: resources(found) });
+  const request = await worker.waitFor(frame => frame.kind === "ui.request");
+  assert.equal(await worker.shutdown(), 0);
+  assert.equal(worker.kinds("ui.closed").some(frame => frame.ui_id === request.ui_id && frame.reason === "aborted"), true);
+}));
+
 test("inputs delivered while preflight waits for a dialog retain their order", () => withProfile(async worker => {
   const mark = worker.frames.length;
   worker.send(deliverBody("prompt", "confirm-input"));
@@ -279,8 +313,9 @@ test("reload starts a new generation, closes open dialogs and rejects their late
   await worker.waitFor(frame => frame.kind === "activity.item" && frame.title === "Dialog answer refused", mark);
   assert.equal(assistant(worker, mark).some(line => line.includes("picked=red")), false, "a late answer never reaches the replaced extension");
 
+  const approved = resources(found);
   writeFileSync(found.extension, `${EXTENSION}\n// edited\n`);
-  const stale = await command(worker, { op: "reload", resources: resources(found, "1".repeat(64)) });
+  const stale = await command(worker, { op: "reload", resources: approved });
   assert.equal(stale.ok, true);
   const loaded = await worker.waitFor(frame => frame.kind === "resources.loaded" && frame.generation === "3", mark);
   const extension = list(loaded.resources).find(entry => entry.kind === "extension");
@@ -356,7 +391,39 @@ test("export writes the current branch; import restores conversation metadata on
   assert.ok(assistant(worker, after).some(line => line.includes("1 of 1 tool call(s) succeeded")));
   assert.equal(readFileSync(join(box.cwd, "proof.txt"), "utf8"), "here", "the imported session works in the Objective worktree");
   assert.equal((await command(worker, { op: "import", path: exportPath })).ok, false, "imports are read only from the import directory");
-  copyFileSync(exportPath, join(box.root, "unused.jsonl"));
+}));
+
+test("an import whose ids do not fit the protocol is refused and the session stays usable", () => withProfile(async (worker, box) => {
+  const at = new Date().toISOString();
+  const header = { type: "session", version: 3, id: "foreign", timestamp: at, cwd: "/elsewhere" };
+  const entry = (id: string, parentId: string | null): JsonObject => ({ type: "custom", id, parentId, timestamp: at, customType: "note" });
+  const path = join(box.sessionDir, "imports", "foreign.jsonl");
+
+  const load = (lines: JsonObject[]): Promise<JsonObject> => {
+    write(path, lines.map(line => `${JSON.stringify(line)}\n`).join(""));
+
+    return command(worker, { op: "import", path });
+  };
+
+  const refused = [
+    [header, entry("e".repeat(65), null), entry("leaf", null)],
+    [header, entry("leaf", "p".repeat(65))],
+    [header, entry("\uD83D", null)],
+    [header, { type: "custom", customType: "note" }],
+    [{ ...header, id: "s".repeat(257) }, entry("leaf", null)],
+  ];
+
+  for (const lines of refused) {
+    const result = await load(lines);
+    assert.equal(result.ok, false);
+    assert.match(text(result.message), /ids that LADE cannot use/);
+  }
+
+  assert.equal(worker.kinds("session.changed").length, 1, "the open session is kept");
+  assert.equal((await load([header, entry("e".repeat(64), null)])).ok, true);
+  assert.equal(list((await command(worker, { op: "tree" })).entries)[0]?.entry_id, "e".repeat(64));
+  const oldest = { type: "session", id: "foreign", timestamp: at, cwd: "/elsewhere" };
+  assert.equal((await load([oldest, { type: "message", timestamp: at, message: { role: "user", content: "old", timestamp: 0 } }])).ok, true, "pi gives the entries of a version 1 file their ids");
 }));
 
 test("manual compaction, model/thinking configuration and retries surface as activity", () => withProfile(async worker => {
@@ -404,19 +471,24 @@ function runCatalog(box: Sandbox, name: string, env: Record<string, string>): Js
   return record(JSON.parse(readFileSync(out, "utf8")));
 }
 
+test("the catalogue without an output path fails with its usage", () => {
+  const run = spawnSync(process.execPath, [join(dirname(WORKER), "catalog.ts")], { encoding: "utf8" });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /usage: catalog\.ts <out\.json>/);
+});
+
+function ids(value: JsonValue | undefined): string[] {
+  assert.ok(Array.isArray(value));
+
+  return value.map(entry => text(record(entry).id));
+}
+
 test("the pinned compatibility manifest matches the SDK catalogue", () => {
   const box = sandbox();
 
   try {
     const catalog = runCatalog(box, "catalog.json", {});
     const manifest = record(JSON.parse(readFileSync(join(dirname(WORKER), "..", "..", "..", "docs", "implementation", "pi-compatibility.json"), "utf8")));
-
-    const ids = (value: JsonValue | undefined): string[] => {
-      assert.ok(Array.isArray(value));
-
-      return value.map(entry => text(record(entry).id));
-    };
-
     assert.equal(record(manifest.sdk).version, catalog.sdk_version, "manifest is pinned to the installed SDK version");
     assert.deepEqual(ids(manifest.providers), ids(catalog.providers), "every catalogue provider is classified, none extra");
     assert.equal(catalog.error, null);
@@ -427,14 +499,8 @@ test("the catalogue lists the fixture provider only with the test switch", () =>
   const box = sandbox();
 
   try {
-    const providers = (catalog: JsonObject): string[] => {
-      assert.ok(Array.isArray(catalog.providers));
-
-      return catalog.providers.map(entry => text(record(entry).id));
-    };
-
-    assert.ok(!providers(runCatalog(box, "off.json", {})).includes(FIXTURE_PROVIDER), "absent without the switch");
+    assert.ok(!ids(runCatalog(box, "off.json", {}).providers).includes(FIXTURE_PROVIDER), "absent without the switch");
     const on = runCatalog(box, "on.json", { [FIXTURE_SWITCH]: "1" });
-    assert.ok(providers(on).includes(FIXTURE_PROVIDER), "present with the switch");
+    assert.ok(ids(on.providers).includes(FIXTURE_PROVIDER), "present with the switch");
   } finally { cleanup(box); }
 });

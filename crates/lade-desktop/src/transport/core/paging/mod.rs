@@ -4,9 +4,7 @@
 use std::collections::HashMap;
 use std::hash::Hash;
 
-use lade_protocol::client::{
-    ErrorCode, Rejection, ReplyData, ReplyResult, Request, RequestFrame, SafeAction,
-};
+use lade_protocol::client::{ErrorCode, Rejection, ReplyData, ReplyResult, SafeAction};
 use lade_protocol::types::{Counter, Id};
 
 use super::pages::Pages;
@@ -14,7 +12,7 @@ use super::{Core, Step};
 use crate::presentation::controller::intents::Intent;
 use crate::presentation::state::model::ObjectiveId;
 use crate::presentation::state::store::StoreUpdate;
-use crate::transport::convert::{self, Invalid};
+use crate::transport::convert;
 use crate::transport::requests::{self, Context};
 
 /// Takes the loading pages for `objective_id` if `request_id` is the page they wait for.
@@ -45,20 +43,6 @@ impl Core {
                 ),
             },
         )
-    }
-
-    /// Sends the request for the page after the one just received, or reports why it
-    /// could not be built.
-    fn next_page(
-        &mut self,
-        intent: Intent,
-        request: Result<Request, Invalid>,
-        context: &Context,
-    ) -> Result<RequestFrame, Step> {
-        match request {
-            Ok(request) => Ok(self.query(Some(intent), request, context.clone())),
-            Err(_) => Err(self.invalid_page(context)),
-        }
     }
 
     pub(super) fn draft_page(
@@ -108,11 +92,10 @@ impl Core {
             let intent = Intent::LoadDrafts {
                 objective_id: objective_id.clone(),
             };
-            let request = requests::drafts_page(&objective_id, Some(next.clone()));
-            let frame = match self.next_page(intent, request, &context) {
-                Ok(frame) => frame,
-                Err(step) => return step,
+            let Ok(request) = requests::drafts_page(&objective_id, Some(next.clone())) else {
+                return self.invalid_page(&context);
             };
+            let frame = self.query(Some(intent), request, context);
             pages.request_id = frame.request_id.clone();
             pages.after = Some(next);
             self.draft_pages.insert(objective_id, pages);
@@ -172,11 +155,10 @@ impl Core {
             let intent = Intent::LoadInputs {
                 objective_id: objective_id.clone(),
             };
-            let request = requests::inputs_page(&objective_id, Some(next.clone()));
-            let frame = match self.next_page(intent, request, &context) {
-                Ok(frame) => frame,
-                Err(step) => return step,
+            let Ok(request) = requests::inputs_page(&objective_id, Some(next.clone())) else {
+                return self.invalid_page(&context);
             };
+            let frame = self.query(Some(intent), request, context);
             pages.request_id = frame.request_id.clone();
             pages.after = Some(next);
             self.input_pages.insert(objective_id, pages);

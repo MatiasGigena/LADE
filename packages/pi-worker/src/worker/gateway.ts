@@ -28,11 +28,6 @@ class GatewayError extends Error {
   constructor(code: GatewayCode, message: string) { super(message); this.code = code; }
 }
 
-/** A tunnel rejection as an Error; `tunnel` itself rejects only with `GatewayError`s and socket errors. */
-function tunnelFailure(cause: unknown): Error {
-  return cause instanceof Error ? cause : new GatewayError("gateway_protocol", "gateway tunnel failed");
-}
-
 function networkUnavailable(): GatewayError {
   return new GatewayError("network_unavailable", "network disabled: no LADE gateway socket");
 }
@@ -152,7 +147,7 @@ class GatewayHttpAgent extends http.Agent {
   override createConnection(options: ClientRequestArgs, callback: Connected): undefined {
     tunnel(this.socketPath, authorityOf(hostOf(options), options.port ?? HTTP_PORT)).then(
       socket => { callback(null, socket); socket.resume(); },
-      cause => callback(tunnelFailure(cause)),
+      callback,
     );
   }
 }
@@ -171,7 +166,7 @@ class GatewayHttpsAgent extends https.Agent {
 
     tunnel(this.socketPath, authorityOf(host, options.port ?? HTTPS_PORT)).then(
       socket => secure(socket, options, host, servername, callback),
-      cause => callback(tunnelFailure(cause)),
+      callback,
     );
   }
 }
@@ -199,7 +194,7 @@ function connectThrough(socketPath: string, tls: buildConnector.connector, optio
   tunnel(socketPath, authorityOf(options.hostname, options.port || (encrypted ? HTTPS_PORT : HTTP_PORT))).then(socket => {
     if (encrypted) tls({ ...options, httpSocket: socket }, callback);
     else callback(null, socket);
-  }, cause => callback(tunnelFailure(cause), null));
+  }, cause => callback(cause, null));
 }
 
 export function installGateway(socketPath: string): void {

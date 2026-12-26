@@ -11,7 +11,6 @@ pub enum ChangeStatus {
     Modified,
     Deleted,
     Renamed { similarity: u8 },
-    Copied { similarity: u8 },
     TypeChanged,
 }
 
@@ -60,10 +59,7 @@ pub struct Hunk {
 pub struct FileDiff {
     pub old_blob: Option<GitId>,
     pub new_blob: Option<GitId>,
-    pub old_mode: Option<u32>,
-    pub new_mode: Option<u32>,
     pub binary: bool,
-    pub too_large: bool,
     pub hunks: Vec<Hunk>,
     pub truncated: bool,
 }
@@ -126,14 +122,11 @@ impl Repository {
                 Some(b'R') => ChangeStatus::Renamed {
                     similarity: score()?,
                 },
-                Some(b'C') => ChangeStatus::Copied {
-                    similarity: score()?,
-                },
                 _ => return Err(bad("status")),
             };
             let first = tokens.next().ok_or(bad("path"))?;
             let (path, old_path) = match status {
-                ChangeStatus::Renamed { .. } | ChangeStatus::Copied { .. } => {
+                ChangeStatus::Renamed { .. } => {
                     let second = tokens.next().ok_or(bad("path"))?;
                     (
                         RepoPath::from_git("diff-tree", second)?,
@@ -213,10 +206,7 @@ impl Repository {
         let mut diff = FileDiff {
             old_blob: old_entry.as_ref().map(|e| e.id.clone()),
             new_blob: new_entry.as_ref().map(|e| e.id.clone()),
-            old_mode: old_entry.as_ref().map(|e| e.mode),
-            new_mode: new_entry.as_ref().map(|e| e.mode),
             binary: false,
-            too_large: false,
             hunks: Vec::new(),
             truncated: false,
         };
@@ -234,7 +224,6 @@ impl Repository {
         };
         let (old_bytes, new_bytes) = match (load(&diff.old_blob)?, load(&diff.new_blob)?) {
             (Some(None), _) | (_, Some(None)) => {
-                diff.too_large = true;
                 diff.truncated = true;
                 return Ok(diff);
             }
@@ -289,7 +278,7 @@ impl Repository {
     }
 }
 
-fn line_starts(bytes: &[u8]) -> Vec<usize> {
+pub(super) fn line_starts(bytes: &[u8]) -> Vec<usize> {
     if bytes.is_empty() {
         return Vec::new();
     }
@@ -400,6 +389,12 @@ fn parse_patch(patch: &[u8], old: &[u8], new: &[u8]) -> Result<Option<(Vec<Hunk>
     let (mut old_left, mut new_left, mut old_no, mut new_no) = (0u64, 0u64, 0u64, 0u64);
     let mut records = patch.split(|b| *b == b'\n').peekable();
     while let Some(line) = records.next() {
+        if line.starts_with(b"\\") {
+            if let Some(last) = hunks.last_mut().and_then(|h| h.lines.last_mut()) {
+                last.no_newline = true;
+            }
+            continue;
+        }
         if old_left == 0 && new_left == 0 {
             if let Some(header) = line.strip_prefix(b"@@ -") {
                 let hunk = open_hunk(header).ok_or(bad("hunk header"))?;
@@ -407,12 +402,6 @@ fn parse_patch(patch: &[u8], old: &[u8], new: &[u8]) -> Result<Option<(Vec<Hunk>
                 old_no = hunk.old_start + u64::from(hunk.old_lines == 0);
                 new_no = hunk.new_start + u64::from(hunk.new_lines == 0);
                 hunks.push(hunk);
-                continue;
-            }
-            if line.starts_with(b"\\") {
-                if let Some(last) = hunks.last_mut().and_then(|h| h.lines.last_mut()) {
-                    last.no_newline = true;
-                }
                 continue;
             }
             if hunks.is_empty() {
@@ -433,12 +422,6 @@ fn parse_patch(patch: &[u8], old: &[u8], new: &[u8]) -> Result<Option<(Vec<Hunk>
             Some((b' ', text)) => (LineKind::Context, text),
             Some((b'+', text)) => (LineKind::Add, text),
             Some((b'-', text)) => (LineKind::Del, text),
-            Some((b'\\', _)) => {
-                if let Some(last) = hunk.lines.last_mut() {
-                    last.no_newline = true;
-                }
-                continue;
-            }
             _ => return Err(bad("hunk line")),
         };
         if total == MAX_DIFF_LINES {

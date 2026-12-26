@@ -3,9 +3,8 @@
 
     import -window root -depth 8 ppm:- | scripts/e2e-find-button.py primary X1 X2 Y_MIN Y_MAX
     import -window root -depth 8 ppm:- | scripts/e2e-find-button.py edge INK X1 X2 Y_MIN Y_MAX
-    import -window root -depth 8 ppm:- | scripts/e2e-find-button.py text INK X1 X2 Y_MIN Y_MAX
+    import -window root -depth 8 ppm:- | scripts/e2e-find-button.py text red X1 X2 Y_MIN Y_MAX
     import -window root -depth 8 ppm:- | scripts/e2e-find-button.py box X_MIN X_MAX Y_MIN Y_MAX
-    import -window root -depth 8 ppm:- | scripts/e2e-find-button.py label TEMPLATE X Y_MIN Y_MAX
 
 Prints the vertical centre of the first match from the top; exit status 1 if there is none.
 
@@ -27,26 +26,22 @@ matches none of them.
   (`del_rim` on `raised`: 108,60,70; under the pointer, on `del_fill`, 119,49,60; a destructive
   next action such as "Clean up branch and worktree"). Evidence's "Run check" is raised with
   the same rim, so match `outline` on the Overview.
-- `text`: `text INK X1 X2 Y_MIN Y_MAX` — the first line of text in that ink between x = X1 and
-  x = X2 (at least 3 such pixels on each of 8 consecutive rows), for a quiet list action whose
-  label is the only text in that ink, such as the `del_ink` (255,107,129) "Delete Git history"
-  in More actions, which lists only available actions, once no other destructive action is
-  available. For `red`, any clearly rose pixel counts (red well above green, blue above green),
-  so antialiased glyphs match and the lime accent (green above red) does not.
+- `text`: `text red X1 X2 Y_MIN Y_MAX` — the first line of red text between x = X1 and x = X2 (at
+  least 3 such pixels on each of 8 consecutive rows), for a quiet list action whose label is the
+  only text in that ink, such as the `del_ink` (255,107,129) "Delete Git history" in More
+  actions, which lists only available actions, once no other destructive action is available.
+  Any clearly rose pixel counts (red well above green, blue above green), so antialiased glyphs
+  match and the lime accent (green above red) does not.
 - `box`: `box X_MIN X_MAX Y_MIN Y_MAX` — the first filled primary button anywhere in that area
   (accent fill over at least 50 px on each of 20 consecutive rows), printed as "X Y" (its
   centre), for a primary button whose horizontal position varies, such as Activity's "Start
   agent" (in the "Set up the agent" card) or "Send".
-- `label`: an exact pixel match of TEMPLATE (any image ImageMagick reads, a crop of an *enabled*
-  button's label band from an earlier capture under the same Xvfb, font and scale) with its left
-  edge at x = X. A disabled button draws its label in another ink and does not match.
 
 Inspector buttons move as the inspector scrolls and as reasons wrap; matching them by pixels
 keeps the scripts from clicking a stale position. Rendering must be identical to when the
-colours were measured or the template was cut (same GTK, style.css, fonts and 1440x900 Xvfb
-screen); measure again or re-cut the templates otherwise.
+colours were measured (same GTK, style.css, fonts and 1440x900 Xvfb screen); measure again
+otherwise.
 """
-import subprocess
 import sys
 
 # Rendered inks (see above): each at rest and under the pointer, with a tolerance.
@@ -81,20 +76,25 @@ def matches(pixel, ink):
     return any(all(abs(c - k) <= tolerance for c, k in zip(pixel, colour)) for colour in colours)
 
 
+def first_run(y_min, y_end, minimum, matches_row):
+    """The centre of the first run of at least `minimum` matching rows; the area's end ends a run."""
+    run = 0
+    for y in range(y_min, y_end + 1):
+        if y < y_end and matches_row(y):
+            run += 1
+            continue
+        if run >= minimum:
+            return y - run // 2 - 1
+        run = 0
+    return None
+
+
 def find_primary(width, height, pixels, x1, x2, y_min, y_max):
     def filled(x, y):
         offset = (y * width + x) * 3
         return matches(pixels[offset:offset + 3], PRIMARY_FILL)
 
-    run = 0
-    for y in range(y_min, min(y_max, height)):
-        if filled(x1, y) and filled(x2, y):
-            run += 1
-            continue
-        if run >= 20:
-            return y - run // 2 - 1
-        run = 0
-    return min(y_max, height) - run // 2 - 1 if run >= 20 else None
+    return first_run(y_min, min(y_max, height), 20, lambda y: filled(x1, y) and filled(x2, y))
 
 
 def find_edge(width, height, pixels, ink, x1, x2, y_min, y_max):
@@ -105,55 +105,21 @@ def find_edge(width, height, pixels, ink, x1, x2, y_min, y_max):
     def edge(x, y):
         return any(inked(c, y) for c in range(max(0, x - 2), min(width, x + 3)))
 
-    run = 0
-    for y in range(y_min, min(y_max, height)):
-        if edge(x1, y) and edge(x2, y):
-            run += 1
-            continue
-        if run >= 16:
-            return y - run // 2 - 1
-        run = 0
-    return min(y_max, height) - run // 2 - 1 if run >= 16 else None
+    return first_run(y_min, min(y_max, height), 16, lambda y: edge(x1, y) and edge(x2, y))
 
 
-def find_text(width, height, pixels, ink, x1, x2, y_min, y_max):
-    def inked(r, g, b):
-        # Antialiased rose glyphs blend the ink with the fill: any clearly rose pixel counts.
-        if ink == 'red':
-            return r - g > 60 and b > g
-        return matches((r, g, b), EDGE_INKS[ink])
-
+def find_text(width, height, pixels, x1, x2, y_min, y_max):
     def line(y):
         count = 0
         for x in range(x1, min(x2, width)):
             offset = (y * width + x) * 3
-            if inked(*pixels[offset:offset + 3]):
+            r, g, b = pixels[offset:offset + 3]
+            # Antialiased rose glyphs blend the ink with the fill: any clearly rose pixel counts.
+            if r - g > 60 and b > g:
                 count += 1
         return count >= 3
 
-    run = 0
-    for y in range(y_min, min(y_max, height)):
-        if line(y):
-            run += 1
-            continue
-        if run >= 8:
-            return y - run // 2 - 1
-        run = 0
-    return None
-
-
-def find_label(width, height, pixels, template, x, y_min, y_max):
-    t_width, t_height, t_pixels = template
-    rows = [t_pixels[r * t_width * 3:(r + 1) * t_width * 3] for r in range(t_height)]
-
-    def row(y):
-        offset = (y * width + x) * 3
-        return pixels[offset:offset + t_width * 3]
-
-    for y in range(y_min, min(y_max, height) - t_height):
-        if all(row(y + r) == rows[r] for r in range(t_height)):
-            return y + t_height // 2
-    return None
+    return first_run(y_min, min(y_max, height), 8, line)
 
 
 def find_box(width, height, pixels, x_min, x_max, y_min, y_max):
@@ -191,14 +157,10 @@ def main():
         found = find_primary(width, height, pixels, *map(int, args[1:]))
     elif len(args) == 6 and args[0] == 'edge' and args[1] in EDGE_INKS:
         found = find_edge(width, height, pixels, args[1], *map(int, args[2:]))
-    elif len(args) == 6 and args[0] == 'text' and args[1] in EDGE_INKS:
-        found = find_text(width, height, pixels, args[1], *map(int, args[2:]))
+    elif len(args) == 6 and args[:2] == ['text', 'red']:
+        found = find_text(width, height, pixels, *map(int, args[2:]))
     elif len(args) == 5 and args[0] == 'box':
         found = find_box(width, height, pixels, *map(int, args[1:]))
-    elif len(args) == 5 and args[0] == 'label':
-        ppm = subprocess.run(['convert', args[1], '-depth', '8', 'ppm:-'], check=True,
-                             capture_output=True).stdout
-        found = find_label(width, height, pixels, read_ppm(ppm), *map(int, args[2:]))
     else:
         sys.exit(__doc__.strip().splitlines()[2].strip())
     if found is None:

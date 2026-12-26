@@ -27,8 +27,8 @@ use crate::presentation::controller::Controller;
 use crate::presentation::controller::intents::IntentSink;
 use crate::presentation::keys::{self, AppAction};
 use crate::presentation::layout::{self, LayoutClass, Region, WideSizes};
-use crate::presentation::state::attention::{self, AttentionWatcher, Delivery, Notifier};
-use crate::presentation::state::model::{Attention, DraftId, NoticeScope};
+use crate::presentation::state::attention::{AttentionWatcher, Delivery, Notifier};
+use crate::presentation::state::model::{Attention, DraftId, NoticeScope, ObjectiveId};
 use crate::presentation::state::store::{Change, Store, StoreUpdate, ViewerContent};
 
 use platform::trace;
@@ -138,7 +138,6 @@ impl App {
         let terminal = terminal::TerminalPane::new(&controller);
 
         let root = widgets::vbox(0);
-        root.add_css_class("lade-root");
         root.append(&header.viewport);
         let notice = widgets::hbox(widgets::space::GROUP);
         notice.add_css_class("notice-bar");
@@ -227,22 +226,11 @@ impl App {
         app
     }
 
-    pub fn load_initial(&self) {
-        self.controller.reload_viewer();
-    }
-
     pub fn present(&self) {
         self.window.present();
     }
 
     fn connect(self: &Rc<Self>) {
-        let weak = Rc::downgrade(self);
-        let new_objective: Rc<dyn Fn(&gtk::Button)> = Rc::new(move |b| {
-            if let Some(app) = weak.upgrade() {
-                dialogs::new_objective(b, &app.controller);
-            }
-        });
-        self.rail.set_on_new(new_objective);
         let weak = Rc::downgrade(self);
         self.workbench.viewer.set_on_add_feedback(Rc::new(move || {
             if let Some(app) = weak.upgrade() {
@@ -251,11 +239,10 @@ impl App {
         }));
         let weak = Rc::downgrade(self);
         self.inspector.set_on_draft_edit(Rc::new(move || {
-            if let Some(app) = weak.upgrade() {
-                if let Some(trace) = &app.trace {
-                    trace.event("draft-edit", "");
-                }
-                app.schedule_drafts();
+            if let Some(app) = weak.upgrade()
+                && let Some(trace) = &app.trace
+            {
+                trace.event("draft-edit", "");
             }
         }));
         let weak = Rc::downgrade(self);
@@ -396,17 +383,15 @@ impl App {
         *self.notifier.borrow_mut() = Some(notifier);
     }
 
+    pub fn open_workspace(&self, path: PathBuf) {
+        self.controller.open_workspace(path);
+    }
+
     pub fn open_from_notification(&self, target: &str) {
-        let found = {
-            let state = self.store.state();
-            attention::activation_target(target, &state.objectives).map(|id| {
-                let review = state
-                    .objective(&id)
-                    .is_some_and(|o| o.attention == Attention::ReadyForReview);
-                (id, review)
-            })
-        };
-        if let Some((id, review)) = found {
+        let id = ObjectiveId::new(target);
+        let attention = self.store.state().objective(&id).map(|o| o.attention);
+        if let Some(attention) = attention {
+            let review = attention == Attention::ReadyForReview;
             self.controller.navigate_to(&id, review);
             self.focus_region(Region::Main);
         }
@@ -431,18 +416,15 @@ impl App {
             .watcher
             .borrow_mut()
             .observe(&self.store.state().objectives);
-        if requests.is_empty() {
-            return;
-        }
-        let notice = self.delivery.borrow_mut().deliver(
+        let changed = self.delivery.borrow_mut().deliver(
             &requests,
             self.window.is_active(),
             notifier.as_ref(),
         );
-        if let Some(reason) = notice {
+        if let Some(outcome) = changed {
             let store = self.store.clone();
             glib::idle_add_local_once(move || {
-                store.apply(StoreUpdate::NotificationsUnavailable { reason });
+                store.apply(StoreUpdate::Notifications(outcome));
             });
         }
     }
@@ -574,7 +556,6 @@ fn centre_stack(pages: &[(&gtk::Widget, &str)]) -> gtk::Stack {
     centre.set_vexpand(true);
     centre.set_vhomogeneous(false);
     centre.set_hhomogeneous(false);
-    centre.add_css_class("centre-stack");
     centre
 }
 
@@ -583,7 +564,6 @@ fn centre_region(centre: &gtk::Stack) -> gtk::ScrolledWindow {
     let centre_region = widgets::region_scroll(centre);
     centre_region.set_hscrollbar_policy(gtk::PolicyType::External);
     centre_region.set_hexpand(true);
-    centre_region.add_css_class("centre-region");
     centre_region.add_css_class("sheet");
     centre_region.set_overflow(gtk::Overflow::Hidden);
     widgets::set_accessible_label(&centre_region, "Main work area");
@@ -635,14 +615,12 @@ fn panes(
 
 /// The application's main window, before it has any content.
 fn main_window(application: &gtk::Application) -> gtk::ApplicationWindow {
-    let window = gtk::ApplicationWindow::builder()
+    gtk::ApplicationWindow::builder()
         .application(application)
         .title("LADE")
         .default_width(1440)
         .default_height(900)
-        .build();
-    window.add_css_class("lade-window");
-    window
+        .build()
 }
 
 /// An invisible, full-width strip whose allocation reports the window's usable width.

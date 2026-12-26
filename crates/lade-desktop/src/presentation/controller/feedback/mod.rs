@@ -4,7 +4,7 @@ use super::intents::{DraftRevisionRef, Intent};
 use crate::presentation::layout::{LayoutClass, Region};
 use crate::presentation::state::drafts::{DraftEditor, Millis, SaveStatus};
 use crate::presentation::state::model::{
-    ActionAvailability, ActionName, DeliveryMode, DraftId, SessionInfo,
+    ActionAvailability, ActionName, DeliveryMode, DraftId, ObjectiveId, SessionInfo,
 };
 use crate::presentation::state::store::{Change, InspectorTab};
 use crate::presentation::text::format;
@@ -20,10 +20,13 @@ pub struct BatchItem {
     pub reference_details: String,
     pub body: String,
     pub stale: bool,
+    /// Addressed to a session the Objective no longer uses.
+    pub misaddressed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FeedbackBatch {
+    pub objective_id: ObjectiveId,
     pub items: Vec<BatchItem>,
     pub deferred: usize,
     pub destination: Option<SessionInfo>,
@@ -198,6 +201,35 @@ impl Controller {
         Ok(())
     }
 
+    /// Readdresses a saved draft to the Objective's current Agent Session.
+    pub fn retarget_draft(&self, draft_id: &DraftId) {
+        let intent = {
+            let state = self.store.state();
+            let Some(editor) = state
+                .drafts
+                .values()
+                .flatten()
+                .find(|d| &d.draft_id == draft_id)
+            else {
+                return;
+            };
+            let Some(session) = state
+                .detail(&editor.objective_id)
+                .and_then(|d| d.session.as_ref())
+            else {
+                return;
+            };
+            Intent::RetargetDraft {
+                objective_id: editor.objective_id.clone(),
+                draft_id: draft_id.clone(),
+                expected_revision: editor.durable_revision(),
+                destination_session_id: session.session_id.clone(),
+                association_revision: session.association_revision,
+            }
+        };
+        self.emit(intent);
+    }
+
     pub fn set_feedback_mode(&self, mode: DeliveryMode) {
         let Some(id) = self.selected() else { return };
         self.store.update(|s| {
@@ -216,6 +248,7 @@ impl Controller {
             .get(id)
             .map_or(DeliveryMode::Steer, |u| u.feedback_mode);
         let connected = state.connection.is_connected();
+        let destination = detail.and_then(|d| d.session.clone());
         let mut items: Vec<BatchItem> = state
             .unsent_drafts(id)
             .filter(|d| d.durable_revision() > 0 || !d.body.is_empty())
@@ -226,11 +259,13 @@ impl Controller {
                 reference_details: format::reference_details(&d.reference, detail),
                 body: d.body.clone(),
                 stale: d.stale,
+                misaddressed: destination
+                    .as_ref()
+                    .is_some_and(|s| d.is_misaddressed(&s.session_id)),
             })
             .collect();
         let deferred = items.len().saturating_sub(MAX_FEEDBACK_BATCH);
         items.truncate(MAX_FEEDBACK_BATCH);
-        let destination = detail.and_then(|d| d.session.clone());
         let mut blockers = Vec::new();
         let explained = !connected || destination.is_none() || items.is_empty();
         if !connected {
@@ -266,13 +301,21 @@ impl Controller {
                 "{n} drafts are out of date. Remove them to submit feedback."
             )),
         }
-        if state
-            .unsent_drafts(id)
-            .any(|d| !d.is_saved() && !d.body.is_empty())
-        {
+        match items.iter().filter(|i| i.misaddressed).count() {
+            0 => {}
+            1 => blockers.push(
+                "1 draft is addressed to an earlier Agent Session. Address it to the current one or remove it."
+                    .to_owned(),
+            ),
+            n => blockers.push(format!(
+                "{n} drafts are addressed to an earlier Agent Session. Address them to the current one or remove them."
+            )),
+        }
+        if state.unsent_drafts(id).any(DraftEditor::has_unsaved_text) {
             blockers.push("Wait until every draft is saved".to_owned());
         }
         Some(FeedbackBatch {
+            objective_id: id.clone(),
             items,
             deferred,
             destination,
@@ -285,13 +328,12 @@ impl Controller {
         if let Some(blocker) = batch.blockers.first() {
             return Err(blocker.clone());
         }
-        let id = self.selected().ok_or("Select an Objective first")?;
         let destination = batch
             .destination
             .clone()
             .ok_or("No destination Agent Session")?;
         self.emit(Intent::SubmitFeedback {
-            objective_id: id,
+            objective_id: batch.objective_id.clone(),
             destination_session_id: destination.session_id,
             association_revision: destination.association_revision,
             drafts: batch
@@ -303,7 +345,6 @@ impl Controller {
                 })
                 .collect(),
             mode: batch.mode,
-            note: None,
         });
         Ok(())
     }

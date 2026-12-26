@@ -1,7 +1,6 @@
-use std::ffi::OsStr;
 use std::io::{self, BufRead, BufReader, Read};
-use std::os::unix::ffi::OsStrExt;
 
+use super::diff::line_starts;
 use super::{GitError, GitId, RepoPath, Repository, Result};
 
 pub const MAX_BLOB_PAGE: usize = 1 << 20;
@@ -30,12 +29,8 @@ pub struct TreeEntry {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BlobPage {
-    pub blob: GitId,
-    pub mode: u32,
-    pub total_bytes: u64,
     pub offset: u64,
     pub data: Vec<u8>,
-    pub eof: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -53,7 +48,6 @@ pub struct GrepMatch {
     pub byte_start: Option<u64>,
     pub byte_end: Option<u64>,
     pub preview: Vec<u8>,
-    pub preview_truncated: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,35 +57,18 @@ pub struct GrepResults {
 }
 
 impl Repository {
-    /// The entries of `tree`, limited to `dir` when given and descending into subtrees when
-    /// `recursive` is set.
+    /// The entries of `tree` and its subtrees; the subtrees themselves are not listed.
     ///
     /// # Errors
     ///
     /// Returns a command error when `git ls-tree` fails, or [`GitError::Parse`] when its output is
     /// malformed.
-    pub fn ls_tree(
-        &self,
-        tree: &GitId,
-        dir: Option<&RepoPath>,
-        recursive: bool,
-    ) -> Result<Vec<TreeEntry>> {
-        let mut cmd = self
+    pub fn ls_tree(&self, tree: &GitId) -> Result<Vec<TreeEntry>> {
+        let out = self
             .git("ls-tree")
             .read_only()
-            .args(["ls-tree", "-z", "-l", "--full-tree"]);
-        if recursive {
-            cmd = cmd.arg("-r");
-        }
-        cmd = cmd.arg(tree.hex());
-        if let Some(dir) = dir {
-            let mut spec = dir.as_bytes().to_vec();
-            if !recursive {
-                spec.push(b'/');
-            }
-            cmd = cmd.arg("--").arg(OsStr::from_bytes(&spec));
-        }
-        let out = cmd.run()?;
+            .args(["ls-tree", "-z", "-l", "--full-tree", "-r", tree.hex()])
+            .run()?;
         out.split(|b| *b == 0)
             .filter(|r| !r.is_empty())
             .map(|r| self.parse_tree_entry(r))
@@ -208,14 +185,9 @@ impl Repository {
                 }
             }
         }
-        let eof = offset.saturating_add(data.len() as u64) >= total;
         Ok(BlobPage {
-            blob: entry.id,
-            mode: entry.mode,
-            total_bytes: total,
             offset: offset.min(total),
             data,
-            eof,
         })
     }
 
@@ -333,9 +305,8 @@ impl Repository {
                 let mut preview = Vec::new();
                 let (a, _) = read_until_bounded(&mut reader, 0, 32, &mut line).map_err(io)?;
                 let (b, _) = read_until_bounded(&mut reader, 0, 32, &mut column).map_err(io)?;
-                let (c, found_nl) =
-                    read_until_bounded(&mut reader, b'\n', MAX_GREP_PREVIEW, &mut preview)
-                        .map_err(io)?;
+                let (c, _) = read_until_bounded(&mut reader, b'\n', MAX_GREP_PREVIEW, &mut preview)
+                    .map_err(io)?;
                 consumed += (n + a + b + c) as u64;
                 let number = |bytes: &[u8]| {
                     std::str::from_utf8(bytes)
@@ -344,7 +315,6 @@ impl Repository {
                         .ok_or_else(parse)
                 };
                 let path = name.strip_prefix(&prefix[..]).ok_or_else(parse)?;
-                let preview_truncated = c - usize::from(found_nl) > preview.len();
                 matches.push(GrepMatch {
                     path: RepoPath::from_git("grep", path)?,
                     line: number(&line)?,
@@ -352,7 +322,6 @@ impl Repository {
                     byte_start: None,
                     byte_end: None,
                     preview,
-                    preview_truncated,
                 });
                 if matches.len() > max || consumed > MAX_GREP_OUTPUT {
                     truncated = true;
@@ -396,16 +365,11 @@ impl Repository {
             let Some(entry) = self.tree_entry(tree, &path)? else {
                 continue;
             };
-            let Some(size) = entry
-                .size
-                .filter(|s| *s <= MAX_GREP_OFFSET_BLOB && *s <= budget)
-            else {
+            let cap = MAX_GREP_OFFSET_BLOB.min(budget);
+            let Some(blob) = self.read_blob_capped(&entry.id, cap)? else {
                 continue;
             };
-            let Some(blob) = self.read_blob_capped(&entry.id, size)? else {
-                continue;
-            };
-            budget -= size;
+            budget -= blob.len() as u64;
             let starts = line_starts(&blob);
             for found in group {
                 let line_start = usize::try_from(found.line)
@@ -428,18 +392,6 @@ impl Repository {
         }
         Ok(())
     }
-}
-
-fn line_starts(bytes: &[u8]) -> Vec<usize> {
-    std::iter::once(0)
-        .chain(
-            bytes
-                .iter()
-                .enumerate()
-                .filter(|(_, b)| **b == b'\n')
-                .map(|(i, _)| i + 1),
-        )
-        .collect()
 }
 
 fn match_end(hay: &[u8], needle: &str, ignore_case: bool) -> Option<usize> {

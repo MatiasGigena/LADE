@@ -2,12 +2,15 @@ use lade_protocol::client::ErrorCode;
 
 use super::*;
 use crate::presentation::state::agent_session::AgentSessionUpdate;
+use crate::presentation::state::drafts::DraftEditor;
 use crate::presentation::state::model::{
-    ActivityItemId, ArtifactDigest, Attention, CandidateId, ChangeStatus, ChangedFile, DiffHunk,
-    FileEncoding, GitId, Lifecycle, NoticeLevel, Reference, Side, TargetRef, WorkspaceId,
+    ActivityItemId, ArtifactDigest, Attention, CandidateId, CaptureId, ChangeStatus, ChangedFile,
+    DiffHunk, FileEncoding, GitId, Lifecycle, NoticeLevel, PageError, Reference, ReferenceVersion,
+    SessionId, Side, TargetRef, WorkspaceId,
 };
 use crate::presentation::state::store::ViewerKey;
 use crate::presentation::state::store::tests::{item, summary};
+use crate::presentation::test_fixture::{MAIN_OBJECTIVE, fixture_updates};
 
 fn change_list(o: &ObjectiveId, basis: Basis, files: &[&str]) -> ChangeList {
     ChangeList {
@@ -19,7 +22,6 @@ fn change_list(o: &ObjectiveId, basis: Basis, files: &[&str]) -> ChangeList {
             commit: GitId::sha1("abc"),
         },
         capture_id: None,
-        candidate_id: None,
         files: files
             .iter()
             .map(|path| ChangedFile {
@@ -33,6 +35,7 @@ fn change_list(o: &ObjectiveId, basis: Basis, files: &[&str]) -> ChangeList {
             })
             .collect(),
         truncated: false,
+        total_files: files.len() as u64,
         total_added: 0,
         total_removed: 0,
         notices: Vec::new(),
@@ -42,8 +45,6 @@ fn change_list(o: &ObjectiveId, basis: Basis, files: &[&str]) -> ChangeList {
 fn workspace(id: &str) -> Workspace {
     Workspace {
         id: WorkspaceId::new(id),
-        path: RepoPath::utf8(id),
-        name: id.to_owned(),
         default_branch: None,
         branches: Vec::new(),
     }
@@ -76,43 +77,44 @@ fn file_page(o: &ObjectiveId, digest: &str, offset: u64, text: &str, eof: bool) 
     })
 }
 
-#[test]
-fn file_pages_advance_by_the_reply_length() {
-    use crate::presentation::state::model::{
-        ArtifactDigest, FileEncoding, FilePage, RepoPath, Side,
-    };
-    let mut state = PresentationState::default();
-    let o = ObjectiveId::new("o");
-    let path = RepoPath::utf8("a.txt");
-    state.viewer.key = Some(ViewerKey {
+fn page_failed(o: &ObjectiveId, offset: u64, message: &str) -> StoreUpdate {
+    StoreUpdate::FilePageFailed {
         objective_id: o.clone(),
         basis: Basis::Working,
-        path: path.clone(),
-        mode: ViewerMode::FullFile,
+        path: RepoPath::utf8("a.txt"),
         side: Side::New,
-    });
-    let page = |offset: u64, length: u64, text: &str, eof: bool| {
-        StoreUpdate::FilePage(FilePage {
-            objective_id: o.clone(),
-            basis: Basis::Working,
-            path: path.clone(),
-            side: Side::New,
-            artifact_digest: ArtifactDigest::new("d"),
-            total_bytes: 10,
-            offset,
-            length,
-            encoding: FileEncoding::Utf8,
-            text: Some(text.into()),
-            eof,
-            version_label: "working".into(),
-        })
+        offset,
+        message: message.into(),
+    }
+}
+
+fn local_draft(o: &ObjectiveId, id: &DraftId) -> DraftEditor {
+    let reference = Reference {
+        artifact_digest: ArtifactDigest::new("digest"),
+        path: RepoPath::utf8("a.txt"),
+        version: ReferenceVersion::Working {
+            capture_id: CaptureId::new("cap"),
+        },
+        side: Side::New,
+        byte_start: 0,
+        byte_end: 1,
+        selected_text: "a".into(),
+        line_hint: Some(1),
     };
-    state.apply(page(0, 6, "héllo", false));
+    DraftEditor::new_local(id.clone(), o.clone(), SessionId::new("s"), reference)
+}
+
+#[test]
+fn file_pages_advance_by_the_reply_length() {
+    let mut state = PresentationState::default();
+    let o = ObjectiveId::new("o");
+    state.viewer.key = Some(viewer_key(&o, "a.txt", ViewerMode::FullFile));
+    state.apply(file_page(&o, "d", 0, "héllo", false));
     let ViewerContent::File(content) = &state.viewer.content else {
         panic!("file content");
     };
     assert_eq!(content.loaded_bytes, 6);
-    state.apply(page(6, 4, "rest", true));
+    state.apply(file_page(&o, "d", 6, "rest", true));
     let ViewerContent::File(content) = &state.viewer.content else {
         panic!("file content");
     };
@@ -280,7 +282,7 @@ fn command_notes_are_kept_apart_from_refusals() {
     });
     assert_eq!(changes, [Change::Detail(o.clone())]);
     assert_eq!(
-        state.command_note(&o),
+        state.command_status.get(&o),
         Some(&note),
         "a refusal is not a note"
     );
@@ -288,7 +290,7 @@ fn command_notes_are_kept_apart_from_refusals() {
         objective_id: o.clone(),
         status: None,
     });
-    assert_eq!(state.command_note(&o), None);
+    assert_eq!(state.command_status.get(&o), None);
     assert!(state.last_refusal(&o, ActionSurface::Review).is_some());
     state.apply(StoreUpdate::Refused {
         objective_id: o.clone(),
@@ -304,26 +306,11 @@ fn command_notes_are_kept_apart_from_refusals() {
 
 #[test]
 fn draft_refusals_land_on_the_draft_and_its_objective() {
-    use crate::presentation::state::drafts::{DraftEditor, SaveStatus};
-    use crate::presentation::state::model::{
-        ArtifactDigest, CaptureId, ReferenceVersion, SessionId,
-    };
+    use crate::presentation::state::drafts::SaveStatus;
     let mut state = PresentationState::new(ConnectionState::Connected);
     let o = ObjectiveId::new("o");
-    let reference = Reference {
-        artifact_digest: ArtifactDigest::new("digest"),
-        path: RepoPath::utf8("a.txt"),
-        version: ReferenceVersion::Working {
-            capture_id: CaptureId::new("cap"),
-        },
-        side: Side::New,
-        byte_start: 0,
-        byte_end: 1,
-        selected_text: "a".into(),
-        line_hint: Some(1),
-    };
     let id = DraftId::new("d");
-    let editor = DraftEditor::new_local(id.clone(), o.clone(), SessionId::new("s"), reference);
+    let editor = local_draft(&o, &id);
     state.drafts.insert(o.clone(), vec![editor]);
     state.apply(StoreUpdate::DraftSaveRefused {
         draft_id: id.clone(),
@@ -412,26 +399,10 @@ fn a_refused_open_leaves_no_failed_terminal_behind() {
 
 #[test]
 fn never_saved_draft_unlisted_after_reconnect_is_saved_again() {
-    use crate::presentation::state::drafts::DraftEditor;
-    use crate::presentation::state::model::{
-        ArtifactDigest, CaptureId, DraftId, Reference, ReferenceVersion, RepoPath, SessionId, Side,
-    };
     let mut state = PresentationState::new(ConnectionState::Connected);
     let o = ObjectiveId::new("o");
-    let reference = Reference {
-        artifact_digest: ArtifactDigest::new("digest"),
-        path: RepoPath::utf8("a.txt"),
-        version: ReferenceVersion::Working {
-            capture_id: CaptureId::new("cap"),
-        },
-        side: Side::New,
-        byte_start: 0,
-        byte_end: 1,
-        selected_text: "a".into(),
-        line_hint: Some(1),
-    };
     let id = DraftId::new("d");
-    let mut editor = DraftEditor::new_local(id.clone(), o.clone(), SessionId::new("s"), reference);
+    let mut editor = local_draft(&o, &id);
     editor.edit("typed", 0);
     assert!(editor.poll(300, true).is_some());
     state.drafts.insert(o.clone(), vec![editor]);
@@ -468,6 +439,10 @@ fn refusals_also_repaint_the_surface_that_shows_them() {
         );
     }
     assert_eq!(
+        refusal_changes(o.clone(), ActionSurface::Dialog),
+        [Change::Detail(o.clone()), Change::Dialogs]
+    );
+    assert_eq!(
         refusal_changes(o.clone(), ActionSurface::Review),
         [Change::Detail(o)]
     );
@@ -500,30 +475,49 @@ fn a_snapshot_keeps_a_listed_active_workspace_and_drops_a_vanished_selection() {
 }
 
 #[test]
-fn a_change_list_forgets_a_selected_file_it_no_longer_contains() {
+fn opening_another_workspace_drops_the_selection_and_reopening_the_same_one_keeps_it() {
+    let mut state = PresentationState::new(ConnectionState::Connected);
+    let o = ObjectiveId::new("o");
+    state.apply(StoreUpdate::Snapshot {
+        workspaces: vec![workspace("w")],
+        objectives: vec![summary("o", Attention::Idle, Lifecycle::Active, 1)],
+        settings: Settings::default(),
+    });
+    state.ui.selected = Some(o.clone());
+    state.viewer.key = Some(viewer_key(&o, "a.txt", ViewerMode::Diff));
+    state.viewer.content = ViewerContent::Loading;
+    let opened = [
+        Change::Workspaces,
+        Change::WorkspaceOpened,
+        Change::Objectives,
+    ];
+    assert_eq!(
+        state.apply(StoreUpdate::WorkspaceOpened(workspace("w"))),
+        opened
+    );
+    assert_eq!(state.ui.selected, Some(o));
+    let changes = state.apply(StoreUpdate::WorkspaceOpened(workspace("other")));
+    assert_eq!(changes[..3], opened);
+    assert_eq!(changes[3..], [Change::Selection, Change::Viewer]);
+    assert_eq!(state.ui.selected, None);
+    assert_eq!(state.viewer.key, None);
+    assert_eq!(state.viewer.content, ViewerContent::Empty);
+}
+
+#[test]
+fn a_fresh_change_list_clears_the_update_flag_and_only_the_shown_basis_can_fail() {
     let mut state = PresentationState::default();
     let o = ObjectiveId::new("o");
-    state.objective_ui_mut(&o).file = Some(RepoPath::utf8("kept.rs"));
     state.working_updated.insert(o.clone());
     state.apply(StoreUpdate::Changes(change_list(
         &o,
         Basis::Working,
         &["kept.rs"],
     )));
-    assert_eq!(
-        state.objective_ui_mut(&o).file,
-        Some(RepoPath::utf8("kept.rs"))
-    );
     assert!(
         !state.working_updated.contains(&o),
         "a fresh list clears the flag"
     );
-    state.apply(StoreUpdate::Changes(change_list(
-        &o,
-        Basis::Working,
-        &["other.rs"],
-    )));
-    assert_eq!(state.objective_ui_mut(&o).file, None);
     let failed = |basis| StoreUpdate::ChangesFailed {
         objective_id: o.clone(),
         basis,
@@ -567,17 +561,63 @@ fn viewer_replies_only_land_on_the_file_and_mode_still_shown() {
     assert!(state.apply(diff("b.txt")).is_empty(), "another file");
     assert_eq!(state.apply(diff("a.txt")), [Change::Viewer]);
     assert!(matches!(state.viewer.content, ViewerContent::Diff(_)));
-    let failed = |path: &str| StoreUpdate::ViewerFailed {
+    let failed = |path: &str, basis| StoreUpdate::DiffFailed {
         objective_id: o.clone(),
+        basis,
         path: RepoPath::utf8(path),
         message: "unreadable".into(),
     };
-    assert!(state.apply(failed("b.txt")).is_empty());
-    assert_eq!(state.apply(failed("a.txt")), [Change::Viewer]);
+    assert!(state.apply(failed("b.txt", Basis::Working)).is_empty());
+    let candidate = Basis::Candidate {
+        candidate_id: CandidateId::new("c"),
+    };
+    assert!(
+        state.apply(failed("a.txt", candidate)).is_empty(),
+        "another basis"
+    );
+    assert!(
+        state.apply(page_failed(&o, 0, "unreadable")).is_empty(),
+        "another mode"
+    );
+    assert_eq!(
+        state.apply(failed("a.txt", Basis::Working)),
+        [Change::Viewer]
+    );
     assert_eq!(
         state.viewer.content,
         ViewerContent::Failed("unreadable".into())
     );
+}
+
+#[test]
+fn a_failed_later_page_keeps_the_text_already_loaded() {
+    let mut state = PresentationState::default();
+    let o = ObjectiveId::new("o");
+    state.viewer.key = Some(viewer_key(&o, "a.txt", ViewerMode::FullFile));
+    state.apply(file_page(&o, "d", 0, "abcd", false));
+    let shown = |state: &PresentationState| match &state.viewer.content {
+        ViewerContent::File(content) => (content.text.clone(), content.next_page_error.clone()),
+        other => panic!("file content: {other:?}"),
+    };
+    assert_eq!(
+        state.apply(page_failed(&o, 4, "invalid UTF-8")),
+        [Change::Viewer]
+    );
+    assert_eq!(
+        shown(&state),
+        (
+            "abcd".into(),
+            Some(PageError::Failed("invalid UTF-8".into()))
+        )
+    );
+    state.apply(file_page(&o, "d", 4, "efgh", false));
+    assert_eq!(shown(&state), ("abcdefgh".into(), None));
+    assert!(
+        state.apply(page_failed(&o, 4, "late")).is_empty(),
+        "a page that has loaded since"
+    );
+    assert_eq!(state.apply(page_failed(&o, 0, "gone")), [Change::Viewer]);
+    assert_eq!(state.viewer.content, ViewerContent::Failed("gone".into()));
 }
 
 #[test]
@@ -597,8 +637,20 @@ fn file_pages_out_of_sequence_are_dropped_and_a_new_digest_restarts_from_zero() 
     );
     assert!(
         state
-            .apply(file_page(&o, "d2", 4, "efgh", false))
+            .apply(file_page(&o, "d2", 2, "cdef", false))
             .is_empty()
+    );
+    assert_eq!(
+        state.apply(file_page(&o, "d2", 4, "efgh", false)),
+        [Change::Viewer]
+    );
+    let ViewerContent::File(content) = &state.viewer.content else {
+        panic!("file content");
+    };
+    assert_eq!(
+        (content.text.as_str(), &content.next_page_error),
+        ("abcd", &Some(PageError::FileChanged)),
+        "the next page of another version is reported, not appended"
     );
     assert_eq!(
         state.apply(file_page(&o, "d2", 0, "new", true)),
@@ -626,6 +678,24 @@ fn selecting_another_objective_clears_the_viewer_once() {
     assert_eq!(state.viewer.key, None);
     assert_eq!(state.viewer.content, ViewerContent::Empty);
     assert!(state.apply(StoreUpdate::Select(o)).is_empty());
+}
+
+#[test]
+fn selecting_an_objective_of_another_repository_opens_that_repository() {
+    let mut state = PresentationState::default();
+    state.apply(StoreUpdate::Snapshot {
+        workspaces: vec![workspace("other"), workspace("w")],
+        objectives: vec![summary("o", Attention::Idle, Lifecycle::Active, 1)],
+        settings: Settings::default(),
+    });
+    assert_eq!(state.workspace_objectives().count(), 0);
+    let changes = state.select(&ObjectiveId::new("o"));
+    assert_eq!(
+        changes,
+        [Change::Selection, Change::Workspaces, Change::Objectives]
+    );
+    assert_eq!(state.active_workspace, Some(WorkspaceId::new("w")));
+    assert_eq!(state.workspace_objectives().count(), 1);
 }
 
 #[test]
@@ -709,6 +779,41 @@ fn settings_repaint_the_workspaces_and_the_selected_detail() {
 }
 
 #[test]
+fn a_save_of_the_commands_settles_only_while_its_dialog_waits() {
+    let refusal = Refusal {
+        code: ReportCode::NotConnected,
+        message: "not sent".into(),
+        details: String::new(),
+    };
+    let sent = vec![vec!["make".to_owned()]];
+    let refused = || StoreUpdate::VerificationCommandsRefused {
+        commands: sent.clone(),
+        refusal: refusal.clone(),
+    };
+    let mut state = PresentationState {
+        commands_save: CommandsSave::Saving(sent.clone()),
+        ..PresentationState::default()
+    };
+    assert_eq!(state.apply(refused()), [Change::CommandsSave]);
+    assert_eq!(state.commands_save, CommandsSave::Refused(refusal.clone()));
+    assert!(state.notices.is_empty());
+
+    let reopened = CommandsSave::Saving(vec![vec!["cargo".to_owned()]]);
+    for waiting in [CommandsSave::Idle, reopened] {
+        state.commands_save = waiting.clone();
+        state.notices.clear();
+        assert!(
+            state
+                .apply(StoreUpdate::VerificationCommandsSaved(sent.clone()))
+                .is_empty()
+        );
+        assert_eq!(state.apply(refused()), [Change::Notices]);
+        assert_eq!(state.notices[0].message, "not sent");
+        assert_eq!(state.commands_save, waiting);
+    }
+}
+
+#[test]
 fn an_objective_older_than_the_one_held_is_dropped() {
     let mut state = PresentationState::new(ConnectionState::Connected);
     let o = ObjectiveId::new("o");
@@ -727,4 +832,32 @@ fn an_objective_older_than_the_one_held_is_dropped() {
         "the same revision is applied: derived fields can change without a new revision"
     );
     assert_eq!(state.objective(&o), Some(&same));
+}
+
+#[test]
+fn a_failed_objective_load_is_kept_unless_a_loaded_detail_is_still_held() {
+    let mut state = PresentationState::default();
+    let failed = |id: &str| StoreUpdate::ObjectiveLoadFailed {
+        objective_id: ObjectiveId::new(id),
+        refusal: refusal("Couldn't load Objective."),
+    };
+    let o = ObjectiveId::new("o");
+    assert_eq!(state.apply(failed("o")), [Change::Detail(o.clone())]);
+    assert_eq!(
+        state.details.get(&o),
+        Some(&Load::Failed("Couldn't load Objective.".into()))
+    );
+    for update in fixture_updates() {
+        state.apply(update);
+    }
+    let held = state
+        .detail(&ObjectiveId::new(MAIN_OBJECTIVE))
+        .cloned()
+        .unwrap();
+    assert_eq!(state.apply(failed(MAIN_OBJECTIVE)), [Change::Notices]);
+    assert_eq!(state.detail(&held.summary.objective_id), Some(&held));
+    assert_eq!(
+        state.notices.last().map(|n| n.message.as_str()),
+        Some("Couldn't load Objective.")
+    );
 }

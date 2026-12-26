@@ -84,10 +84,6 @@ impl ViewLine {
         let last = self.char_bytes.len() - 1;
         self.char_bytes[char_offset.min(last)]
     }
-
-    pub fn display_chars(&self) -> usize {
-        self.char_bytes.len() - 1
-    }
 }
 
 pub fn display_text(source: &str, has_newline: bool) -> (String, Vec<usize>) {
@@ -225,7 +221,7 @@ pub fn map_selection(
     }
     let to = if to.line >= lines.len() {
         let last = lines.len() - 1;
-        TextPos::new(last, lines[last].display_chars())
+        TextPos::new(last, lines[last].char_bytes.len() - 1)
     } else {
         to
     };
@@ -323,9 +319,6 @@ mod tests {
 
     fn file(text: &str) -> Vec<ViewLine> {
         file_lines(&FileContent {
-            objective_id: ObjectiveId::new("o"),
-            basis: Basis::Working,
-            path: RepoPath::utf8("a.txt"),
             side: Side::New,
             artifact_digest: ArtifactDigest::new("d"),
             total_bytes: text.len() as u64,
@@ -333,6 +326,7 @@ mod tests {
             text: text.to_owned(),
             loaded_bytes: text.len() as u64,
             eof: true,
+            next_page_error: None,
             version_label: "Working".into(),
         })
     }

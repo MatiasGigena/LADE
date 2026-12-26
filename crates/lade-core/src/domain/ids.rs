@@ -221,12 +221,10 @@ impl Revision {
         self.0
     }
 
-    pub fn next(self) -> Option<Self> {
-        self.0.checked_add(1).map(Self)
-    }
-
     pub(crate) fn advance(self) -> Result<Self, DomainError> {
-        self.next()
+        self.0
+            .checked_add(1)
+            .map(Self)
             .ok_or(DomainError::LimitReached("revision exhausted"))
     }
 }
@@ -239,8 +237,7 @@ mod tests {
 
     #[test]
     fn revisions_advance_without_wrapping() {
-        assert_eq!(Revision::new(0).next(), Some(Revision::new(1)));
-        assert_eq!(Revision::new(u64::MAX).next(), None);
+        assert_eq!(Revision::new(0).advance(), Ok(Revision::new(1)));
         assert!(matches!(
             Revision::new(u64::MAX).advance(),
             Err(DomainError::LimitReached(_))

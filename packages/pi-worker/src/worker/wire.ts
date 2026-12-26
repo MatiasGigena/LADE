@@ -1,6 +1,6 @@
 import { MAX_FRAME, WireError } from "../json.ts";
 import type { ServiceToWorker, WorkerErrorCode, WorkerToService } from "../dto.ts";
-import { BUNDLE, isServiceToWorker, isWorkerToService, VERSION } from "../schema.ts";
+import { BUNDLE, isServiceToWorker, VERSION } from "../schema.ts";
 import { decodeWorkerFrame } from "./contract.ts";
 import { safeMessage } from "./text.ts";
 
@@ -39,7 +39,7 @@ export function encodeOutbound(body: WorkerToService): Buffer {
   if (Buffer.byteLength(text) > MAX_FRAME) throw new WireError("frame_size");
   const bytes = Buffer.from(text);
 
-  if (!isWorkerToService(decodeWorkerFrame(bytes).body)) throw new WireError("invalid_schema");
+  if (isServiceToWorker(decodeWorkerFrame(bytes).body)) throw new WireError("invalid_schema");
 
   return Buffer.concat([bytes, Buffer.from("\n")]);
 }

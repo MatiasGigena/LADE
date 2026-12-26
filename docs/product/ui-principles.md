@@ -18,15 +18,15 @@ The concept composition is not a literal specification of code, labels, fixture 
 
 | Region | Function |
 | --- | --- |
-| Header | LADE mark and **LADE** only beside it, search and profile. The fixed view navigation (including Workspace overview) sits in the tab row above the work-area pane, beside the inspector's own tabs. No “Agentic development environment” subtitle. |
-| Left column | Objectives with brief context, selected Objective and system-derived attention/status. No lateral accent stripe or border on Objective cards/rows. |
+| Header | LADE mark and **LADE** only beside it, search and profile. The fixed view navigation (Workbench, Activity, Terminal) sits in the tab row above the work-area pane, beside the inspector's own tabs. No “Agentic development environment” subtitle. |
+| Left column | The Objectives rail: the active Workspace's Objectives grouped by system-derived attention, each by its title and, where its group does not say it, a status sign; the selected Objective. No lateral accent stripe or border on Objective cards/rows. |
 | Dominant center | Objective intent/discussion when defining work; Read-only Inspection of full files and Change Sets when understanding results; revision comparison when checking corrections. |
 | Right panel | Summary, observed evidence and its provenance, Contextual Feedback, review and integration actions with reasons for blocked/unavailable actions. |
 | Contextual surfaces | Agent Session, tool activity and terminal in the selected Objective context, accessible on demand without forcing conversation or terminal use for every task. |
 
-The Workspace Objectives board remains the overview; a sidebar does not replace it. Retain the lifecycle attention precedence and secondary badges; no draggable stages. The visible **Inspect → Feedback → Agent revision → Review → Integrate** journey, shown as its current step with the full list in the tooltip, explains collaboration, not an automatic pipeline, irreversible wizard or new lifecycle.
+The Objectives rail is the overview of the Workspace; there is no separate board or overview screen. It groups open Objectives by the lifecycle attention precedence, leaves out empty groups, and keeps closed ones in a collapsed *Completed and discarded* list. An Objective's badges appear as the sign in its row, spelled out in the row's tooltip and accessible name; there are no draggable stages. The visible **Inspect → Feedback → Agent revision → Review → Integrate** journey, shown as its current step with the full list in the tooltip, explains collaboration, not an automatic pipeline, irreversible wizard or new lifecycle.
 
-This supersedes the original mandatory Agent Session-centered dedicated screen and the editor pane, not the board/navigation/attention rules. Conversation remains useful while defining intent and responding to the agent. Do not silently switch the main surface or focus when background work changes state; task-led defaults guide explicit navigation, not unsolicited mode changes.
+This supersedes the original mandatory Agent Session-centered dedicated screen and the editor pane, not the navigation/attention rules. Conversation remains useful while defining intent and responding to the agent. Do not silently switch the main surface or focus when background work changes state; task-led defaults guide explicit navigation, not unsolicited mode changes.
 
 ## Operational Scandinavian-style rules
 
@@ -57,17 +57,7 @@ Operational rules retained from the approved direction:
 
 ### Token references
 
-The colour, type, spacing, radius and elevation tokens live in the [visual specification](../../design.md#3-color-tokens) and, as implemented, in `crates/lade-desktop/src/assets/style.css`. In short:
-
-| Role | Reference |
-| --- | --- |
-| Window chrome | `#141416` |
-| Pane surface | `#1C1C1F` |
-| Raised control / well | `#27272B` / `#161618` |
-| Primary ink | `#E4E4E7` (strong `#F4F4F5`) |
-| Secondary / metadata ink | `#B9B9C0` / `#A4A4AC` |
-| Hover / selected fill | White at 6% / 10% over the surface |
-| Accent | Fluorescent lime `#C4F042`, with `#151A05` ink on it |
+The colour, type, spacing, radius and elevation tokens live in the [visual specification](../../design.md#3-color-tokens) and, as implemented, in `crates/lade-desktop/src/assets/style.css`.
 
 Use alpha colors rather than fading a whole container with `opacity`, which also dims content and states. Preserve distinct functional ink levels; do not collapse them merely to fit a smaller palette. Functional metadata such as paths, versions, timestamps, verification or disabled-action explanations must keep at least 4.5:1 on every surface and fill it can sit on; `scripts/check-contrast.py` computes those pairs.
 
@@ -81,9 +71,9 @@ Show only a circular placeholder avatar and the local user's display name (the s
 
 Preserve the accessibility baseline except its superseded editor-specific assumptions and mandatory first-visit Agent Session input:
 
-- Conventional, remappable keyboard navigation with conflicts, reset and discoverable shortcut reference. Board groups retain Tab/Shift+Tab between groups, Up/Down and Home/End within them, Enter to open. Where tabs exist, preserve arrow keys and Enter/Space.
+- Conventional, remappable keyboard navigation with conflicts, reset and discoverable shortcut reference. The rail's groups retain Tab/Shift+Tab between groups, Up/Down and Home/End within them, Enter to open. Where tabs exist, preserve arrow keys and Enter/Space.
 - F6/Shift+F6 cycle major regions in both directions: header, Objectives, active central surface, right review/feedback panel, and contextual terminal when open. There must always be a working terminal escape route; remapping cannot remove it. Tab remains local and Escape dismisses local menus/dialogs, not the whole pane unexpectedly.
-- Explicit opening moves focus to the requested task; closing returns to the opener or a predictable available fallback. Returning to an Objective restores its selected surface and focus; returning to the board restores its card. System-driven reordering keeps focus on the same Objective or a predictable neighbor/heading if removed.
+- Explicit opening moves focus to the requested task; closing returns to the opener or a predictable available fallback. Returning to an Objective restores its selected surface and focus; returning to the rail finds its row still selected. System-driven reordering keeps focus on the same Objective or a predictable neighbor/heading if removed.
 - **Proposed first-visit task defaults carried from the client decision into the native component checkpoint:** intent input during definition, inspected-content heading for inspection, comparison heading for revision review. Explicit Respond/Review goes directly to the relevant content. These refine the former fixed Agent Session-input rule and require keyboard/Orca validation before finalization.
 - No background event, attention request, incoming revision or notification steals focus. Announce concise important action/error/attention changes politely, group bursts, permit disabling announcements; do not narrate streaming output automatically. Content remains readable on demand.
 - Meaningful names include Objective identity, not just a status; expose roles, selection, draft/save/send status, stale references, errors and action outcomes. Keyboard text/range selection, creating feedback, collecting drafts, explicit sending and comparing revisions must be possible without a mouse.
@@ -100,21 +90,9 @@ Disabled actions retain an accessible explanation and recovery path. *More actio
 
 Historical B styling and mock data are not the new design baseline. Its documented accessible-name, reverse-F6, contrast and scaling failures are useful test inputs, not inherited accepted behavior. Inspecting the conceptual image and the design guideline resolved reference availability only: the original asset/documentation task performed no application rendering, interaction-state, Orca, contrast-on-rendered-surfaces, performance or security validation. Subsequent interaction and minimal client evidence is linked from the [architecture decision](../planning/client-architecture.md), with its limitations preserved. The [readiness matrix](../planning/implementation-readiness.md#acceptance-matrix) assigns those tests and their evidence. The guideline's generic verification instructions neither authorize production work nor widen LADE's Linux support contract.
 
-## Implemented tokens (GTK client, calm-UI pass)
+## Shared components
 
-Appended record of what the native client implements; it does not change the approved direction above. Colour tokens and their computed pairs stay in `crates/lade-desktop/src/assets/style.css` and `scripts/check-contrast.py`.
-
-| Kind | Token | Value | Use |
-| --- | --- | --- | --- |
-| Spacing | tight / item / group / section / page / region | 4 / 8 / 12 / 16 / 24 / 32 px | `views::widgets::space` for gaps between widgets; CSS paddings also use the 2, 6, 10 and 20 half steps for controls and pane insets |
-| Type | title | 22px, 600, strong ink | Page titles (`.objective-heading`); the Objective's title appears only in the Objectives rail |
-| Type | heading | 15px, 600 (17px for `.empty-heading`) | Section headings (`.section-title`, `.empty-heading`) |
-| Type | body | platform size, 400 (600 for emphasis by weight) | Plain labels |
-| Type | control | 13px, 500 | Buttons, tabs, segmented items |
-| Type | meta | 12px, 500, metadata ink | Secondary text, reasons, identities, group headings |
-| Type | mono | 12.5px Fragment Mono, else monospace | Code, paths, ids, commands |
-
-Shared components (`crates/lade-desktop/src/views/widgets/mod.rs` and its `input` and `dialog` submodules), used instead of one-off layouts:
+The type and spacing values are in the [visual specification](../../design.md#4-typography-spacing-and-shape); gaps between widgets come from `views::widgets::space`. These components (`crates/lade-desktop/src/views/widgets/mod.rs` and its `input` and `dialog` submodules) are used instead of one-off layouts:
 
 | Component | What it is | Used for |
 | --- | --- | --- |
@@ -122,10 +100,10 @@ Shared components (`crates/lade-desktop/src/views/widgets/mod.rs` and its `input
 | `inline_message` | Sign and plain sentence on the kind's semantic fill (info, warning, error); technical detail (error code, raw service text) in a collapsed *Details* and the accessible description | Refusals beside the control that issued the command, load failures, the catalogue warning |
 | `text_field` / `placeholder_text` | Metadata label above a bounded multi-line field with a visible placeholder (shown while empty, as an entry's) | Intent fields, the composer, override reasons |
 | `dropdown_or` | Drop-down that ellipsizes a long choice (full text in tooltip and list) and, with no choices, is insensitive and says what is missing | Provider, model, thinking, delivery mode, integration target |
-| `disclosure` | Quiet full-width toggle (▸/▾) showing or hiding its content | More actions, Details, Agent settings, Sent messages, profile resources |
+| `disclosure` | Quiet full-width toggle with a chevron, showing or hiding its content | More actions, Details, Agent settings, Sent messages, profile resources |
 | `action_row`, `list_action_row`, `compact_action` | An action whose availability is the service's projection: a disabled one keeps its place with its reason (visible, tooltip, accessible description); a not-offered one is hidden; accent-filled only when cleanly available | Overview next action, More actions, Activity's agent action and Send |
 | Header search | Entry and scope drop-down as one seamless linked control: one boundary, one focus ring | Ctrl+K search |
 
 A refused command is shown once, on the surface that issued it (`PresentationState::last_refusal` per Objective and `ActionSurface`), as an `inline_message` in plain words; it clears when that surface's command succeeds or the Objective changes. Refusals no Objective surface can show are the only global notices.
 
-Presentation rules applied with these tokens: every fact and action has one home surface (`presentation::objective_actions::home`), other surfaces get at most a one-line pointer with a jump. In the Objectives list the attention group names the status and a row carries only a status sign, with the full state, badges and outcome in its tooltip and accessible name (no pill box); the right panel's Overview shows the approval state, the one next review action the service enables for the lifecycle step (its reason in one line when blocked), then *More actions* (only those available now; destructive actions last, separated) and *Details*, both collapsed; Activity owns Agent Session control (state, Start/Cancel/Resume, sent messages and their delivery, model and thinking, session tools, profile resources): before the first start a *Set up the agent* card with Start agent stands in the transcript's place; afterwards the header shows the one agent action that applies and *Agent settings* (collapsed) holds the rest. Disabled actions keep their visible reason where they are shown, plus tooltip and accessible description.
+Presentation rules applied with these components: every fact and action has one home surface (`presentation::objective_actions::home`), other surfaces get at most a one-line pointer with a jump. In the Objectives list the attention group names the status and a row carries only a status sign, with the full state, badges and outcome in its tooltip and accessible name (no pill box); the right panel's Overview shows the approval state, the one next review action the service enables for the lifecycle step (its reason in one line when blocked), then *More actions* (only those available now; destructive actions last, separated) and *Details*, both collapsed; Activity owns Agent Session control (state, Start/Cancel/Resume, sent messages and their delivery, model and thinking, session tools, profile resources): before the first start a *Set up the agent* card with Start agent stands in the transcript's place; afterwards the header shows the one agent action that applies and *Agent settings* (collapsed) holds the rest. Disabled actions keep their visible reason where they are shown, plus tooltip and accessible description.

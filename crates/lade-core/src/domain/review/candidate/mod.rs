@@ -2,7 +2,7 @@
 //! frozen, returned for revision, invalidated and refreshed onto a moved Integration Target.
 
 use super::{InvalidationReason, Review};
-use crate::domain::ids::{CandidateId, GitId, ObjectiveId, Timestamp};
+use crate::domain::ids::{CandidateId, GitId, Timestamp};
 use crate::domain::inspection::ArtifactDigest;
 use crate::domain::objectives::{Lifecycle, Objective};
 use crate::error::DomainError;
@@ -35,7 +35,6 @@ impl CandidateStatus {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Candidate {
     pub id: CandidateId,
-    pub objective_id: ObjectiveId,
     pub ordinal: u32,
     pub commit: GitId,
     pub tree: GitId,
@@ -60,12 +59,6 @@ pub struct NewCandidate {
 pub enum RefreshOutcome {
     Rebuilt(NewCandidate),
     Conflict,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RefreshResult {
-    Refreshed { candidate_id: CandidateId },
-    Conflicted,
 }
 
 impl Review {
@@ -108,7 +101,6 @@ impl Review {
         let id = new.id;
         self.candidates.push(Candidate {
             id,
-            objective_id: self.objective_id,
             ordinal,
             commit: new.commit,
             tree: new.tree,
@@ -123,9 +115,7 @@ impl Review {
 
     pub(super) fn retire_current(&mut self) {
         for candidate in &mut self.candidates {
-            if candidate.status != CandidateStatus::Historical {
-                candidate.status = CandidateStatus::Historical;
-            }
+            candidate.status = CandidateStatus::Historical;
         }
     }
 
@@ -248,7 +238,7 @@ impl Review {
         current_target: &GitId,
         outcome: RefreshOutcome,
         now: Timestamp,
-    ) -> Result<RefreshResult, DomainError> {
+    ) -> Result<(), DomainError> {
         self.check_objective(objective)?;
         let approved = match objective.lifecycle() {
             Lifecycle::Frozen => false,
@@ -274,8 +264,7 @@ impl Review {
                 let path: &[Lifecycle] = if approved { &[Lifecycle::Frozen] } else { &[] };
                 objective.transition(path, now)?;
                 self.invalidate_valid_approval(InvalidationReason::TargetMoved);
-                let candidate_id = self.push_candidate(new, ordinal, now);
-                Ok(RefreshResult::Refreshed { candidate_id })
+                self.push_candidate(new, ordinal, now);
             }
             RefreshOutcome::Conflict => {
                 let path: &[Lifecycle] = if approved {
@@ -286,9 +275,9 @@ impl Review {
                 objective.transition(path, now)?;
                 self.invalidate_valid_approval(InvalidationReason::TargetMoved);
                 self.retire_current();
-                Ok(RefreshResult::Conflicted)
             }
         }
+        Ok(())
     }
 }
 

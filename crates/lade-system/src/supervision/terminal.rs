@@ -17,7 +17,7 @@ use super::input::InputQueue;
 use super::safe_id;
 use super::sweep::sandbox_marker;
 use crate::adapters::sandbox::{
-    Limits, SandboxCgroups, SandboxTools, TerminalLaunch, terminal_spec,
+    SandboxCgroups, SandboxTools, TerminalLaunch, first_file, terminal_spec,
 };
 
 pub const RING_BYTES: usize = 1 << 20;
@@ -41,7 +41,6 @@ pub struct TerminalRequest {
     pub cols: u16,
     pub rows: u16,
     pub run_dir: PathBuf,
-    pub limits: Limits,
     pub cgroups: Option<Arc<SandboxCgroups>>,
 }
 
@@ -95,13 +94,6 @@ impl Shared {
     }
 }
 
-fn first_existing(candidates: &[&str]) -> Option<PathBuf> {
-    candidates
-        .iter()
-        .map(PathBuf::from)
-        .find(|path| path.is_file())
-}
-
 fn invalid(what: &'static str) -> io::Error {
     io::Error::new(ErrorKind::InvalidInput, what)
 }
@@ -145,15 +137,13 @@ impl Terminal {
             return Err(invalid("terminal identity"));
         }
         let size = winsize(request.cols, request.rows)?;
-        let shell =
-            first_existing(SHELLS).ok_or_else(|| invalid("no shell in /usr/bin or /bin"))?;
+        let shell = first_file(SHELLS).ok_or_else(|| invalid("no shell in /usr/bin or /bin"))?;
         let mut spec = terminal_spec(&TerminalLaunch {
             shell,
-            setsid: first_existing(SETSID),
+            setsid: first_file(SETSID),
             worktree: request.worktree.clone(),
             repo_common_dir: request.repo_common_dir.clone(),
             writable: request.writable,
-            limits: request.limits,
         })?;
         spec.marker(&sandbox_marker(&request.run_dir))?;
         let leaf = match &request.cgroups {
@@ -195,28 +185,16 @@ impl Terminal {
         };
         let reader = controller.try_clone()?;
         let reader_shared = Arc::clone(&shared);
-        if let Err(e) = thread::Builder::new()
+        thread::Builder::new()
             .name("lade-terminal-read".into())
-            .spawn(move || read_output(&reader_shared, reader))
-        {
-            terminal.kill();
-            return Err(e);
-        }
-        let input = InputQueue::start(
+            .spawn(move || read_output(&reader_shared, reader))?;
+        terminal.input = Some(InputQueue::start(
             "lade-terminal-write",
             controller,
             INPUT_QUEUE_FRAMES,
             INPUT_QUEUE_BYTES,
             "terminal_input_full",
-        );
-        let input = match input {
-            Ok(input) => input,
-            Err(e) => {
-                terminal.kill();
-                return Err(e);
-            }
-        };
-        terminal.input = Some(input);
+        )?);
         Ok(terminal)
     }
 
@@ -294,11 +272,6 @@ impl Terminal {
     #[must_use]
     pub fn pidfile(&self) -> &Path {
         self.shared.child.pidfile()
-    }
-
-    #[must_use]
-    pub fn namespace_init(&self) -> Option<u32> {
-        self.shared.child.namespace_init()
     }
 }
 

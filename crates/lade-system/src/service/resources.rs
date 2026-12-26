@@ -32,6 +32,9 @@ pub(crate) const RESTRICTIONS: &[&str] = &[
     "Custom providers (models.json) may not run shell commands and reference credentials only as $LADE_PROVIDER_* variables.",
 ];
 
+/// How many profile entries an inventory lists; the wire allows 256.
+const MAX_LISTED: usize = 200;
+
 impl Service {
     pub(crate) fn profile_dir(&self) -> PathBuf {
         self.paths.state.join("profile")
@@ -62,7 +65,18 @@ impl Service {
     /// The inventory as it reads under `approvals`, which may differ from the recorded decisions.
     fn inventory_with(&self, approvals: &HashMap<(String, String), bool>) -> ResourceInventory {
         let profile = self.profile_dir();
-        let entries = profile::scan(&profile)
+        let mut found = profile::scan(&profile);
+        let mut restrictions: Vec<String> = RESTRICTIONS.iter().map(|r| preview(r, 512)).collect();
+        let unlisted = found.len().saturating_sub(MAX_LISTED);
+        if unlisted > 0 {
+            // An extension that is not listed could never be approved.
+            found.sort_by_key(|e| e.kind != Kind::Extension);
+            found.truncate(MAX_LISTED);
+            restrictions.push(format!(
+                "{unlisted} more profile entries are not listed here; the limit is {MAX_LISTED}."
+            ));
+        }
+        let entries = found
             .into_iter()
             .map(|entry| {
                 let kind = match entry.kind {
@@ -109,7 +123,7 @@ impl Service {
             profile_dir: WirePath::from_os_str(profile.as_os_str())
                 .unwrap_or_else(|_| wire_path(b"profile")),
             entries,
-            restrictions: RESTRICTIONS.iter().map(|r| preview(r, 512)).collect(),
+            restrictions,
         }
     }
 
@@ -209,7 +223,6 @@ pub(crate) fn snapshot(
         profile_dir: dest.to_string_lossy().into_owned(),
         extensions: extensions
             .into_iter()
-            .take(64)
             .map(|Materialized { name, path, sha256 }| WorkerExtension {
                 name,
                 path: path.to_string_lossy().into_owned(),
@@ -224,6 +237,9 @@ mod tests {
     use std::fs;
 
     use lade_protocol::client::{Request, ResourceDecideCommand, ResourceKind};
+
+    use lade_protocol::worker::{SessionCommand, WorkerBody, WorkerEnvelope};
+    use lade_protocol::{Framing, encode};
 
     use super::*;
     use crate::service::test_harness::Harness;
@@ -327,6 +343,58 @@ mod tests {
         assert_eq!(names, ["kept.ts"]);
         assert_eq!(resources.profile_dir, dest.to_string_lossy());
         assert!(PathBuf::from(&resources.extensions[0].path).starts_with(&dest));
+    }
+
+    #[test]
+    fn a_full_profile_still_lists_and_loads_its_extensions() {
+        let harness = Harness::new("resources-many");
+        let profile = harness.service.profile_dir();
+        fs::create_dir(profile.join("prompts")).expect("prompts");
+        for i in 0..250 {
+            fs::write(profile.join(format!("prompts/p{i}.md")), "prompt").expect("prompt");
+        }
+        fs::create_dir(profile.join("extensions")).expect("extensions");
+        fs::write(profile.join("extensions/tool.ts"), "export {}").expect("extension");
+        let inventory = harness.service.inventory();
+        assert_eq!(inventory.entries.len(), MAX_LISTED);
+        let sha = entry(&inventory, "tool.ts").sha256.clone().expect("hash");
+        assert!(
+            inventory
+                .restrictions
+                .iter()
+                .any(|r| r.starts_with("51 more")),
+            "{:?}",
+            inventory.restrictions
+        );
+        let resources = snapshot(
+            &profile,
+            &harness.root().join("snapshot"),
+            &[("tool.ts".into(), sha.as_str().into())],
+        )
+        .expect("snapshot");
+        assert_eq!(resources.extensions.len(), 1);
+    }
+
+    #[test]
+    fn a_snapshot_carries_every_extension_the_inventory_can_list() {
+        let harness = Harness::new("resources-snapshot-full");
+        let profile = harness.service.profile_dir();
+        fs::create_dir(profile.join("extensions")).expect("extensions");
+        for n in 0..MAX_LISTED {
+            fs::write(profile.join(format!("extensions/{n}.ts")), "export {}").expect("extension");
+        }
+        let approved: Vec<_> = profile::scan(&profile)
+            .into_iter()
+            .map(|e| (e.name, e.sha256.expect("hash")))
+            .collect();
+        let resources =
+            snapshot(&profile, &harness.root().join("snapshot"), &approved).expect("snapshot");
+        assert_eq!(resources.extensions.len(), MAX_LISTED);
+        let reload = WorkerEnvelope::new(WorkerBody::Command {
+            command_id: crate::service::wire_id(crate::support::new_uuid()),
+            command: SessionCommand::Reload { resources },
+        });
+        encode(&reload, Framing::Worker).expect("the worker protocol admits them all");
     }
 
     #[test]

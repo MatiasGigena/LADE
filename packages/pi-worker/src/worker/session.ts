@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
-import { createAgentSessionFromServices, createAgentSessionRuntime, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { createAgentSessionFromServices, createAgentSessionRuntime, migrateSessionEntries, ModelRuntime, parseSessionEntries, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import type { AgentSession, AgentSessionRuntime, AgentSessionServices, CreateAgentSessionRuntimeFactory, CreateAgentSessionRuntimeResult, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import type { Model, SessionChangeReason, SessionCommand, ThinkingLevel, WorkerErrorCode, WorkerResources, WorkerToService } from "../dto.ts";
 import { counter } from "../schema.ts";
@@ -9,15 +9,12 @@ import { registerTestFixture } from "./fixture.ts";
 import { isInside, piEnvironment, profilePaths } from "./paths.ts";
 import { LadeResourceLoader } from "./resources.ts";
 import { safeMessage } from "./text.ts";
-import { treePage } from "./tree.ts";
+import { idsFit, treePage } from "./tree.ts";
 import type { UiBridge } from "./ui.ts";
 import { workerError } from "./wire.ts";
 import type { ChangedBody, CommandBody, DeliverBody, ResultBody, StartBody } from "./wire.ts";
 
 const WORKER_TOOLS = ["read", "bash", "edit", "write"];
-
-// Every thinking level, checked against the generated union: a new level fails type-checking until it is listed.
-const THINKING_LEVELS = { off: true, minimal: true, low: true, medium: true, high: true, xhigh: true, max: true } as const satisfies Record<ThinkingLevel, true>;
 
 type Bindings = Parameters<AgentSession["bindExtensions"]>[0];
 
@@ -33,8 +30,13 @@ export class StartError extends Error {
   constructor(code: WorkerErrorCode, message: string) { super(message); this.code = code; }
 }
 
-function isThinking(level: string): level is ThinkingLevel {
-  return Object.hasOwn(THINKING_LEVELS, level);
+/** Refuses a session file whose ids no frame can carry, before the import replaces the open session. */
+function requireUsableIds(path: string): void {
+  const entries = parseSessionEntries(readFileSync(path, "utf8"));
+  // pi migrates a file when it opens it: the entries of a version 1 file get their ids only then.
+  migrateSessionEntries(entries);
+
+  if (!idsFit(entries)) throw new Error("the session file has entries with missing or overlong ids that LADE cannot use");
 }
 
 /** The worker's own `input` handler: it drops an `rpc` input whose delivery was cancelled before the run started. */
@@ -108,8 +110,13 @@ export class SessionHost {
     if (profile !== undefined && !isInside(start.session_dir, profile)) throw new StartError("startup_failed", "the profile snapshot must be inside session_dir");
 
     if (start.session_file !== undefined && !isInside(sessionsDir, start.session_file)) throw new StartError("startup_failed", "session_file must be inside session_dir/sessions");
-    mkdirSync(agentDir, { recursive: true, mode: 0o700 });
-    mkdirSync(sessionsDir, { recursive: true, mode: 0o700 });
+
+    // Not recursive: the service creates session_dir, and Node's recursive mkdir never returns when a bind-mounted parent
+    // was deleted on the host (creating the child reports ENOENT, creating the parent EEXIST).
+    for (const dir of [agentDir, sessionsDir]) {
+      if (!existsSync(dir)) mkdirSync(dir, { mode: 0o700 });
+    }
+
     const models = profile === undefined ? null : join(profile, "models.json");
 
     const modelRuntime = await ModelRuntime.create({
@@ -219,7 +226,6 @@ export class SessionHost {
 
     if (this.thinking !== undefined && session.thinkingLevel !== this.thinking) session.setThinkingLevel(this.thinking);
     this.announceChange(this.reason);
-    this.reason = "start";
   }
 
   /** Sends `worker.ready`, then the first `session.changed` and `resources.loaded`. */
@@ -240,7 +246,7 @@ export class SessionHost {
       pi_session_id: session.sessionId,
       session_file: this.sessionFile,
       model: { provider: session.model?.provider ?? this.model.provider, id: session.model?.id ?? this.model.id },
-      thinking: isThinking(session.thinkingLevel) ? session.thinkingLevel : "off",
+      thinking: session.thinkingLevel,
     };
 
     const leaf = session.sessionManager.getLeafId();
@@ -381,6 +387,7 @@ export class SessionHost {
         this.requireIdle("importing");
 
         if (!isInside(join(this.start.session_dir, "imports"), command.path)) throw new Error("imports are read only from the service's import directory");
+        requireUsableIds(command.path);
         await this.replaceSession("import", () => runtime.importFromJsonl(command.path, this.start.cwd));
         break;
       case "export":
@@ -437,9 +444,7 @@ export class SessionHost {
     this.reason = reason;
     const outcome = await replace();
 
-    if (!outcome.cancelled) return;
-    this.reason = "start";
-    throw new Error(`${reason} was cancelled by an extension`);
+    if (outcome.cancelled) throw new Error(`${reason} was cancelled by an extension`);
   }
 
   private async configure(runtime: AgentSessionRuntime, model: Model, thinking: ThinkingLevel): Promise<void> {

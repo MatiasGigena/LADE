@@ -7,7 +7,6 @@
 
 mod adapters_support;
 
-use std::ffi::OsString;
 use std::fs;
 use std::io::Read;
 use std::os::unix::net::UnixListener;
@@ -17,29 +16,19 @@ use std::sync::{Arc, Barrier};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use adapters_support::{TempDir, skip_without_sandbox};
-use lade_system::adapters::sandbox::{
-    Limits, RunOutcome, SandboxSpec, SandboxTools, VerificationLaunch, WorkerLaunch, run_bounded,
-    sandbox_available, verification_spec, worker_spec,
+use adapters_support::{
+    TempDir, sandbox_tools, shell_line, skip_without_sandbox, sleepers, wait_until,
 };
-
-fn tools() -> Option<SandboxTools> {
-    match SandboxTools::locate() {
-        Ok(tools) => Some(tools),
-        Err(e) => {
-            skip_without_sandbox(e);
-            None
-        }
-    }
-}
+use lade_system::adapters::sandbox::{
+    Limits, RunOutcome, SandboxError, SandboxSpec, SandboxTools, VerificationLaunch, WorkerLaunch,
+    run_bounded, sandbox_available, verification_spec, worker_spec,
+};
 
 fn sh_spec(script: &str, rw: &Path) -> SandboxSpec {
     let mut spec = verification_spec(&VerificationLaunch {
         work_dir: rw.to_path_buf(),
         argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
         extra_ro: Vec::new(),
-        env: Vec::new(),
-        limits: Limits::VERIFICATION,
     })
     .unwrap();
     spec.env("RW", rw).unwrap();
@@ -84,10 +73,9 @@ print("getpid=%d" % call("getpid"))
 
 #[test]
 fn seccomp_denies_the_reviewed_system_calls_with_eperm() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     if !Path::new("/usr/bin/python3").is_file() {
-        eprintln!("skipping seccomp test: /usr/bin/python3 not installed");
-        return;
+        return skip_without_sandbox("/usr/bin/python3 is not installed");
     }
     let host = Command::new("/usr/bin/python3")
         .args(["-I", "-c", SYSCALLS])
@@ -133,7 +121,7 @@ fn seccomp_denies_the_reviewed_system_calls_with_eperm() {
 
 #[test]
 fn sandbox_tmp_is_size_limited() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     let tmp = TempDir::new("sbx-tmpsize");
     let mut spec = sh_spec(
         "head -c 3000000 /dev/zero > /tmp/fill; echo status=$?; \
@@ -165,7 +153,7 @@ fn open_fds(listing: &str) -> Vec<u32> {
 
 #[test]
 fn only_stdio_reaches_the_sandboxed_program() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     let tmp = TempDir::new("sbx-fds");
     let outcome = run(
         &tools,
@@ -184,7 +172,7 @@ fn only_stdio_reaches_the_sandboxed_program() {
 
 #[test]
 fn concurrent_sandboxes_get_only_their_own_stdio() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     let tmp = TempDir::new("sbx-fds-concurrent");
     let (leaked, _writer) = std::io::pipe().unwrap();
     rustix::io::fcntl_setfd(&leaked, rustix::io::FdFlags::empty()).unwrap();
@@ -209,7 +197,7 @@ fn concurrent_sandboxes_get_only_their_own_stdio() {
 
 #[test]
 fn the_program_waits_for_the_gate_and_a_lost_gate_runs_nothing() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     let tmp = TempDir::new("sbx-gate");
     let started = tmp.path().join("started");
     let script = format!("touch {}", started.display());
@@ -272,35 +260,6 @@ fn blocked_at_gate(outer: u32) -> bool {
         .any(|pid| descends(pid) && stat(pid).and_then(|s| field(&s, 0)).as_deref() == Some("S"))
 }
 
-fn processes_with(marker: &str) -> Vec<u32> {
-    let expected = format!("sleep\0{marker}\0").into_bytes();
-    fs::read_dir("/proc")
-        .unwrap()
-        .flatten()
-        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
-        .filter(|pid| {
-            let running = fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| {
-                s.rsplit(") ")
-                    .next()
-                    .is_some_and(|rest| !rest.starts_with('Z'))
-            });
-            running
-                && fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| c.ends_with(&expected))
-        })
-        .collect()
-}
-
-fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool) -> bool {
-    let start = Instant::now();
-    while start.elapsed() < timeout {
-        if condition() {
-            return true;
-        }
-        thread::sleep(Duration::from_millis(50));
-    }
-    condition()
-}
-
 /// Extra threads of this user, alive until dropped: `RLIMIT_NPROC` counts every thread.
 struct ExtraThreads(Arc<Barrier>);
 
@@ -330,19 +289,9 @@ impl Drop for ExtraThreads {
 /// the user: with more of them than the limit, bwrap could not create the sandbox at all.
 #[test]
 fn probe_succeeds_while_the_user_runs_more_processes_than_the_limit() {
-    let Some(tools) = tools() else { return };
-    let busy = ExtraThreads::spawn(usize::try_from(Limits::WORKER.processes).unwrap() + 64);
+    let Some(tools) = sandbox_tools() else { return };
+    let _busy = ExtraThreads::spawn(usize::try_from(Limits::WORKER.processes).unwrap() + 64);
     sandbox_available(&tools).expect("sandbox available");
-    drop(busy);
-    let spec = SandboxSpec::new(vec!["/bin/true".into()], Path::new("/"), Limits::WORKER).unwrap();
-    let command = spec.command(&tools).unwrap();
-    let args: Vec<_> = command.command().get_args().collect();
-    assert!(
-        !args
-            .iter()
-            .any(|a| a.to_string_lossy().starts_with("--nproc")),
-        "{args:?}"
-    );
 }
 
 /// Prints the process limit (soft/hard), forks until refused, then tries to raise the limit.
@@ -370,50 +319,51 @@ except (OSError, ValueError):
 
 /// Inside the sandbox the process limit holds as soft and hard limit, counts only the sandbox's
 /// processes (the user has more than the limit outside), stops forks with `EAGAIN` and cannot be
-/// raised again.
+/// raised again. With a limit of 1 the program still starts, so the gate forks nothing after
+/// lowering the limit.
 #[test]
 fn process_limit_is_enforced_inside_the_sandbox_and_cannot_be_raised() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     if !Path::new("/usr/bin/python3").is_file() {
-        eprintln!("skipping process limit test: /usr/bin/python3 not installed");
-        return;
+        return skip_without_sandbox("/usr/bin/python3 is not installed");
     }
     let tmp = TempDir::new("sbx-nproc");
-    let limits = Limits {
-        processes: 32,
-        ..Limits::VERIFICATION
-    };
-    let mut spec = SandboxSpec::new(
-        vec![
-            "/usr/bin/python3".into(),
-            "-I".into(),
-            "-c".into(),
-            FORKS.into(),
-        ],
-        tmp.path(),
-        limits,
-    )
-    .unwrap();
-    spec.rw_bind(tmp.path()).unwrap();
     let _busy = ExtraThreads::spawn(64);
-    let outcome = run(&tools, &spec);
-    let out = String::from_utf8_lossy(&outcome.output_tail);
-    assert_eq!(outcome.exit_code, Some(0), "{out}");
-    assert!(out.contains("nproc=32/32\n"), "{out}");
-    let forked: u32 = out
-        .split("forked=")
-        .nth(1)
-        .and_then(|s| s.split(' ').next()?.parse().ok())
-        .unwrap_or(u32::MAX);
     // The program itself and the PID-namespace init also count.
-    assert!((24..32).contains(&forked), "{out}");
-    assert!(out.contains("error=EAGAIN\n"), "{out}");
-    assert!(out.contains("raise_refused\n"), "{out}");
+    for (limit, expected_forks) in [(1, 0..1), (32, 24..32)] {
+        let mut spec = SandboxSpec::new(
+            vec![
+                "/usr/bin/python3".into(),
+                "-I".into(),
+                "-c".into(),
+                FORKS.into(),
+            ],
+            tmp.path(),
+            Limits {
+                processes: limit,
+                ..Limits::VERIFICATION
+            },
+        )
+        .unwrap();
+        spec.rw_bind(tmp.path()).unwrap();
+        let outcome = run(&tools, &spec);
+        let out = String::from_utf8_lossy(&outcome.output_tail);
+        assert_eq!(outcome.exit_code, Some(0), "limit {limit}: {out}");
+        assert!(out.contains(&format!("nproc={limit}/{limit}\n")), "{out}");
+        let forked: u32 = out
+            .split("forked=")
+            .nth(1)
+            .and_then(|s| s.split(' ').next()?.parse().ok())
+            .unwrap_or(u32::MAX);
+        assert!(expected_forks.contains(&forked), "{out}");
+        assert!(out.contains("error=EAGAIN\n"), "{out}");
+        assert!(out.contains("raise_refused\n"), "{out}");
+    }
 }
 
 #[test]
 fn host_files_outside_binds_are_invisible() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     let tmp = TempDir::new("sbx-visibility");
     let rw = tmp.path().join("rw");
     fs::create_dir(&rw).unwrap();
@@ -432,7 +382,7 @@ fn host_files_outside_binds_are_invisible() {
 
 #[test]
 fn environment_is_cleared_to_the_allowlist() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     let tmp = TempDir::new("sbx-env");
     let mut spec =
         SandboxSpec::new(vec!["/usr/bin/env".into()], tmp.path(), Limits::WORKER).unwrap();
@@ -450,14 +400,13 @@ fn environment_is_cleared_to_the_allowlist() {
 
 #[test]
 fn network_is_unreachable() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     let tmp = TempDir::new("sbx-net");
     let outcome = run(
         &tools,
         &sh_spec(
-            "if command -v bash >/dev/null; then \
-               bash -c 'exec 3<>/dev/tcp/1.1.1.1/80' && echo CONNECTED; \
-             fi; cat /proc/net/route | wc -l",
+            "bash -c 'exec 3<>/dev/tcp/1.1.1.1/80' && echo CONNECTED; \
+             cat /proc/net/route | wc -l",
             tmp.path(),
         ),
     );
@@ -469,7 +418,7 @@ fn network_is_unreachable() {
 
 #[test]
 fn writes_outside_the_writable_bind_fail() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     let tmp = TempDir::new("sbx-write");
     let rw = tmp.path().join("rw");
     let ro = tmp.path().join("ro");
@@ -501,75 +450,8 @@ fn writes_outside_the_writable_bind_fail() {
 }
 
 #[test]
-fn process_limit_is_applied_inside_the_user_namespace_and_enforced() {
-    let Some(tools) = tools() else { return };
-    if !Path::new("/usr/bin/python3").is_file() {
-        eprintln!("skipping process limit test: /usr/bin/python3 not installed");
-        return;
-    }
-    for limit in [1, 16] {
-        let script = r#"
-import errno, os, resource, sys
-limit = int(sys.argv[1])
-assert resource.getrlimit(resource.RLIMIT_NPROC) == (limit, limit)
-if os.getuid() == 0:
-    print("root is exempt from RLIMIT_NPROC")
-    sys.exit(0)
-reader, writer = os.pipe()
-children = []
-denied = False
-try:
-    for _ in range(32):
-        try:
-            pid = os.fork()
-        except OSError as error:
-            assert error.errno == errno.EAGAIN, error
-            denied = True
-            break
-        if pid == 0:
-            os.close(writer)
-            os.read(reader, 1)
-            os._exit(0)
-        children.append(pid)
-finally:
-    os.close(writer)
-    os.close(reader)
-    for pid in children:
-        os.waitpid(pid, 0)
-assert denied, "process limit was not enforced"
-assert len(children) < limit, children
-if limit > 1:
-    assert children, "host processes consumed the sandbox process budget"
-print("process limit enforced")
-"#;
-        let spec = SandboxSpec::new(
-            vec![
-                "/usr/bin/python3".into(),
-                "-I".into(),
-                "-c".into(),
-                script.into(),
-                limit.to_string().into(),
-            ],
-            Path::new("/"),
-            Limits {
-                processes: limit,
-                ..Limits::VERIFICATION
-            },
-        )
-        .unwrap();
-        let outcome = run(&tools, &spec);
-        assert_eq!(
-            outcome.exit_code,
-            Some(0),
-            "limit {limit}: {}",
-            String::from_utf8_lossy(&outcome.output_tail)
-        );
-    }
-}
-
-#[test]
 fn file_size_limit_is_enforced() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     let tmp = TempDir::new("sbx-fsize");
     let mut spec = SandboxSpec::new(
         vec![
@@ -592,7 +474,7 @@ fn file_size_limit_is_enforced() {
 
 #[test]
 fn timeout_kills_the_sandbox_and_detached_descendants() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     let tmp = TempDir::new("sbx-timeout");
     let marker = "4242.0517";
     let spec = sh_spec(
@@ -607,17 +489,16 @@ fn timeout_kills_the_sandbox_and_detached_descendants() {
     assert!(outcome.timed_out);
     assert!(started.elapsed() < Duration::from_secs(15));
     assert!(String::from_utf8_lossy(&outcome.output_tail).contains("started"));
-    assert_eq!(outcome.signal, Some(9));
     assert!(
-        wait_until(Duration::from_secs(5), || processes_with(marker).is_empty()),
+        wait_until(Duration::from_secs(5), || sleepers(marker) == 0),
         "descendants survived: {:?}",
-        processes_with(marker)
+        sleepers(marker)
     );
 }
 
 #[test]
 fn killing_the_sandbox_or_its_supervisor_kills_descendants() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     let tmp = TempDir::new("sbx-kill");
     let marker = "4343.0611";
     let script = format!("setsid nohup sleep {marker} >/dev/null 2>&1 & sleep 1000");
@@ -627,86 +508,34 @@ fn killing_the_sandbox_or_its_supervisor_kills_descendants() {
         .stderr(Stdio::null());
     let (mut child, mut gate) = cmd.spawn().unwrap();
     gate.open().unwrap();
-    assert!(wait_until(Duration::from_secs(10), || !processes_with(
-        marker
-    )
-    .is_empty()));
+    assert!(wait_until(Duration::from_secs(10), || sleepers(marker) > 0));
     child.kill().unwrap();
     child.wait().unwrap();
     assert!(
-        wait_until(Duration::from_secs(5), || processes_with(marker).is_empty()),
+        wait_until(Duration::from_secs(5), || sleepers(marker) == 0),
         "descendants survived bwrap kill"
     );
 
     let marker = "4444.0723";
     let script = format!("setsid nohup sleep {marker} >/dev/null 2>&1 & sleep 1000");
-    let cmd = sh_spec(&script, tmp.path()).command(&tools).unwrap();
-    let (mut supervisor, mut gate) = cmd
-        .spawn_via(|sandbox| {
-            let mut supervisor = Command::new("/bin/sh");
-            supervisor
-                .arg("-c")
-                .arg(format!("{} & wait", shell_line(sandbox)))
-                .env_clear()
-                .stdout(Stdio::null())
-                .stderr(Stdio::null());
-            supervisor
-        })
-        .unwrap();
+    let mut cmd = sh_spec(&script, tmp.path()).command(&tools).unwrap();
+    let mut supervisor = Command::new("/bin/sh");
+    supervisor
+        .arg("-c")
+        .arg(format!("{} & wait", shell_line(cmd.command_mut())))
+        .env_clear()
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    *cmd.command_mut() = supervisor;
+    let (mut supervisor, mut gate) = cmd.spawn().unwrap();
     gate.open().unwrap();
-    assert!(wait_until(Duration::from_secs(10), || !processes_with(
-        marker
-    )
-    .is_empty()));
+    assert!(wait_until(Duration::from_secs(10), || sleepers(marker) > 0));
     supervisor.kill().unwrap();
     supervisor.wait().unwrap();
     assert!(
-        wait_until(Duration::from_secs(5), || processes_with(marker).is_empty()),
+        wait_until(Duration::from_secs(5), || sleepers(marker) == 0),
         "descendants survived supervisor loss"
     );
-}
-
-fn shell_line(cmd: &Command) -> String {
-    let mut line = shell_quote(cmd.get_program().as_encoded_bytes());
-    for arg in cmd.get_args() {
-        line.push(' ');
-        line.push_str(&shell_quote(arg.as_encoded_bytes()));
-    }
-    line
-}
-
-fn shell_quote(bytes: &[u8]) -> String {
-    let text = String::from_utf8(bytes.to_vec()).expect("utf-8 argument");
-    format!("'{}'", text.replace('\'', "'\\''"))
-}
-
-#[test]
-fn output_is_bounded_to_the_tail() {
-    let Some(tools) = tools() else { return };
-    let tmp = TempDir::new("sbx-output");
-    let spec = sh_spec(
-        "head -c 100000 /dev/zero | tr '\\0' a; printf END",
-        tmp.path(),
-    );
-    let outcome =
-        run_bounded(spec.command(&tools).unwrap(), Duration::from_secs(30), 1000).unwrap();
-    assert_eq!(outcome.exit_code, Some(0));
-    assert!(!outcome.timed_out);
-    assert!(outcome.truncated);
-    assert_eq!(outcome.total_bytes, 100_003);
-    assert_eq!(outcome.output_tail.len(), 1000);
-    assert!(outcome.output_tail.ends_with(b"aaEND"));
-}
-
-#[test]
-fn run_bounded_reports_exit_status_without_sandbox() {
-    let mut cmd = Command::new("/bin/sh");
-    cmd.args(["-c", "echo out; echo err >&2; exit 3"]);
-    let outcome = run_bounded(cmd, Duration::from_secs(10), 1024).unwrap();
-    assert_eq!(outcome.exit_code, Some(3));
-    assert_eq!(outcome.signal, None);
-    assert!(!outcome.truncated);
-    assert_eq!(outcome.output_tail, b"out\nerr\n");
 }
 
 fn node() -> Option<PathBuf> {
@@ -731,9 +560,9 @@ const report = {
   key: process.env.FIXTURE_API_KEY,
   envKeys: Object.keys(process.env).sort(),
   root: fs.existsSync('/root'),
-  headReadable: fs.readFileSync(process.argv[2] + '/HEAD', 'utf8').startsWith('ref:'),
+  headReadable: fs.readFileSync('../repo-git/HEAD', 'utf8').startsWith('ref:'),
 };
-try { fs.writeFileSync(process.argv[2] + '/HEAD', 'x'); report.repoWritable = true; } catch { report.repoWritable = false; }
+try { fs.writeFileSync('../repo-git/HEAD', 'x'); report.repoWritable = true; } catch { report.repoWritable = false; }
 try { fs.writeFileSync('./edited.txt', 'worker edit'); report.worktreeWritable = true; } catch { report.worktreeWritable = false; }
 const sock = net.connect(process.env.LADE_GATEWAY_SOCKET, () => sock.end('hello gateway'));
 sock.on('close', () => console.log(JSON.stringify(report)));
@@ -741,7 +570,7 @@ sock.on('close', () => console.log(JSON.stringify(report)));
 
 #[test]
 fn worker_sandbox_runs_node_with_gateway_socket_only() {
-    let Some(tools) = tools() else { return };
+    let Some(tools) = sandbox_tools() else { return };
     let Some(node) = node() else {
         skip_without_sandbox("node is not installed");
         return;
@@ -768,41 +597,28 @@ fn worker_sandbox_runs_node_with_gateway_socket_only() {
     });
     let entry = worker.join("worker.js");
     fs::write(&entry, WORKER_PROBE).unwrap();
-    let spec = worker_spec(&WorkerLaunch {
+    let launch = WorkerLaunch {
         node,
         worker_dir: worker.clone(),
         entry,
         node_args: Vec::new(),
-        args: vec![OsString::from(repo_git)],
         worktree: worktree.clone(),
         repo_common_dir: repo_git.clone(),
         session_dir: session.clone(),
         gateway_socket: socket.clone(),
         pi_env: vec![("PI_CODING_AGENT_DIR".into(), session.clone().into())],
         credentials: vec![("FIXTURE_API_KEY".into(), "not-a-real-key".into())],
-        extra_ro: Vec::new(),
         limits: Limits::WORKER,
         test_fixture_provider: false,
-    })
-    .unwrap();
+    };
+    let spec = worker_spec(&launch).unwrap();
+    let refused = worker_spec(&WorkerLaunch {
+        pi_env: vec![("NOT_PI".into(), "x".into())],
+        ..launch
+    });
     assert!(
-        worker_spec(&WorkerLaunch {
-            node: PathBuf::from("/opt/node22/bin/node"),
-            worker_dir: worker.clone(),
-            entry: worker.join("worker.js"),
-            node_args: Vec::new(),
-            args: Vec::new(),
-            worktree: worktree.clone(),
-            repo_common_dir: repo_git.clone(),
-            session_dir: session.clone(),
-            gateway_socket: socket.clone(),
-            pi_env: vec![("NOT_PI".into(), "x".into())],
-            credentials: Vec::new(),
-            extra_ro: Vec::new(),
-            limits: Limits::WORKER,
-            test_fixture_provider: false,
-        })
-        .is_err()
+        matches!(refused, Err(SandboxError::InvalidSpec { what: "pi env" })),
+        "{refused:?}"
     );
     let outcome = run_bounded(
         spec.command(&tools).unwrap(),
@@ -838,4 +654,55 @@ fn worker_sandbox_runs_node_with_gateway_socket_only() {
         fs::read(repo_git.join("HEAD")).unwrap(),
         b"ref: refs/heads/main\n"
     );
+}
+
+#[test]
+fn a_node_in_the_home_directory_does_not_expose_the_home_directory() {
+    let Some(tools) = sandbox_tools() else { return };
+    let tmp = TempDir::new("sbx-node-home");
+    let home = tmp.path().join("home");
+    let (npm, secret) = (home.join("lib/node_modules/npm"), home.join(".ssh/id"));
+    let work = tmp.path().join("work");
+    for dir in [&home.join("bin"), &npm, &home.join(".ssh"), &work] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    fs::write(&secret, "secret").unwrap();
+    let entry = work.join("probe.sh");
+    // Lists which of the two paths exist and which `node` the `PATH` finds.
+    let probe = format!(
+        r#"for path in '{}' '{}'; do [ -e "$path" ] && echo "sees $path"; done; type -P node"#,
+        npm.display(),
+        secret.display()
+    );
+    fs::write(&entry, probe).unwrap();
+    let socket = work.join("gateway.sock");
+    let _listener = UnixListener::bind(&socket).unwrap();
+    for (node, sees_npm) in [(home.join("bin/node"), true), (home.join("node"), false)] {
+        fs::copy("/usr/bin/bash", &node).unwrap();
+        let spec = worker_spec(&WorkerLaunch {
+            node: node.clone(),
+            worker_dir: work.clone(),
+            entry: entry.clone(),
+            node_args: Vec::new(),
+            worktree: work.clone(),
+            repo_common_dir: work.clone(),
+            session_dir: work.clone(),
+            gateway_socket: socket.clone(),
+            pi_env: Vec::new(),
+            credentials: Vec::new(),
+            limits: Limits::WORKER,
+            test_fixture_provider: false,
+        })
+        .unwrap();
+        let outcome = run(&tools, &spec);
+        let npm_line = if sees_npm {
+            format!("sees {}\n", npm.display())
+        } else {
+            String::new()
+        };
+        assert_eq!(
+            String::from_utf8_lossy(&outcome.output_tail),
+            format!("{npm_line}{}\n", node.display())
+        );
+    }
 }

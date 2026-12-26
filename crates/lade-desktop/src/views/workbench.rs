@@ -82,7 +82,6 @@ pub struct Workbench {
 impl Workbench {
     pub fn new(controller: &Rc<Controller>) -> Rc<Self> {
         let root = gtk::Stack::new();
-        root.add_css_class("centre");
         let none = vbox(0);
         none.set_vexpand(true);
         root.add_named(&none, Some("none"));
@@ -128,7 +127,6 @@ impl Workbench {
         let files_scroll = widgets::region_scroll(&files);
         files_scroll.set_vexpand(true);
         files_scroll.set_size_request(192, -1);
-        files_scroll.add_css_class("file-scroll");
         file_column.append(&files_scroll);
         body.append(&file_column);
         let viewer = Viewer::new(controller);
@@ -236,7 +234,7 @@ impl Workbench {
             self.render_basis();
         }
         if change_set {
-            widgets::rebuild_preserving_focus(&self.files.clone(), || self.render_change_set());
+            widgets::rebuild_preserving_focus(&self.files, || self.render_change_set());
         }
         self.viewer.refresh(changes);
     }
@@ -304,16 +302,13 @@ impl Workbench {
         if self.narrow.replace(narrow) == narrow {
             return;
         }
-        self.body.set_orientation(if narrow {
+        let orientation = if narrow {
             gtk::Orientation::Vertical
         } else {
             gtk::Orientation::Horizontal
-        });
-        self.change_row.set_orientation(if narrow {
-            gtk::Orientation::Vertical
-        } else {
-            gtk::Orientation::Horizontal
-        });
+        };
+        self.body.set_orientation(orientation);
+        self.change_row.set_orientation(orientation);
         self.files_scroll.set_vexpand(!narrow);
         self.files_scroll.set_size_request(
             if narrow {
@@ -448,7 +443,7 @@ impl Workbench {
         let title = widgets::section_title("Change Set");
         title.set_wrap(false);
         self.change_heading.append(&title);
-        match &changes {
+        let list = match changes {
             Load::NotLoaded | Load::Loading => {
                 self.files_status.set_visible(true);
                 self.files_status
@@ -458,18 +453,16 @@ impl Workbench {
             Load::Failed(message) => {
                 // A plain sentence ("Couldn't load Change Set. …"), never an error code.
                 self.files_status.set_visible(true);
-                self.files_status
-                    .append(&inline_message(MessageKind::Error, message, None));
-                let retry = widgets::button("Retry", &[]);
                 let controller = self.controller.clone();
-                retry.connect_clicked(move |_| controller.refresh_changes());
-                self.files_status.append(&retry);
+                self.files_status
+                    .append(&widgets::failed_load(&message, move || {
+                        controller.refresh_changes();
+                    }));
                 return;
             }
-            Load::Loaded(_) => {}
-        }
-        let Load::Loaded(list) = changes else { return };
-        let n = list.files.len();
+            Load::Loaded(list) => list,
+        };
+        let n = list.total_files;
         // An empty Change Set says so once, below, instead of "0 files changed +0 −0".
         if n > 0 {
             let summary = hbox(space::GROUP);
@@ -532,7 +525,7 @@ impl Workbench {
             _ => None,
         };
         let (short, full) = format::version_line(basis, &list.basis_label, status, &list.target);
-        let version_label = label(&short, &["meta", "version-label"]);
+        let version_label = label(&short, &["meta"]);
         version_label.set_hexpand(true);
         version_label.set_tooltip_text(Some(&full));
         set_accessible_label(&version_label, &format!("Inspected version: {full}"));
@@ -554,6 +547,15 @@ impl Workbench {
             self.version.append(&row);
         }
 
+        if list.truncated {
+            let text = format!(
+                "This Change Set is too large to list in full: {} of its {} changed files are shown. The line totals cover all of them.",
+                list.files.len(),
+                list.total_files
+            );
+            self.version
+                .append(&inline_message(MessageKind::Warning, &text, None));
+        }
         for notice in &list.notices {
             let text = match &notice.path {
                 Some(path) => format!("{}: {}", path.display, notice.message),
@@ -583,7 +585,6 @@ impl Workbench {
 
 fn file_row(file: &ChangedFile) -> gtk::ListBoxRow {
     let row = gtk::ListBoxRow::new();
-    row.add_css_class("file-row");
     set_focus_key(&row, &format!("file:{}", file.path.display));
     let content = hbox(space::ITEM);
     let (symbol, status) = file_status(file.status);
@@ -603,7 +604,7 @@ fn file_row(file: &ChangedFile) -> gtk::ListBoxRow {
     let second = hbox(space::ITEM);
     let directory = widgets::line_label(
         directory.unwrap_or_default(),
-        &["meta", "file-directory"],
+        &["meta"],
         gtk::pango::EllipsizeMode::Start,
     );
     directory.set_tooltip_text(None);

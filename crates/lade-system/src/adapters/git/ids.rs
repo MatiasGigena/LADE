@@ -9,24 +9,6 @@ use lade_core::domain::ids::{GitAlgorithm, GitId};
 
 use super::{GitError, Result};
 
-/// The id of the empty tree in `algorithm`'s object format.
-///
-/// # Panics
-///
-/// Never: both literals are full, non-zero lowercase object ids of their algorithm.
-#[must_use]
-#[expect(
-    clippy::expect_used,
-    reason = "both literals are full, non-zero lowercase object ids of their algorithm"
-)]
-pub fn empty_tree(algorithm: GitAlgorithm) -> GitId {
-    let hex = match algorithm {
-        GitAlgorithm::Sha1 => "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
-        GitAlgorithm::Sha256 => "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321",
-    };
-    GitId::new(algorithm, hex).expect("the empty tree id is a full object id")
-}
-
 /// The all-zero id Git uses for "no object" in `algorithm`'s object format.
 pub(super) fn zero(algorithm: GitAlgorithm) -> String {
     "0".repeat(algorithm.hex_len())
@@ -74,11 +56,6 @@ impl RepoPath {
     #[must_use]
     pub fn as_os_str(&self) -> &OsStr {
         OsStr::from_bytes(&self.0)
-    }
-
-    #[must_use]
-    pub fn into_bytes(self) -> Vec<u8> {
-        self.0
     }
 
     #[must_use]

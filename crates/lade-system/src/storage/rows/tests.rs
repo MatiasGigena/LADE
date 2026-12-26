@@ -25,7 +25,7 @@ use lade_core::domain::review::{
 use lade_protocol::client::{self as wire, ErrorCode, Outcome, Rejection, RequestName, SafeAction};
 use lade_protocol::types::{ActivityRole, Id};
 use rusqlite::{Connection, params};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::*;
 use crate::storage::{memory, reference};
@@ -82,7 +82,7 @@ fn row(objective: Objective) -> ObjectiveRow {
 }
 
 /// A recorded Objective (in a fresh Workspace) that other rows can reference.
-fn objective(conn: &Connection, n: u8) -> ObjectiveId {
+pub(in crate::storage) fn objective(conn: &Connection, n: u8) -> ObjectiveId {
     let objective = defined(workspace(conn, n), n, i64::from(n));
     let id = objective.id();
     save_objective(conn, &row(objective)).expect("objective");
@@ -114,6 +114,7 @@ fn reference_to(capture: Uuid) -> Reference {
         "byte_start": "0",
         "byte_end": "3",
         "selected_text": "abc",
+        "line_hint": "1",
     }))
     .expect("reference")
 }
@@ -200,7 +201,7 @@ fn workspaces_keep_non_utf8_paths_and_reject_a_second_row_for_a_path() {
 fn objectives_round_trip_their_execution_and_service_columns() {
     let conn = memory();
     let ws = workspace(&conn, 1);
-    let mut record: ObjectiveRecord = defined(ws, 1, 5).into_record();
+    let mut record: ObjectiveRecord = defined(ws, 1, 5).record().clone();
     record.lifecycle = Lifecycle::Active;
     record.execution = Execution::restore(
         ExecutionState::Failed {
@@ -239,7 +240,7 @@ fn objectives_round_trip_their_execution_and_service_columns() {
 fn saving_an_objective_again_updates_it_in_place() {
     let conn = memory();
     let ws = workspace(&conn, 1);
-    let mut record = defined(ws, 1, 5).into_record();
+    let mut record = defined(ws, 1, 5).record().clone();
     save_objective(&conn, &row(Objective::restore(record.clone()).expect("o"))).expect("save");
     record.title = Title::new("renamed").expect("title");
     record.lifecycle = Lifecycle::Discarded;
@@ -280,6 +281,11 @@ fn objectives_with_corrupt_columns_are_reported_by_field() {
     corrupt_with(
         "UPDATE objectives SET exec_state = 'running' WHERE id = ?1",
         "execution",
+    );
+    corrupt_with(
+        "UPDATE objectives SET exec_state = 'idle', session_id = id, model_provider = 'p',
+            model_id = 'm', association_revision = NULL WHERE id = ?1",
+        "association_revision",
     );
     assert_eq!(load_objectives(&conn).expect("intact").len(), 1);
 }
@@ -410,7 +416,7 @@ fn capture(n: u8, objective: ObjectiveId, created_at: i64) -> CaptureRow {
 }
 
 #[test]
-fn latest_captures_pick_the_newest_per_objective_and_break_ties_by_insertion() {
+fn latest_captures_are_the_last_recorded_whatever_the_clock_said() {
     let conn = memory();
     let first = objective(&conn, 1);
     let second = objective(&conn, 2);
@@ -429,7 +435,7 @@ fn latest_captures_pick_the_newest_per_objective_and_break_ties_by_insertion() {
         .map(|c| c.id)
         .collect();
     latest.sort_by_key(ToString::to_string);
-    let mut expected = vec![CaptureId::new(id(12)), CaptureId::new(id(20))];
+    let mut expected = vec![CaptureId::new(id(13)), CaptureId::new(id(20))];
     expected.sort_by_key(ToString::to_string);
     assert_eq!(latest, expected);
     assert_eq!(
@@ -461,8 +467,6 @@ fn journal(n: u8, objective: ObjectiveId) -> JournalRow {
         target_branch: "main".into(),
         expected_target: sha1('c'),
         candidate_tree: sha1('d'),
-        state: JournalState::Intent,
-        result_commit: None,
         message: "Squash".into(),
         commit_time: 42,
     }
@@ -483,9 +487,8 @@ fn only_intent_journal_entries_stay_open_oldest_first() {
     );
     assert_eq!(open[0].message, "Squash");
     assert_eq!(open[0].commit_time, 42);
-    assert_eq!(open[0].state, JournalState::Intent);
     conn.execute(
-        "UPDATE integration_journal SET result_commit = 'xyz' WHERE id = ?1",
+        "UPDATE integration_journal SET expected_target = 'xyz' WHERE id = ?1",
         params![id(20).to_string()],
     )
     .expect("corrupt");
@@ -493,17 +496,7 @@ fn only_intent_journal_entries_stay_open_oldest_first() {
 }
 
 #[test]
-fn journal_states_round_trip_through_their_codes() {
-    for state in [
-        JournalState::Intent,
-        JournalState::Done,
-        JournalState::Failed,
-        JournalState::ReconciledDone,
-        JournalState::ReconciledAborted,
-    ] {
-        assert_eq!(JournalState::parse(state.as_str()).expect("parse"), state);
-    }
-    assert_corrupt(JournalState::parse("pending"), "journal state");
+fn operation_states_round_trip_through_their_codes() {
     for state in [
         OperationState::Pending,
         OperationState::Uncertain,
@@ -552,10 +545,9 @@ fn operations_keep_their_digest_and_leave_pending_once_completed() {
     assert_corrupt(load_operation(&conn, &first), "outcome");
 }
 
-fn candidate(n: u8, objective: ObjectiveId, ordinal: u32, status: CandidateStatus) -> Candidate {
+fn candidate(n: u8, ordinal: u32, status: CandidateStatus) -> Candidate {
     Candidate {
         id: CandidateId::new(id(n)),
-        objective_id: objective,
         ordinal,
         commit: sha1('1'),
         tree: sha1('2'),
@@ -602,8 +594,8 @@ fn approval(n: u8, candidate: CandidateId, state: ApprovalState) -> Approval {
 fn reviews_round_trip_and_later_saves_update_only_mutable_state() {
     let conn = memory();
     let objective = objective(&conn, 1);
-    let old = candidate(10, objective, 1, CandidateStatus::Invalidated);
-    let current = candidate(11, objective, 2, CandidateStatus::Current);
+    let old = candidate(10, 1, CandidateStatus::Invalidated);
+    let current = candidate(11, 2, CandidateStatus::Current);
     let review = Review::restore(
         objective,
         vec![old.clone(), current.clone()],
@@ -671,7 +663,7 @@ fn reviews_round_trip_and_later_saves_update_only_mutable_state() {
 fn reviews_with_corrupt_rows_are_reported_by_field() {
     let conn = memory();
     let objective = objective(&conn, 1);
-    let current = candidate(10, objective, 1, CandidateStatus::Current);
+    let current = candidate(10, 1, CandidateStatus::Current);
     let review = Review::restore(
         objective,
         vec![current.clone()],
@@ -705,7 +697,7 @@ fn reviews_with_corrupt_rows_are_reported_by_field() {
 fn verification_tails_are_stored_per_verification() {
     let conn = memory();
     let objective = objective(&conn, 1);
-    let current = candidate(10, objective, 1, CandidateStatus::Current);
+    let current = candidate(10, 1, CandidateStatus::Current);
     let review = Review::restore(
         objective,
         vec![current.clone()],
@@ -844,6 +836,7 @@ fn deliveries_parse_every_state_and_reject_inconsistent_rows() {
         BlockedReason::ExecutionUnavailable,
         BlockedReason::StaleAssociation,
         BlockedReason::StaleReference,
+        BlockedReason::UncheckedReference,
         BlockedReason::InvalidLifecycle,
     ] {
         assert_eq!(
@@ -867,10 +860,23 @@ fn deliveries_parse_every_state_and_reject_inconsistent_rows() {
 }
 
 #[test]
-fn feedback_items_reject_a_non_array_or_an_item_missing_a_field() {
+fn feedback_items_reject_a_non_array_or_an_item_with_a_missing_or_mistyped_field() {
     assert_corrupt(feedback::parse_items("{}"), "items");
     assert_corrupt(feedback::parse_items("not json"), "items");
     assert_corrupt(feedback::parse_items(r#"[{"body": "x"}]"#), "item");
+    let item = json!({
+        "draft_id": id(1).to_string(),
+        "draft_revision": 2,
+        "reference": reference::encode(&reference_to(id(2))),
+        "body": "x",
+    });
+    let parse = |item: &Value| feedback::parse_items(&json!([item]).to_string());
+    assert_eq!(parse(&item).expect("intact").len(), 1);
+    for (field, mistyped) in [("draft_revision", json!("2")), ("body", json!(7))] {
+        let mut item = item.clone();
+        item[field] = mistyped;
+        assert_corrupt(parse(&item), "item");
+    }
     assert!(feedback::parse_items("[]").expect("empty").is_empty());
     for mode in [InputMode::Prompt, InputMode::Steer, InputMode::FollowUp] {
         assert_eq!(feedback::parse_mode(mode.code()).expect("mode"), mode);

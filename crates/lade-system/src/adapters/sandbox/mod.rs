@@ -16,7 +16,8 @@ use std::time::Duration;
 pub use cgroup::{CgroupError, CgroupLeaf, SandboxCgroups};
 pub use command::{Gate, SandboxCommand};
 pub use launches::{
-    TerminalLaunch, VerificationLaunch, WorkerLaunch, terminal_spec, verification_spec, worker_spec,
+    TerminalLaunch, VerificationLaunch, WorkerLaunch, bind_node, terminal_spec, verification_spec,
+    worker_spec,
 };
 pub use limits::{
     CgroupLimits, Limits, OBJECTIVE_CGROUP_LIMITS, SANDBOX_TMP_BYTES, STORAGE_CHECK_INTERVAL,
@@ -137,6 +138,14 @@ pub(crate) fn find_program(name: &str) -> Option<PathBuf> {
             fs::metadata(candidate)
                 .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
         })
+}
+
+/// The first of the absolute paths `candidates` that is a file.
+pub(crate) fn first_file(candidates: &[&str]) -> Option<PathBuf> {
+    candidates
+        .iter()
+        .map(PathBuf::from)
+        .find(|path| path.is_file())
 }
 
 /// Runs `true` in a worker sandbox to check that sandboxes work on this machine.

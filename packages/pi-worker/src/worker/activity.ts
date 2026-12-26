@@ -2,7 +2,7 @@ import { isString, MAX_ITEM_TEXT_BYTES, newId } from "../schema.ts";
 import type { AgentSessionEvent, AgentToolResult } from "@earendil-works/pi-coding-agent";
 import type { ActivityRole, Id, WorkerToService } from "../dto.ts";
 import type { ActivityItemBody, TurnState } from "./wire.ts";
-import { clip, isHighSurrogate, safeMessage } from "./text.ts";
+import { clip, contentText, isHighSurrogate, safeMessage } from "./text.ts";
 
 const MAX_ENCODED_TEXT = 900 * 1024;
 
@@ -38,15 +38,7 @@ export function boundText(text: string): Bounded {
   }
 }
 
-function messageText(message: SessionMessage): string {
-  if (message.role !== "user") return "";
-
-  if (!Array.isArray(message.content)) return message.content;
-
-  return message.content.map(part => part.type === "text" ? part.text : `[${part.type}]`).join("\n");
-}
-
-interface Block { itemId: Id; role: ActivityRole; title: string; sent: number; carry: string; capped: boolean }
+interface Block { itemId: Id; sent: number; carry: string; capped: boolean }
 
 interface Tool { itemId: Id; name: string; title: string; args: string }
 
@@ -116,9 +108,9 @@ export class ActivityMapper {
     const existing = this.blocks.get(index);
 
     if (existing) return existing;
-    const created: Block = { itemId: newId(), role, title: role === "thinking" ? "Thinking" : "Assistant", sent: 0, carry: "", capped: false };
+    const created: Block = { itemId: newId(), sent: 0, carry: "", capped: false };
     this.blocks.set(index, created);
-    this.item(created.itemId, role, created.title, "", false);
+    this.item(created.itemId, role, role === "thinking" ? "Thinking" : "Assistant", "", false);
 
     return created;
   }
@@ -154,7 +146,7 @@ export class ActivityMapper {
 
   private finish(message: SessionMessage): void {
     if (message.role === "user") {
-      this.item(newId(), "user", "User", messageText(message), false);
+      this.item(newId(), "user", "User", contentText(message.content), false);
 
       return;
     }
@@ -186,8 +178,7 @@ export class ActivityMapper {
 
     if (!tool) return;
     this.tools.delete(id);
-    const parts = Array.isArray(result?.content) ? result.content : [];
-    const output = parts.map(part => part.type === "text" ? part.text : `[${part.type}]`).join("\n");
+    const output = contentText(Array.isArray(result?.content) ? result.content : []);
     this.item(tool.itemId, "tool", tool.title, `arguments:\n${tool.args}\n\nresult:\n${output}`, isError, tool.name);
   }
 }

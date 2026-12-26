@@ -2,6 +2,7 @@
 
 pub const TEXT_LIMIT: TextLimit = TextLimit::Bytes(lade_protocol::MAX_STRING);
 pub const OVERRIDE_REASON_LIMIT: TextLimit = TextLimit::Chars(2048);
+pub const DIALOG_ANSWER_LIMIT: TextLimit = TextLimit::Chars(65_536);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextLimit {
@@ -93,15 +94,13 @@ impl EditGuard {
     }
 
     pub fn insert(&mut self, current: &str, inserted: &str) -> InsertDecision {
+        if let Some(attempted) = self.rejected {
+            return InsertDecision::Reject { attempted };
+        }
         let attempted = self
             .limit
             .measure(current)
             .saturating_add(self.limit.measure(inserted));
-        if let Some(earlier) = self.rejected {
-            return InsertDecision::Reject {
-                attempted: earlier.max(attempted),
-            };
-        }
         if attempted <= self.limit.max() {
             return InsertDecision::Allow;
         }

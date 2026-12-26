@@ -31,7 +31,6 @@ impl App {
     pub(in crate::views) fn install_shortcuts(self: &Rc<Self>) {
         let controller = gtk::ShortcutController::new();
         controller.set_propagation_phase(gtk::PropagationPhase::Capture);
-        let keymap = self.store.state().ui.keymap.clone();
         let mut shortcuts = Vec::new();
         for binding in keys::DEFAULT_APP_KEYBINDINGS {
             if binding.action == AppAction::CloseDialog {
@@ -43,17 +42,13 @@ impl App {
                 Some(app) => app.run_action(action),
                 None => glib::Propagation::Proceed,
             });
-            let shortcut = gtk::Shortcut::new(
-                gtk::ShortcutTrigger::parse_string(&keymap.gtk(action)),
-                Some(callback),
-            );
+            let shortcut = gtk::Shortcut::new(None::<gtk::ShortcutTrigger>, Some(callback));
             controller.add_shortcut(shortcut.clone());
             shortcuts.push((action, shortcut));
         }
         self.window.add_controller(controller);
         *self.shortcuts.borrow_mut() = shortcuts;
-        self.header.set_shortcut_hints(&keymap);
-        self.terminal.set_shortcut_hints(&keymap);
+        self.apply_keymap();
     }
 
     pub(in crate::views) fn apply_keymap(&self) {

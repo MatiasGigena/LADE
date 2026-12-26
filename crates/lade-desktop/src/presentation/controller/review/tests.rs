@@ -2,7 +2,7 @@ use super::*;
 use crate::presentation::controller::tests::{main_selected, setup};
 use crate::presentation::state::model::{
     ActivityItem, ActivityItemId, ActivityRole, ArtifactDigest, CandidateId, CaptureId, ChangeList,
-    ChangedFile, FileDiff, FileEncoding, FilePage, GitId, SearchResults, TargetRef, Timestamp,
+    ChangedFile, FileDiff, FileEncoding, FilePage, GitId, SearchResults, TargetRef,
 };
 use crate::presentation::state::store::StoreUpdate;
 use crate::presentation::test_fixture;
@@ -17,7 +17,6 @@ fn changes(id: &ObjectiveId, files: &[(&str, ChangeStatus)]) -> StoreUpdate {
             commit: GitId::sha1("abc"),
         },
         capture_id: Some(CaptureId::new("capture")),
-        candidate_id: None,
         files: files
             .iter()
             .map(|(path, status)| ChangedFile {
@@ -31,6 +30,7 @@ fn changes(id: &ObjectiveId, files: &[(&str, ChangeStatus)]) -> StoreUpdate {
             })
             .collect(),
         truncated: false,
+        total_files: files.len() as u64,
         total_added: 1,
         total_removed: 1,
         notices: Vec::new(),
@@ -138,6 +138,80 @@ fn a_deleted_file_opens_on_its_old_side_and_each_mode_requests_its_projection() 
     let key = state.viewer.key.as_ref().unwrap();
     assert_eq!((key.mode, key.side), (ViewerMode::FullFile, Side::Old));
     assert_eq!(state.viewer.content, ViewerContent::Loading);
+}
+
+#[test]
+fn refreshing_a_deleted_file_asks_for_its_old_side_again() {
+    let (controller, sink, id) = main_selected();
+    let deleted = || changes(&id, &[("gone.rs", ChangeStatus::Deleted)]);
+    controller.store.apply(deleted());
+    controller.select_file(&RepoPath::utf8("gone.rs"));
+    controller.set_viewer_mode(ViewerMode::FullFile);
+    sink.intents.borrow_mut().clear();
+    controller.refresh_changes();
+    controller.store.apply(deleted());
+    let open = Intent::OpenFile {
+        objective_id: id.clone(),
+        basis: Basis::Working,
+        path: RepoPath::utf8("gone.rs"),
+        side: Side::Old,
+        offset: 0,
+    };
+    assert_eq!(
+        sink.intents.borrow().as_slice(),
+        [
+            Intent::LoadChanges {
+                objective_id: id.clone(),
+                basis: Basis::Working,
+            },
+            open,
+        ],
+        "opened once, on the side that exists"
+    );
+}
+
+#[test]
+fn a_change_set_that_shows_the_other_side_reopens_the_full_file() {
+    let (controller, sink, id) = main_selected();
+    controller.set_viewer_mode(ViewerMode::FullFile);
+    controller.select_file(&RepoPath::utf8("a.rs"));
+    let mut sides = Vec::new();
+    for status in [
+        ChangeStatus::Modified,
+        ChangeStatus::Deleted,
+        ChangeStatus::Deleted,
+        ChangeStatus::Added,
+    ] {
+        sink.intents.borrow_mut().clear();
+        controller.store.apply(changes(&id, &[("a.rs", status)]));
+        sides.push(match sink.intents.borrow().as_slice() {
+            [] => None,
+            [Intent::OpenFile { side, .. }] => Some(*side),
+            other => panic!("{other:?}"),
+        });
+    }
+    assert_eq!(sides, [None, Some(Side::Old), None, Some(Side::New)]);
+}
+
+#[test]
+fn an_open_file_outside_the_change_set_still_switches_mode() {
+    let (controller, sink, id) = main_selected();
+    controller.select_file(&RepoPath::utf8("unchanged.rs"));
+    controller
+        .store
+        .apply(changes(&id, &[("a.rs", ChangeStatus::Modified)]));
+    sink.intents.borrow_mut().clear();
+    controller.toggle_viewer_mode();
+    assert_eq!(
+        sink.intents.borrow().as_slice(),
+        [Intent::OpenFile {
+            objective_id: id,
+            basis: Basis::Working,
+            path: RepoPath::utf8("unchanged.rs"),
+            side: Side::New,
+            offset: 0,
+        }]
+    );
 }
 
 #[test]
@@ -288,10 +362,10 @@ fn changing_the_basis_reloads_the_change_set_and_open_file_and_drops_the_selecti
 #[test]
 fn searches_need_a_workspace_and_a_query_and_scope_files_to_the_selection() {
     let (controller, sink, id) = main_selected();
-    controller.search(SearchScope::Content, "   ");
+    assert!(!controller.search(SearchScope::Content, "   "));
     assert!(sink.intents.borrow().is_empty());
-    controller.search(SearchScope::Files, " retry ");
-    controller.search(SearchScope::Objectives, "retry");
+    assert!(controller.search(SearchScope::Files, " retry "));
+    assert!(controller.search(SearchScope::Objectives, "retry"));
     let intents = sink.intents.borrow();
     let [
         Intent::Search {
@@ -317,8 +391,12 @@ fn searches_need_a_workspace_and_a_query_and_scope_files_to_the_selection() {
         ((), Vec::new())
     });
     sink.intents.borrow_mut().clear();
-    controller.search(SearchScope::Objectives, "retry");
+    assert!(controller.search(SearchScope::Objectives, "retry"));
     assert!(sink.intents.borrow().is_empty(), "no workspace to search");
+    assert_eq!(
+        controller.store.state().search,
+        Load::Failed("No repository is open".into())
+    );
 }
 
 #[test]
@@ -331,7 +409,6 @@ fn a_content_result_from_another_basis_switches_to_that_basis() {
         scope: SearchScope::Content,
         query: "retry".into(),
         basis: Some(candidate.clone()),
-        objective_id: Some(id.clone()),
         results: Vec::new(),
         truncated: false,
     }));
@@ -406,7 +483,6 @@ fn older_activity_is_requested_before_the_oldest_item_held() {
         items: vec![ActivityItem {
             item_id: ActivityItemId::new("i"),
             seq: 41,
-            at: Timestamp(0),
             role: ActivityRole::Assistant,
             title: String::new(),
             text: String::new(),

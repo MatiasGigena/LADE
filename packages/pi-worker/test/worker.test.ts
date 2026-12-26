@@ -1,28 +1,14 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { MAX_ITEM_TEXT_BYTES } from "../src/schema.ts";
 import { FIXTURE_SWITCH } from "../src/worker/fixture.ts";
-import { cleanup, deliverBody, envelope, record, sandbox, startBody, text, Worker } from "./worker-support.ts";
-import type { Sandbox } from "./worker-support.ts";
+import { cleanup, deliverBody, envelope, record, sandbox, startBody, text, withWorker, Worker } from "./worker-support.ts";
 
 function userTexts(worker: Worker, from = 0): string[] {
   return worker.items(from).filter(item => item.role === "user").map(item => text(item.text));
-}
-
-async function withWorker(run: (worker: Worker, box: Sandbox) => Promise<void>): Promise<void> {
-  const box = sandbox();
-  const worker = new Worker(box);
-
-  try {
-    await run(worker, box);
-  } finally {
-    worker.child.kill("SIGKILL");
-    await worker.exited;
-    cleanup(box);
-  }
 }
 
 test("worker.start creates an isolated session and reports worker.ready", () => withWorker(async (worker, box) => {
@@ -158,7 +144,7 @@ test("an invalid frame terminates the worker without echoing input", () => withW
   assert.equal(worker.stderr.includes(secret), false);
 }));
 
-test("frames before worker.start and unknown fields are protocol errors", () => withWorker(async worker => {
+test("a frame before worker.start is a protocol error", () => withWorker(async worker => {
   worker.sendRaw(envelope({ kind: "input.deliver", input_id: randomUUID(), mode: "prompt", text: "x" }));
   assert.equal(await worker.exited, 2);
   assert.equal(worker.kinds("worker.error")[0]?.code, "protocol_violation");
@@ -172,7 +158,7 @@ test("a fixture provider failure reports worker.error and the worker stays usabl
   const error = worker.kinds("worker.error").at(-1);
   assert.equal(error?.code, "provider_failed");
   assert.match(text(error?.message), /scripted provider failure/);
-  assert.equal(text(error?.message).includes("lade-fixture: fail\n"), false);
+  assert.equal(text(error?.message).includes("lade-fixture: fail"), false);
 
   const next = worker.frames.length;
   worker.send(deliverBody("prompt", "recover"));
@@ -210,6 +196,15 @@ test("an unknown model fails worker.start with a coded error", () => withWorker(
   assert.equal(worker.kinds("worker.ready").length, 0);
 }));
 
+test("a missing session_dir fails worker.start and is not created", () => withWorker(async (worker, box) => {
+  rmSync(box.sessionDir, { recursive: true });
+  worker.send(startBody(box, false));
+  const answer = await worker.waitFor(() => true);
+  assert.equal(answer.code, "startup_failed");
+  assert.equal(await worker.exited, 1);
+  assert.equal(existsSync(box.sessionDir), false);
+}));
+
 test("a session_file outside the sessions directory fails worker.start", () => withWorker(async (worker, box) => {
   worker.send({ ...startBody(box, true), session_file: join(box.root, "elsewhere.jsonl") });
   assert.equal(await worker.exited, 1);
@@ -219,38 +214,20 @@ test("a session_file outside the sessions directory fails worker.start", () => w
   assert.equal(worker.kinds("worker.ready").length, 0);
 }));
 
-test("worker.start refuses a launch environment that does not match its session_dir", async () => {
-  const box = sandbox();
-  const worker = new Worker(box, { PI_CODING_AGENT_DIR: join(box.root, "elsewhere") });
+test("worker.start refuses a launch environment that does not match its session_dir", () => withWorker(async (worker, box) => {
+  worker.send(startBody(box, false));
+  assert.equal(await worker.exited, 1);
+  const error = record(worker.kinds("worker.error")[0]);
+  assert.equal(error.code, "startup_failed");
+  assert.match(text(error.message), /PI_CODING_AGENT_DIR/);
+  assert.equal(existsSync(join(box.sessionDir, "agent")), false, "nothing is created before the environment is checked");
+}, box => ({ PI_CODING_AGENT_DIR: join(box.root, "elsewhere") })));
 
-  try {
-    worker.send(startBody(box, false));
-    assert.equal(await worker.exited, 1);
-    const error = record(worker.kinds("worker.error")[0]);
-    assert.equal(error.code, "startup_failed");
-    assert.match(text(error.message), /PI_CODING_AGENT_DIR/);
-    assert.equal(existsSync(join(box.sessionDir, "agent")), false, "nothing is created before the environment is checked");
-  } finally {
-    worker.child.kill("SIGKILL");
-    await worker.exited;
-    cleanup(box);
-  }
-});
-
-test("without the test switch the fixture provider is not registered and worker.start is refused", async () => {
-  const box = sandbox();
-  const worker = new Worker(box, { [FIXTURE_SWITCH]: "" });
-
-  try {
-    worker.send(startBody(box, false));
-    assert.equal(await worker.exited, 1);
-    const error = record(worker.kinds("worker.error")[0]);
-    assert.equal(error.code, "startup_failed");
-    assert.match(text(error.message), /not registered/);
-    assert.equal(worker.kinds("worker.ready").length, 0);
-  } finally {
-    worker.child.kill("SIGKILL");
-    await worker.exited;
-    cleanup(box);
-  }
-});
+test("without the test switch the fixture provider is not registered and worker.start is refused", () => withWorker(async (worker, box) => {
+  worker.send(startBody(box, false));
+  assert.equal(await worker.exited, 1);
+  const error = record(worker.kinds("worker.error")[0]);
+  assert.equal(error.code, "startup_failed");
+  assert.match(text(error.message), /not registered/);
+  assert.equal(worker.kinds("worker.ready").length, 0);
+}, () => ({ [FIXTURE_SWITCH]: "" })));

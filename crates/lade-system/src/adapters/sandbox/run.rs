@@ -1,25 +1,25 @@
 use std::collections::VecDeque;
 use std::io::{self, Read};
-use std::os::unix::process::{CommandExt, ExitStatusExt};
-use std::process::{Command, Stdio};
+use std::os::unix::process::CommandExt;
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::{SandboxCommand, find_program};
-use crate::support::process::wait_until;
+use super::SandboxCommand;
+use crate::support::process::{kill_group, wait_until};
 
 const DRAIN_GRACE: Duration = Duration::from_secs(2);
+/// How often a run checks whether it was asked to stop.
+const STOP_POLL: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunOutcome {
     pub exit_code: Option<i32>,
-    pub signal: Option<i32>,
     pub timed_out: bool,
     pub output_tail: Vec<u8>,
-    pub total_bytes: u64,
     pub truncated: bool,
-    pub elapsed: Duration,
 }
 
 struct Tail {
@@ -49,11 +49,18 @@ pub fn run_bounded(
     timeout: Duration,
     max_output: usize,
 ) -> io::Result<RunOutcome> {
-    run_bounded_with(cmd, timeout, max_output, |_| Ok(()))
+    run_bounded_with(
+        cmd,
+        timeout,
+        max_output,
+        &AtomicBool::new(false),
+        |_| Ok(()),
+    )
 }
 
 /// [`run_bounded`], calling `place` with the child's process-group id before its gate
-/// opens, so the caller can place it in a cgroup first.
+/// opens, so the caller can place it in a cgroup first, and killing its process group as soon as
+/// `stop` is set.
 ///
 /// # Errors
 ///
@@ -63,6 +70,7 @@ pub fn run_bounded_with(
     cmd: impl Into<SandboxCommand>,
     timeout: Duration,
     max_output: usize,
+    stop: &AtomicBool,
     place: impl FnOnce(u32) -> io::Result<()>,
 ) -> io::Result<RunOutcome> {
     let mut cmd = cmd.into();
@@ -106,15 +114,18 @@ pub fn run_bounded_with(
     });
     let deadline = start + timeout;
     let mut timed_out = false;
-    let status = if let Some(status) = wait_until(&mut child, deadline)? {
-        status
-    } else {
-        timed_out = true;
-        kill_group(pgid);
-        let _ = child.kill();
-        child.wait()?
+    let status = loop {
+        let slice = deadline.min(Instant::now() + STOP_POLL);
+        if let Some(status) = wait_until(&mut child, slice)? {
+            break status;
+        }
+        timed_out = slice == deadline;
+        if timed_out || stop.load(Ordering::Relaxed) {
+            kill_group(pgid);
+            let _ = child.kill();
+            break child.wait()?;
+        }
     };
-    let elapsed = start.elapsed();
     if done_rx.recv_timeout(DRAIN_GRACE).is_err() {
         kill_group(pgid);
         let _ = done_rx.recv_timeout(DRAIN_GRACE);
@@ -122,29 +133,16 @@ pub fn run_bounded_with(
     let tail = tail.lock().unwrap_or_else(PoisonError::into_inner);
     Ok(RunOutcome {
         exit_code: status.code(),
-        signal: status.signal(),
         timed_out,
         output_tail: tail.bytes.iter().copied().collect(),
-        total_bytes: tail.total,
         truncated: tail.total > max_output as u64,
-        elapsed,
     })
-}
-
-fn kill_group(pgid: u32) {
-    if let Some(kill) = find_program("kill") {
-        let _ = Command::new(kill)
-            .env_clear()
-            .args(["-s", "KILL", "--", &format!("-{pgid}")])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::process::Command;
+
     use super::*;
 
     fn sh(script: &str) -> Command {
@@ -177,24 +175,20 @@ mod tests {
         )
         .expect("run");
         assert_eq!(outcome.exit_code, Some(7));
-        assert_eq!(outcome.signal, None);
         assert!(!outcome.timed_out && !outcome.truncated);
-        assert_eq!(outcome.total_bytes, 6);
-        let text = String::from_utf8(outcome.output_tail).expect("utf-8");
-        assert!(text.contains("out") && text.contains("err"), "{text}");
+        assert_eq!(outcome.output_tail, b"outerr");
     }
 
     #[test]
     fn long_output_keeps_only_its_tail() {
         let outcome = run_bounded(
-            sh("i=0; while [ $i -lt 2000 ]; do printf 0123456789; i=$((i+1)); done; printf END"),
+            sh("i=0; while [ $i -lt 7000 ]; do printf 0123456789; i=$((i+1)); done; printf END"),
             Duration::from_secs(30),
             100,
         )
         .expect("run");
         assert_eq!(outcome.exit_code, Some(0));
         assert!(outcome.truncated);
-        assert_eq!(outcome.total_bytes, 20_003);
         assert_eq!(outcome.output_tail.len(), 100);
         assert!(outcome.output_tail.ends_with(b"789END"));
     }
@@ -209,7 +203,6 @@ mod tests {
         )
         .expect("run");
         assert!(outcome.timed_out);
-        assert_eq!(outcome.signal, Some(9));
         assert!(
             start.elapsed() < Duration::from_secs(10),
             "the background sleep was killed too"
@@ -219,10 +212,16 @@ mod tests {
     #[test]
     fn a_failed_placement_kills_the_child_and_reports_the_error() {
         let start = Instant::now();
-        let error = run_bounded_with(sh("sleep 30"), Duration::from_secs(30), 16, |pgid| {
-            assert!(pgid > 0);
-            Err(io::Error::other("no cgroup"))
-        })
+        let error = run_bounded_with(
+            sh("sleep 30"),
+            Duration::from_secs(30),
+            16,
+            &AtomicBool::new(false),
+            |pgid| {
+                assert!(pgid > 0);
+                Err(io::Error::other("no cgroup"))
+            },
+        )
         .expect_err("placement fails");
         assert_eq!(error.to_string(), "no cgroup");
         assert!(start.elapsed() < Duration::from_secs(10));

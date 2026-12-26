@@ -73,32 +73,6 @@ fn closed(client: &mut Client, terminal: &Id) -> TerminalCloseReason {
     }
 }
 
-fn sleepers(marker: &str) -> usize {
-    let expected = format!("sleep\0{marker}\0").into_bytes();
-    fs::read_dir("/proc")
-        .unwrap()
-        .flatten()
-        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
-        .filter(|pid| {
-            let live = fs::read_to_string(format!("/proc/{pid}/stat"))
-                .is_ok_and(|s| s.rsplit(") ").next().is_some_and(|r| !r.starts_with('Z')));
-            live && fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|c| c == "sleep\n")
-                && fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| c.ends_with(&expected))
-        })
-        .count()
-}
-
-fn wait_until(mut condition: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while Instant::now() < deadline {
-        if condition() {
-            return true;
-        }
-        thread::sleep(Duration::from_millis(50));
-    }
-    condition()
-}
-
 fn started_objective(env: &Env, client: &mut Client, title: &str) -> Id {
     let ws = open_workspace(client, &env.repo);
     let objective = create_objective(client, &ws.workspace_id, title).objective_id;
@@ -195,7 +169,7 @@ fn terminal_writes_only_in_scope_and_freeze_excludes_it() {
         &format!("(setsid nohup sleep {marker} >/dev/null 2>&1 &); echo BG_$((4+4))"),
     );
     output_until(&mut client, &term.terminal_id, "BG_8");
-    assert!(wait_until(|| sleepers(&marker) == 1));
+    assert!(wait_until(Duration::from_secs(10), || sleepers(&marker) == 1));
     changes(&mut client, &objective, Basis::Working);
     match client.call(Request::ReviewFreeze(ObjectiveSelector {
         objective_id: objective.clone(),
@@ -236,6 +210,36 @@ fn terminal_writes_only_in_scope_and_freeze_excludes_it() {
         closed(&mut client, &review.terminal_id),
         TerminalCloseReason::Closed
     );
+}
+
+#[test]
+fn output_that_ends_inside_a_character_ends_with_a_replacement() {
+    let env = Env::new("svc-term-partial");
+    let _service = env.start(FakeLauncher::shared());
+    let mut client = env.connect();
+    let objective = started_objective(&env, &mut client, "Terminal partial character");
+    if !sandbox_works() {
+        return;
+    }
+    let term = open(&mut client, &objective);
+    input(
+        &mut client,
+        &term.terminal_id,
+        "printf 'cut\\342\\202'; exec sleep 1",
+    );
+    let mut seen = String::new();
+    loop {
+        let event = client.wait_event("the shell's last output", |e| match e {
+            Event::TerminalOutput(o) => o.terminal_id == term.terminal_id,
+            Event::TerminalClosed(c) => c.terminal_id == term.terminal_id,
+            _ => false,
+        });
+        match event {
+            Event::TerminalOutput(o) => seen.push_str(&o.data),
+            _ => break,
+        }
+    }
+    assert!(seen.ends_with("cut\u{fffd}"), "{seen:?}");
 }
 
 #[test]
@@ -285,11 +289,11 @@ fn lease_loss_kills_terminals_and_a_second_client_gets_none() {
         &format!("(setsid nohup sleep {marker} >/dev/null 2>&1 &); echo BG_$((4+5))"),
     );
     output_until(&mut client, &term.terminal_id, "BG_9");
-    assert!(wait_until(|| sleepers(&marker) == 1));
+    assert!(wait_until(Duration::from_secs(10), || sleepers(&marker) == 1));
     assert!(Client::connect(&env.socket(), &env.capability()).is_err());
     drop(client);
     assert!(
-        wait_until(|| sleepers(&marker) == 0),
+        wait_until(Duration::from_secs(10), || sleepers(&marker) == 0),
         "terminal survived the loss of its lease"
     );
     let mut next = eventually("lease freed", || {
@@ -301,8 +305,9 @@ fn lease_loss_kills_terminals_and_a_second_client_gets_none() {
         }))
         .unwrap_err();
     assert_eq!(gone.code, ErrorCode::NotFound);
+    let run = env.root.path().join("state/run");
     assert!(
-        wait_until(|| fs::read_dir(env.root.path().join("state/run"))
+        wait_until(Duration::from_secs(10), || fs::read_dir(&run)
             .unwrap()
             .flatten()
             .all(|e| !e.file_name().to_string_lossy().starts_with("terminal-"))),
@@ -389,7 +394,10 @@ fn explicit_stop_ends_the_service_and_nothing_resumes() {
         other => panic!("service.stop: {other:?}"),
     }
     let waiter = thread::spawn(move || service.wait());
-    assert!(wait_until(|| waiter.is_finished()), "service did not stop");
+    assert!(
+        wait_until(Duration::from_secs(10), || waiter.is_finished()),
+        "service did not stop"
+    );
     waiter.join().unwrap();
     assert!(!env.socket().exists(), "socket removed");
     assert_eq!(sleepers(&marker), 0, "no terminal process lingers");

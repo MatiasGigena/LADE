@@ -52,7 +52,6 @@ fn agent_area() -> (gtk::Box, gtk::Box, gtk::Box, gtk::Box, gtk::Box, gtk::Box) 
     ));
     agent_area.append(&setup);
     let agent_panel = vbox(space::PAGE);
-    agent_panel.add_css_class("agent-panel");
     set_accessible_label(&agent_panel, AGENT_SETTINGS_TITLE);
     let settings = widgets::disclosure(AGENT_SETTINGS_TITLE, false, &agent_panel, |_| {});
     agent_area.append(&settings);
@@ -101,7 +100,7 @@ fn transcript() -> (gtk::ListBox, gtk::ScrolledWindow) {
 /// The row under the composer: the delivery mode, its explanation and the send area.
 fn delivery_row() -> (gtk::Box, gtk::DropDown, gtk::Label, gtk::Box) {
     let row = hbox(space::GROUP);
-    let mode = widgets::dropdown(&MODES.map(format::mode_label));
+    let mode = widgets::dropdown_or(&MODES.map(format::mode_label), "None available");
     mode.set_hexpand(false);
     set_accessible_label(&mode, "Delivery mode");
     mode.set_valign(gtk::Align::Center);
@@ -144,7 +143,6 @@ pub struct Activity {
     scroll: gtk::ScrolledWindow,
     empty: gtk::Box,
     text_labels: RefCell<Vec<gtk::Label>>,
-    shown_for: RefCell<Option<ObjectiveId>>,
     setup_for: RefCell<Option<ObjectiveId>>,
     composer_box: gtk::Box,
     pub composer: gtk::TextView,
@@ -214,7 +212,6 @@ impl Activity {
         composer_error.set_visible(false);
         composer_box.append(&composer_error);
         let send_refusal = vbox(0);
-        send_refusal.set_visible(false);
         composer_box.append(&send_refusal);
         root.append(&composer_box);
 
@@ -242,7 +239,6 @@ impl Activity {
             scroll,
             empty,
             text_labels: RefCell::new(Vec::new()),
-            shown_for: RefCell::new(None),
             setup_for: RefCell::new(None),
             composer_box,
             composer,
@@ -331,7 +327,13 @@ impl Activity {
         self.composer_input.text()
     }
 
+    fn clear_composer_error(&self) {
+        widgets::clear(&self.composer_error);
+        fit(&self.composer_error);
+    }
+
     fn store_composer(&self) {
+        self.clear_composer_error();
         let mode = mode_at(self.mode.selected());
         self.controller.set_composer(&self.composer_text(), mode);
     }
@@ -407,6 +409,7 @@ impl Activity {
     }
 
     fn restore_composer(&self) {
+        self.clear_composer_error();
         let (text, mode) = self
             .controller
             .store

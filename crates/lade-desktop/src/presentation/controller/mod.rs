@@ -7,7 +7,7 @@ use std::rc::Rc;
 use super::keys::Keymap;
 use super::layout::{LayoutClass, Region};
 use super::state::model::{Load, ObjectiveDetail, ObjectiveId};
-use super::state::store::{Change, InspectorTab, MainView, Store};
+use super::state::store::{Change, InspectorTab, MainView, Store, UiState};
 use intents::{Intent, IntentSink, StopReason};
 
 mod agent_session;
@@ -15,12 +15,14 @@ mod commands;
 mod feedback;
 pub mod intents;
 mod review;
+mod settings;
 mod terminal;
 #[cfg(test)]
 mod tests;
 
 pub use agent_session::SessionUse;
 pub use feedback::{FeedbackBatch, MAX_FEEDBACK_BATCH, UnsavedDraft};
+pub use settings::MAX_COMMANDS;
 
 pub struct Controller {
     pub store: Rc<Store>,
@@ -75,60 +77,44 @@ impl Controller {
         }
     }
 
-    pub fn set_inspector_tab(&self, tab: InspectorTab) {
+    fn set_ui<T: PartialEq>(
+        &self,
+        field: impl FnOnce(&mut UiState) -> &mut T,
+        value: T,
+        change: Change,
+    ) {
         self.store.update(|s| {
-            let changed = s.ui.inspector_tab != tab;
-            s.ui.inspector_tab = tab;
-            (
-                (),
-                if changed {
-                    vec![Change::InspectorTab]
-                } else {
-                    Vec::new()
-                },
-            )
+            let field = field(&mut s.ui);
+            if *field == value {
+                return ((), Vec::new());
+            }
+            *field = value;
+            ((), vec![change])
         });
+    }
+
+    pub fn set_inspector_tab(&self, tab: InspectorTab) {
+        self.set_ui(|ui| &mut ui.inspector_tab, tab, Change::InspectorTab);
     }
 
     pub fn set_keymap(&self, keymap: Keymap) {
-        self.store.update(|s| {
-            if s.ui.keymap == keymap {
-                return ((), Vec::new());
-            }
-            s.ui.keymap = keymap;
-            ((), vec![Change::Keymap])
-        });
+        self.set_ui(|ui| &mut ui.keymap, keymap, Change::Keymap);
     }
 
     pub fn set_layout_width(&self, width: i32) {
-        let class = LayoutClass::for_width(width);
-        self.store.update(|s| {
-            if s.ui.layout == class {
-                return ((), Vec::new());
-            }
-            s.ui.layout = class;
-            ((), vec![Change::Layout])
-        });
+        self.set_ui(
+            |ui| &mut ui.layout,
+            LayoutClass::for_width(width),
+            Change::Layout,
+        );
     }
 
     pub fn show_region(&self, region: Region) {
-        self.store.update(|s| {
-            if s.ui.compact_region == region {
-                return ((), Vec::new());
-            }
-            s.ui.compact_region = region;
-            ((), vec![Change::Layout])
-        });
+        self.set_ui(|ui| &mut ui.compact_region, region, Change::Layout);
     }
 
     pub fn set_compact_details(&self, expanded: bool) {
-        self.store.update(|s| {
-            if s.ui.compact_details == expanded {
-                return ((), Vec::new());
-            }
-            s.ui.compact_details = expanded;
-            ((), vec![Change::Layout])
-        });
+        self.set_ui(|ui| &mut ui.compact_details, expanded, Change::Layout);
     }
 
     /// Remembers whether the rail's archive is open. Unlike the other setters this reports no
@@ -159,36 +145,50 @@ impl Controller {
 
     pub fn select_objective(&self, id: &ObjectiveId) {
         let changed = self.store.update(|s| {
-            let changed = s.ui.selected.as_ref() != Some(id);
-            s.ui.selected = Some(id.clone());
+            let changes = s.select(id);
             // From now on the Objective keeps its own basis and file selection.
             s.objective_ui_mut(id);
-            (
-                changed,
-                if changed {
-                    vec![Change::Selection]
-                } else {
-                    Vec::new()
-                },
-            )
+            (!changes.is_empty(), changes)
         });
         if !changed {
             return;
         }
         let state = self.store.state();
-        let view = state.ui.view;
         let basis = state.selected_ui().map(|u| u.basis.clone());
         let file = state.selected_ui().and_then(|u| u.file.clone());
         let has_changes = matches!(state.changes.get(id), Some(Load::Loaded(_)));
-        let has_drafts = state.drafts.contains_key(id);
-        let has_inputs = state.inputs.contains_key(id);
+        drop(state);
+        self.load_objective(id);
+        if !has_changes && let Some(basis) = basis {
+            self.load_changes(id, basis);
+        }
+        if let Some(path) = file {
+            self.load_viewer(id, &path);
+        } else {
+            self.clear_viewer();
+        }
+    }
+
+    pub fn retry_objective(&self) {
+        let Some(id) = self.selected() else { return };
+        self.store.update(|s| {
+            s.details.insert(id.clone(), Load::Loading);
+            ((), vec![Change::Detail(id.clone())])
+        });
+        self.load_objective(&id);
+    }
+
+    /// Requests the Objective's detail, and its drafts, inputs and activity where the ones held
+    /// are missing or out of date.
+    fn load_objective(&self, id: &ObjectiveId) {
+        let state = self.store.state();
+        let view = state.ui.view;
+        let has_drafts = state.drafts_loaded.contains(id);
+        let has_inputs = state.inputs_loaded.contains(id);
         drop(state);
         self.emit(Intent::LoadObjective {
             objective_id: id.clone(),
         });
-        if !has_changes && let Some(basis) = basis {
-            self.load_changes(id, basis);
-        }
         if !has_drafts {
             self.emit(Intent::LoadDrafts {
                 objective_id: id.clone(),
@@ -201,11 +201,6 @@ impl Controller {
         }
         if view == MainView::Activity {
             self.ensure_activity(id);
-        }
-        if let Some(path) = file {
-            self.load_viewer(id, &path);
-        } else {
-            self.clear_viewer();
         }
     }
 

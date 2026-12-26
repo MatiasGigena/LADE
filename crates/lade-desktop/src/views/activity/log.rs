@@ -7,7 +7,7 @@ use crate::presentation::state::model::{
     ActivityItem, ActivityRole, DeliveryState, ExecutionState, Timestamp,
 };
 use crate::presentation::text::format;
-use crate::views::widgets::{self, hbox, label, set_accessible_label, space, vbox};
+use crate::views::widgets::{self, MessageKind, hbox, label, set_accessible_label, space, vbox};
 use crate::views::workbench;
 
 use super::{Activity, INPUTS_TITLE, fit};
@@ -42,7 +42,8 @@ impl Activity {
             )),
         };
         for alert in uncertain.into_iter().chain(blocked) {
-            self.inputs_alert.append(&widgets::warning_line(&alert));
+            self.inputs_alert
+                .append(&widgets::inline_message(MessageKind::Warning, &alert, None));
         }
         fit(&self.inputs_alert);
         for input in inputs.iter().rev() {
@@ -76,7 +77,7 @@ impl Activity {
                 spoken = format!("{spoken}. {reason}");
             }
             let sent = label(
-                &format::relative_time(Timestamp(widgets::now_ms()), input.accepted_at),
+                &format::relative_time(Timestamp(gtk::glib::real_time() / 1000), input.accepted_at),
                 &["meta"],
             );
             sent.set_tooltip_text(Some(&format!("Message {}", input.input_id.short())));
@@ -143,13 +144,6 @@ impl Activity {
         let row = gtk::ListBoxRow::new();
         row.set_activatable(false);
         row.add_css_class("activity-item");
-        row.add_css_class(match item.role {
-            ActivityRole::User => "from-user",
-            ActivityRole::Assistant => "from-agent",
-            ActivityRole::Thinking => "from-thinking",
-            ActivityRole::Tool => "from-tool",
-            ActivityRole::System => "from-system",
-        });
         let content = vbox(space::TIGHT);
         let meta = hbox(space::ITEM);
         let role = format::role_label(item.role, item.tool_name.as_deref());
@@ -183,6 +177,7 @@ impl Activity {
         text.set_focusable(false);
         text.set_natural_wrap_mode(gtk::NaturalWrapMode::None);
         if item.role == ActivityRole::User {
+            row.add_css_class("from-user");
             text.set_max_width_chars(64);
             content.add_css_class("bubble");
             content.set_halign(gtk::Align::End);
@@ -192,8 +187,10 @@ impl Activity {
         }
         content.append(&text);
         if item.truncated {
-            content.append(&widgets::warning_line(
+            content.append(&widgets::inline_message(
+                MessageKind::Warning,
                 "Truncated — this item exceeded the retained size; the shown text is incomplete.",
+                None,
             ));
         }
         row.set_child(Some(&content));
@@ -209,15 +206,14 @@ impl Activity {
     }
 
     pub(super) fn render_items(&self) {
-        while let Some(row) = self.list.row_at_index(0) {
-            self.list.remove(&row);
-        }
+        self.list.remove_all();
         self.text_labels.borrow_mut().clear();
         let state = self.controller.store.state();
-        let id = state.ui.selected.clone();
-        self.shown_for.borrow_mut().clone_from(&id);
-        let log = id
-            .and_then(|id| state.activity.get(&id).cloned())
+        let log = state
+            .ui
+            .selected
+            .as_ref()
+            .and_then(|id| state.activity.get(id).cloned())
             .unwrap_or_default();
         drop(state);
         if !log.loaded {
@@ -252,7 +248,6 @@ impl Activity {
             self.list.append(&row);
             self.text_labels.borrow_mut().push(text);
         }
-        drop(state);
     }
 
     pub(super) fn apply_delta(&self, index: usize) {
@@ -266,6 +261,5 @@ impl Activity {
         if let Some(text) = self.text_labels.borrow().get(index) {
             text.set_text(&item.text);
         }
-        drop(state);
     }
 }

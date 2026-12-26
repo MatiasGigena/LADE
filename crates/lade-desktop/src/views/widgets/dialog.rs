@@ -6,7 +6,9 @@ use gtk4 as gtk;
 
 use crate::presentation::keys;
 
-use super::{announce, button, clear, error_line, hbox, heading, no_hyphens, space, vbox};
+use super::{
+    MessageKind, announce, button, clear, hbox, heading, inline_message, no_hyphens, space, vbox,
+};
 
 fn install_close_shortcut(window: &gtk::Window) {
     let controller = gtk::ShortcutController::new();
@@ -41,7 +43,6 @@ impl Dialog {
             .modal(true)
             .title(title)
             .default_width(width.min(available_width))
-            .resizable(true)
             .build();
         window.set_transient_for(parent.as_ref());
         window.add_css_class("lade-dialog");
@@ -64,7 +65,6 @@ impl Dialog {
         outer.append(&scroll);
         let buttons = hbox(space::ITEM);
         buttons.add_css_class("dialog-footer");
-        buttons.set_halign(gtk::Align::Fill);
         let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         spacer.set_hexpand(true);
         buttons.append(&spacer);
@@ -93,7 +93,8 @@ impl Dialog {
         self.error.set_visible(!messages.is_empty());
         self.error.set_spacing(space::ITEM);
         for message in messages {
-            self.error.append(&error_line(message));
+            self.error
+                .append(&inline_message(MessageKind::Error, message, None));
         }
         let scroll = self.scroll.clone();
         glib::idle_add_local_once(move || scroll.vadjustment().set_value(0.0));

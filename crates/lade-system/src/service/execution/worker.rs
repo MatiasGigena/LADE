@@ -2,7 +2,7 @@
 //! the dispatch of queued input to it.
 
 use lade_core::domain::execution::{ExecutionGeneration, ExecutionState};
-use lade_core::domain::feedback::{DeliveryState, DispatchDecision};
+use lade_core::domain::feedback::{DeliveryState, DispatchDecision, References};
 use lade_core::domain::ids::{InputId, ObjectiveId};
 use lade_protocol::client::{Event, NoticeCode, NoticeLevel};
 use lade_protocol::worker::{TurnState, WorkerBody};
@@ -191,7 +191,10 @@ impl Service {
     }
 
     fn on_worker_exit(&mut self, oid: ObjectiveId, code: Option<i32>, signal: Option<i32>) {
-        self.rt(oid).control = None;
+        let rt = self.rt(oid);
+        rt.control = None;
+        rt.reaping = false;
+        let limit_reason = rt.limit_reason.take();
         self.end_agent_session(oid);
         let Some(mut st) = self.objectives.get(&oid).cloned() else {
             return;
@@ -201,7 +204,11 @@ impl Service {
         let mut lost = Vec::new();
         match state {
             ExecutionState::Stopping => {
-                let stopped = st.row.objective.observe_stopped(generation, ts_now());
+                let objective = &mut st.row.objective;
+                let stopped = match limit_reason {
+                    Some(reason) => objective.observe_failure(generation, &reason, ts_now()),
+                    None => objective.observe_stopped(generation, ts_now()),
+                };
                 Self::applied("the worker exit", oid, stopped);
             }
             state if state.is_live() => {
@@ -270,7 +277,7 @@ impl Service {
                     .map(|item| (item.draft_id, item.reference.clone()))
                     .collect();
                 let Some(worktree) = st.row.worktree.clone() else {
-                    self.dispatch_one(oid, id, true);
+                    self.dispatch_one(oid, id, References::Unchecked);
                     continue;
                 };
                 if let Ok(capture) = self.capture_input(st, worktree, references) {
@@ -281,25 +288,30 @@ impl Service {
                         result: jobs::capture(&capture),
                     });
                 } else {
-                    self.dispatch_one(oid, id, true);
+                    self.dispatch_one(oid, id, References::Unchecked);
                     continue;
                 }
                 return;
             }
-            if !self.dispatch_one(oid, id, false) {
+            if !self.dispatch_one(oid, id, References::Current) {
                 return;
             }
         }
     }
 
-    pub(crate) fn dispatch_checked(&mut self, oid: ObjectiveId, input: InputId, stale: bool) {
+    pub(crate) fn dispatch_checked(
+        &mut self,
+        oid: ObjectiveId,
+        input: InputId,
+        references: References,
+    ) {
         self.rt(oid).dispatching = false;
-        if self.dispatch_one(oid, input, stale) {
+        if self.dispatch_one(oid, input, references) {
             self.dispatch_queued(oid, None);
         }
     }
 
-    fn dispatch_one(&mut self, oid: ObjectiveId, id: InputId, stale: bool) -> bool {
+    fn dispatch_one(&mut self, oid: ObjectiveId, id: InputId, references: References) -> bool {
         let Some(mut st) = self.objectives.get(&oid).cloned() else {
             return false;
         };
@@ -310,7 +322,7 @@ impl Service {
         let Some(decision) = Self::applied(
             &format!("the dispatch of input {id}"),
             oid,
-            input.dispatch(objective, stale),
+            input.dispatch(objective, references),
         ) else {
             return true;
         };

@@ -123,6 +123,17 @@ pub fn inline_message(kind: MessageKind, text: &str, details: Option<&str>) -> g
     root
 }
 
+/// The error of a failed load and a button that tries it again.
+pub fn failed_load(message: &str, retry: impl Fn() + 'static) -> gtk::Box {
+    let root = vbox(space::GROUP);
+    root.append(&inline_message(MessageKind::Error, message, None));
+    let button = button("Retry", &[]);
+    button.set_halign(gtk::Align::Start);
+    button.connect_clicked(move |_| retry());
+    root.append(&button);
+    root
+}
+
 pub fn empty_state(
     title: &str,
     body: &str,
@@ -198,10 +209,6 @@ fn string_factory(ellipsize: bool) -> gtk::SignalListItemFactory {
     factory
 }
 
-pub fn dropdown(choices: &[&str]) -> gtk::DropDown {
-    dropdown_or(choices, "None available")
-}
-
 pub fn dropdown_or(choices: &[&str], empty: &str) -> gtk::DropDown {
     let shown: &[&str] = if choices.is_empty() {
         &[empty]
@@ -235,7 +242,6 @@ pub fn disclosure(
     on_toggled: impl Fn(bool) + 'static,
 ) -> gtk::Box {
     let root = vbox(space::TIGHT);
-    root.add_css_class("disclosure");
     let toggle = gtk::ToggleButton::new();
     toggle.add_css_class("quiet");
     toggle.add_css_class("disclosure-toggle");
@@ -327,11 +333,9 @@ pub fn pane_tabs(name: &str, labels: &[&str]) -> PaneTabs {
             foot.add_css_class(side);
             foot.set_valign(gtk::Align::End);
             foot.set_can_target(false);
+            cell.append(&foot);
             if side == "start" {
-                cell.append(&foot);
                 cell.append(&tab);
-            } else {
-                cell.append(&foot);
             }
         }
         let current = cell.clone();
@@ -378,6 +382,13 @@ pub fn section_title(text: &str) -> gtk::Label {
     heading(text, "section-title")
 }
 
+/// A titled group of content, for the caller to fill.
+pub fn section(title: &str) -> gtk::Box {
+    let section = vbox(space::GROUP);
+    section.append(&section_title(title));
+    section
+}
+
 pub fn heading(text: &str, class: &str) -> gtk::Label {
     let title = gtk::Label::builder()
         .label(text)
@@ -393,7 +404,6 @@ pub fn heading(text: &str, class: &str) -> gtk::Label {
 
 pub fn sign_text(sign: &str, text: &str) -> gtk::Box {
     let row = hbox(space::TIGHT);
-    row.add_css_class("status-text");
     row.set_valign(gtk::Align::Center);
     let sign_label = gtk::Label::new(Some(sign));
     sign_label.add_css_class("status-sign");
@@ -402,7 +412,6 @@ pub fn sign_text(sign: &str, text: &str) -> gtk::Box {
     let text_label = label(text, &[]);
     text_label.set_hexpand(true);
     row.append(&text_label);
-    set_accessible_label(&row, text);
     row
 }
 
@@ -441,11 +450,7 @@ pub fn action_row(
         ActionAvailability::Disabled { reason } => {
             button.set_sensitive(false);
             button.set_tooltip_text(Some(reason));
-            for class in classes {
-                if *class == "primary" {
-                    button.remove_css_class("primary");
-                }
-            }
+            button.remove_css_class("primary");
             let why = label(reason, &["meta"]);
             set_accessible_description(&button, reason);
             row.append(&why);
@@ -462,7 +467,6 @@ pub fn list_action_row(
     on_click: impl Fn(&gtk::Button) + 'static,
 ) -> gtk::Box {
     let row = vbox(0);
-    row.add_css_class("list-action");
     let button = gtk::Button::new();
     let child = label(text, &[]);
     button.set_child(Some(&child));
@@ -515,31 +519,6 @@ pub fn compact_action(
         ActionAvailability::NotOffered => button.set_visible(false),
     }
     button
-}
-
-pub fn error_line(text: &str) -> gtk::Box {
-    let row = hbox(space::ITEM);
-    row.add_css_class("error-box");
-    let sign = gtk::Label::new(Some("✕"));
-    row.append(&sign);
-    let message = label(text, &[]);
-    message.set_hexpand(true);
-    row.append(&message);
-    set_accessible_label(&row, &format!("Error: {text}"));
-    row
-}
-
-pub fn warning_line(text: &str) -> gtk::Box {
-    let row = hbox(space::ITEM);
-    row.add_css_class("warning-box");
-    let sign = gtk::Label::new(Some("⚠"));
-    sign.set_valign(gtk::Align::Start);
-    row.append(&sign);
-    let message = label(text, &[]);
-    message.set_hexpand(true);
-    row.append(&message);
-    set_accessible_label(&row, &format!("Warning: {text}"));
-    row
 }
 
 pub fn field(key: &str, value: &impl IsA<gtk::Widget>) -> gtk::Box {
@@ -601,8 +580,4 @@ pub fn find_named(root: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
 
 pub fn monotonic_ms() -> u64 {
     u64::try_from(glib::monotonic_time() / 1000).unwrap_or(0)
-}
-
-pub fn now_ms() -> i64 {
-    glib::real_time() / 1000
 }

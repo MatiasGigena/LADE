@@ -133,6 +133,12 @@ impl DraftEditor {
         self.durable_revision
     }
 
+    /// Whether the saved draft is addressed to another session than `current`. The first save
+    /// addresses a new draft, so one that was never saved is not.
+    pub fn is_misaddressed(&self, current: &SessionId) -> bool {
+        self.durable_revision > 0 && &self.destination_session_id != current
+    }
+
     pub fn removal_revision(&self) -> Result<u64, &'static str> {
         if self.in_flight.is_some() {
             return Err("Wait for the draft save to finish, then remove it again.");
@@ -148,13 +154,6 @@ impl DraftEditor {
     fn dirty(&self) -> bool {
         let pending = self.in_flight.as_ref().map_or(0, |f| f.generation);
         self.edit_generation > self.saved_generation.max(pending)
-    }
-
-    pub fn is_saved(&self) -> bool {
-        !self.dirty()
-            && self.in_flight.is_none()
-            && self.conflict.is_none()
-            && self.durable_revision > 0
     }
 
     pub fn has_unsaved_text(&self) -> bool {
@@ -220,6 +219,8 @@ impl DraftEditor {
             return;
         }
         self.durable_revision = draft.revision;
+        self.destination_session_id = draft.destination_session_id.clone();
+        let same_text = draft.body == self.durable_body;
         self.durable_body.clone_from(&draft.body);
         let lost = self.lost.take();
         let ours = |f: &InFlight| f.body == draft.body && draft.revision > f.expected_revision;
@@ -227,6 +228,7 @@ impl DraftEditor {
             self.saved_generation = self.edit_generation;
             self.in_flight = None;
             self.conflict = None;
+            self.failed = None;
             self.first_unsaved_edit = None;
         } else if let Some(flight) = self
             .in_flight
@@ -236,6 +238,8 @@ impl DraftEditor {
             self.saved_generation = flight.generation;
             self.first_unsaved_edit
                 .get_or_insert(self.last_edit.unwrap_or(0));
+        } else if same_text {
+            // Only the address changed, so newer local text overwrites nothing.
         } else if self.dirty() || self.in_flight.is_some() {
             self.in_flight = None;
             self.conflict = Some(draft.revision);
@@ -288,6 +292,8 @@ impl DraftEditor {
             self.durable_body.clone_into(&mut self.body);
             self.edit_generation += 1;
             self.saved_generation = self.edit_generation;
+            self.failed = None;
+            self.first_unsaved_edit = None;
         }
     }
 
@@ -361,7 +367,6 @@ mod tests {
             revision,
             state: DraftState::Unsent,
             stale: false,
-            input_id: None,
         }
     }
 
@@ -500,6 +505,50 @@ mod tests {
         let request = e.poll(5_000, true).unwrap();
         assert_eq!(request.expected_revision, 4);
         assert_eq!(request.body, "mine");
+    }
+
+    #[test]
+    fn a_readdressed_draft_keeps_text_typed_meanwhile_without_a_conflict() {
+        let mut e = DraftEditor::from_durable(&durable("saved", 3));
+        assert!(!e.is_misaddressed(&SessionId::new("s1")));
+        assert!(e.is_misaddressed(&SessionId::new("s2")));
+        e.edit("saved and more", 0);
+        let readdressed = Draft {
+            destination_session_id: SessionId::new("s2"),
+            ..durable("saved", 4)
+        };
+        e.acknowledge(&readdressed);
+        assert!(!e.is_misaddressed(&SessionId::new("s2")));
+        let request = e.poll(300, true).expect("the newer text is still due");
+        assert_eq!(
+            (request.expected_revision, request.body.as_str()),
+            (4, "saved and more")
+        );
+    }
+
+    #[test]
+    fn choosing_the_saved_text_ends_the_failure_and_later_edits_are_saved() {
+        let mut e = DraftEditor::from_durable(&durable("saved", 3));
+        e.edit("mine", 0);
+        e.poll(300, true).unwrap();
+        e.fail("the draft changed");
+        e.edit("mine, longer", 400);
+        e.acknowledge(&durable("theirs", 4));
+        e.resolve_conflict(false, 5_000);
+        assert_eq!(e.body, "theirs");
+        assert_eq!(e.status(true), SaveStatus::Saved { revision: 4 });
+        e.edit("theirs, edited", 6_000);
+        assert_eq!(e.next_deadline(), Some(6_300));
+    }
+
+    #[test]
+    fn a_saved_revision_with_the_same_text_ends_the_failure() {
+        let mut e = DraftEditor::from_durable(&durable("saved", 3));
+        e.edit("mine", 0);
+        e.poll(300, true).unwrap();
+        e.fail("the draft changed");
+        e.acknowledge(&durable("mine", 4));
+        assert_eq!(e.status(true), SaveStatus::Saved { revision: 4 });
     }
 
     #[test]

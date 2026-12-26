@@ -28,12 +28,6 @@ impl SandboxCommand {
         &mut self.command
     }
 
-    /// The command that spawns the sandbox, for inspecting its arguments.
-    #[must_use]
-    pub fn command(&self) -> &Command {
-        &self.command
-    }
-
     /// Spawns the sandbox; its program waits until the returned gate is opened.
     ///
     /// # Errors
@@ -46,43 +40,16 @@ impl SandboxCommand {
             inherit,
             gate,
         } = self;
-        spawn_inheriting(&inherit, || command.spawn()).map(|child| (child, Gate(gate)))
+        let _serial = SPAWN.lock().unwrap_or_else(PoisonError::into_inner);
+        for fd in &inherit {
+            rustix::io::fcntl_setfd(fd, rustix::io::FdFlags::empty())?;
+        }
+        let spawned = command.spawn();
+        for fd in &inherit {
+            let _ = rustix::io::fcntl_setfd(fd, rustix::io::FdFlags::CLOEXEC);
+        }
+        spawned.map(|child| (child, Gate(gate)))
     }
-
-    /// Spawns a supervisor that runs this sandbox itself, instead of the sandbox directly:
-    /// `supervisor` builds that process from the sandbox command, and the sandbox's inherited
-    /// descriptors and gate carry over to it.
-    ///
-    /// # Errors
-    ///
-    /// Fails as [`SandboxCommand::spawn`] does.
-    pub fn spawn_via(
-        self,
-        supervisor: impl FnOnce(&Command) -> Command,
-    ) -> io::Result<(Child, Gate)> {
-        let Self {
-            command,
-            inherit,
-            gate,
-        } = self;
-        let mut supervisor = supervisor(&command);
-        spawn_inheriting(&inherit, || supervisor.spawn()).map(|child| (child, Gate(gate)))
-    }
-}
-
-fn spawn_inheriting(
-    inherit: &[PipeReader],
-    spawn: impl FnOnce() -> io::Result<Child>,
-) -> io::Result<Child> {
-    let _serial = SPAWN.lock().unwrap_or_else(PoisonError::into_inner);
-    for fd in inherit {
-        rustix::io::fcntl_setfd(fd, rustix::io::FdFlags::empty())?;
-    }
-    let spawned = spawn();
-    for fd in inherit {
-        let _ = rustix::io::fcntl_setfd(fd, rustix::io::FdFlags::CLOEXEC);
-    }
-    spawned
 }
 
 #[derive(Debug)]

@@ -1,11 +1,10 @@
 use super::state::model::{
     ActionName, ApprovalId, ArtifactDigest, Attention, AvailableAction, Badge, CandidateId,
-    CandidateStatus, CandidateSummary, ChangeCounts, ConnectionState, DeliveryMode, DeliveryState,
-    Draft, DraftId, DraftState, Execution, ExecutionState, GitId, InputId, InputSummary,
+    CandidateStatus, CandidateSummary, ConnectionState, DeliveryMode, DeliveryState, Draft,
+    DraftId, DraftState, Execution, ExecutionState, GitId, InputId, InputSummary,
     Intent as ObjectiveIntent, Lifecycle, ModelRef, ObjectiveDetail, ObjectiveId, ObjectiveSummary,
-    OperationId, Provenance, Reference, ReferenceVersion, RepoPath, SessionId, SessionInfo,
-    Settings, Side, TargetRef, Timestamp, VerificationId, VerificationState, VerificationSummary,
-    Workspace, WorkspaceId,
+    Reference, ReferenceVersion, RepoPath, SessionId, SessionInfo, Settings, Side, TargetRef,
+    Timestamp, VerificationId, VerificationState, VerificationSummary, Workspace, WorkspaceId,
 };
 use super::state::store::{PresentationState, StoreUpdate};
 
@@ -21,18 +20,10 @@ fn model() -> ModelRef {
     ModelRef::new("test-provider", "test-model")
 }
 
-fn id(s: &str) -> ObjectiveId {
-    ObjectiveId::new(s)
-}
-
-fn commit(hex: &str) -> GitId {
-    GitId::sha1(hex)
-}
-
 fn target() -> TargetRef {
     TargetRef {
         branch: "main".into(),
-        commit: commit("4f2c9e1a7b3d5f60718293a4b5c6d7e8f9012345"),
+        commit: GitId::sha1("4f2c9e1a7b3d5f60718293a4b5c6d7e8f9012345"),
     }
 }
 
@@ -44,14 +35,6 @@ fn action(action: ActionName, reason: Option<&str>) -> AvailableAction {
     }
 }
 
-fn digest(side: &str, path: &str) -> ArtifactDigest {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in side.bytes().chain(path.bytes()) {
-        h = (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3);
-    }
-    ArtifactDigest::new(format!("{h:016x}{h:016x}{h:016x}{h:016x}"))
-}
-
 fn summary(
     objective: &str,
     title: &str,
@@ -61,14 +44,13 @@ fn summary(
     updated: Timestamp,
 ) -> ObjectiveSummary {
     ObjectiveSummary {
-        objective_id: id(objective),
+        objective_id: ObjectiveId::new(objective),
         workspace_id: WorkspaceId::new(WORKSPACE),
         title: title.into(),
         outcome: outcome.into(),
         lifecycle,
         execution: Execution {
             state: execution,
-            generation: u64::from(execution != ExecutionState::None),
             reason: (execution == ExecutionState::Cancelled)
                 .then(|| "interrupted by a service restart".to_owned()),
         },
@@ -181,7 +163,7 @@ fn verification(
 ) -> VerificationSummary {
     VerificationSummary {
         verification_id: VerificationId::new(vid),
-        objective_id: id(MAIN_OBJECTIVE),
+        objective_id: ObjectiveId::new(MAIN_OBJECTIVE),
         candidate_id: CandidateId::new(candidate),
         command: argv.iter().map(|a| (*a).to_owned()).collect(),
         state,
@@ -190,38 +172,31 @@ fn verification(
         ended_at: (state != VerificationState::Running).then_some(Timestamp(started.0 + ms)),
         output_tail: output.into(),
         truncated,
-        provenance: Provenance::ServiceObserved,
     }
 }
 
-/// The main Objective's current Candidate 2, with `counts` files, additions and removals, and
-/// the historical Candidate 1.
-fn main_candidates(
-    now: Timestamp,
-    (files, added, removed): (u64, u64, u64),
-) -> Vec<CandidateSummary> {
+/// The main Objective's current Candidate 2 and historical Candidate 1.
+fn main_candidates() -> Vec<CandidateSummary> {
     vec![
         CandidateSummary {
             candidate_id: CandidateId::new(CANDIDATE_2),
             ordinal: 2,
-            commit: commit("e1f2a3b4c5d6e7f80912a3b4c5d6e7f809123456"),
+            commit: GitId::sha1("e1f2a3b4c5d6e7f80912a3b4c5d6e7f809123456"),
             base_target_commit: target().commit,
             status: CandidateStatus::Current,
-            files,
-            added,
-            removed,
-            created_at: minutes(now, 14),
+            files: 6,
+            added: 58,
+            removed: 14,
         },
         CandidateSummary {
             candidate_id: CandidateId::new(CANDIDATE_1),
             ordinal: 1,
-            commit: commit("0aa1bb2cc3dd4ee5ff60718293a4b5c6d7e8f901"),
+            commit: GitId::sha1("0aa1bb2cc3dd4ee5ff60718293a4b5c6d7e8f901"),
             base_target_commit: target().commit,
             status: CandidateStatus::Historical,
             files: 3,
             added: 31,
             removed: 6,
-            created_at: minutes(now, 58),
         },
     ]
 }
@@ -261,7 +236,6 @@ fn main_verifications(now: Timestamp) -> Vec<VerificationSummary> {
 }
 
 fn main_detail(now: Timestamp, summaries: &[ObjectiveSummary]) -> ObjectiveDetail {
-    let (files, added, removed) = (6, 58, 14);
     ObjectiveDetail {
         summary: summaries[0].clone(),
         intent: ObjectiveIntent {
@@ -271,17 +245,12 @@ fn main_detail(now: Timestamp, summaries: &[ObjectiveSummary]) -> ObjectiveDetai
         },
         intent_revision: 2,
         integration_target: target(),
-        start_commit: commit("9a8b7c6d5e4f30211234567890abcdef12345678"),
+        start_commit: GitId::sha1("9a8b7c6d5e4f30211234567890abcdef12345678"),
         branch: "lade/7d0c2a3e".into(),
         session: Some(session(3)),
-        candidates: main_candidates(now, (files, added, removed)),
+        candidates: main_candidates(),
         approval: None,
         verifications: main_verifications(now),
-        change_counts: ChangeCounts {
-            files,
-            added,
-            removed,
-        },
         unsent_drafts: 5,
         terminal_open: Some(super::state::model::TerminalOpenAction {
             enabled: true,
@@ -317,7 +286,7 @@ fn main_detail(now: Timestamp, summaries: &[ObjectiveSummary]) -> ObjectiveDetai
     }
 }
 
-fn simple_detail(summary: &ObjectiveSummary, now: Timestamp) -> ObjectiveDetail {
+fn simple_detail(summary: &ObjectiveSummary) -> ObjectiveDetail {
     let running = summary.execution.state == ExecutionState::Running;
     let cancelled = summary.execution.state == ExecutionState::Cancelled;
     let defined = summary.lifecycle == Lifecycle::Defined;
@@ -369,13 +338,12 @@ fn simple_detail(summary: &ObjectiveSummary, now: Timestamp) -> ObjectiveDetail 
             vec![CandidateSummary {
                 candidate_id: CandidateId::new("b0000003-3333-4333-8333-333333333333"),
                 ordinal: 1,
-                commit: commit("3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f"),
+                commit: GitId::sha1("3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f"),
                 base_target_commit: target().commit,
                 status: CandidateStatus::Current,
                 files: 2,
                 added: 40,
                 removed: 11,
-                created_at: minutes(now, 100),
             }]
         } else {
             Vec::new()
@@ -383,18 +351,11 @@ fn simple_detail(summary: &ObjectiveSummary, now: Timestamp) -> ObjectiveDetail 
         approval: (summary.lifecycle == Lifecycle::Approved).then(|| {
             super::state::model::ApprovalSummary {
                 approval_id: ApprovalId::new("a0000003-0000-4000-8000-000000000003"),
-                candidate_id: CandidateId::new("b0000003-3333-4333-8333-333333333333"),
-                target_commit: target().commit,
                 override_reason: None,
                 state: super::state::model::ApprovalState::Valid,
             }
         }),
         verifications: Vec::new(),
-        change_counts: ChangeCounts {
-            files: if defined { 0 } else { 2 },
-            added: if defined { 0 } else { 40 },
-            removed: if defined { 0 } else { 11 },
-        },
         unsent_drafts: 0,
         available_actions: actions,
         terminal_open: Some(super::state::model::TerminalOpenAction {
@@ -409,7 +370,7 @@ fn simple_detail(summary: &ObjectiveSummary, now: Timestamp) -> ObjectiveDetail 
 
 fn reference(path: &str, version: ReferenceVersion, needle: &str, side: Side) -> Reference {
     Reference {
-        artifact_digest: digest(if side == Side::New { "new" } else { "old" }, path),
+        artifact_digest: ArtifactDigest::new("digest"),
         path: RepoPath::utf8(path),
         version,
         side,
@@ -423,14 +384,13 @@ fn reference(path: &str, version: ReferenceVersion, needle: &str, side: Side) ->
 fn draft(n: u8, reference: Reference, body: &str, revision: u64, stale: bool) -> Draft {
     Draft {
         id: DraftId::new(format!("d1000000-0000-4000-8000-00000000000{n}")),
-        objective_id: id(MAIN_OBJECTIVE),
+        objective_id: ObjectiveId::new(MAIN_OBJECTIVE),
         destination_session_id: SessionId::new(SESSION),
         reference,
         body: body.into(),
         revision,
         state: DraftState::Unsent,
         stale,
-        input_id: None,
     }
 }
 
@@ -508,10 +468,9 @@ fn inputs(now: Timestamp) -> Vec<InputSummary> {
     let input =
         |n: u8, mode: DeliveryMode, text: &str, at: i64, delivery: DeliveryState| InputSummary {
             input_id: InputId::new(format!("{n}e{n}c4a10-0000-4000-8000-00000000000{n}")),
-            objective_id: id(MAIN_OBJECTIVE),
+            objective_id: ObjectiveId::new(MAIN_OBJECTIVE),
             blocked_reason: (delivery == DeliveryState::Blocked)
                 .then(|| "execution generation 2 ended; resume explicitly".to_owned()),
-            operation_id: OperationId::new(format!("20000000-0000-4000-8000-00000000000{n}")),
             mode,
             text_preview: text.into(),
             accepted_at: minutes(now, at),
@@ -567,14 +526,13 @@ fn settings() -> Settings {
 fn workspace() -> Workspace {
     Workspace {
         id: WorkspaceId::new(WORKSPACE),
-        path: RepoPath::utf8("/tmp/lade-sample"),
-        name: "lade-sample".into(),
         default_branch: Some("main".into()),
         branches: vec!["main".into(), "release/0.2".into(), "lade/7d0c2a3e".into()],
     }
 }
 
-pub fn fixture_updates_at(now: Timestamp) -> Vec<StoreUpdate> {
+pub fn fixture_updates() -> Vec<StoreUpdate> {
+    let now = Timestamp(1_790_000_000_000);
     let objectives = summaries(now);
     let mut updates = vec![StoreUpdate::Snapshot {
         workspaces: vec![workspace()],
@@ -587,15 +545,15 @@ pub fn fixture_updates_at(now: Timestamp) -> Vec<StoreUpdate> {
     ))));
     for summary in &objectives[1..] {
         updates.push(StoreUpdate::ObjectiveDetail(Box::new(simple_detail(
-            summary, now,
+            summary,
         ))));
     }
     updates.push(StoreUpdate::Drafts {
-        objective_id: id(MAIN_OBJECTIVE),
+        objective_id: ObjectiveId::new(MAIN_OBJECTIVE),
         drafts: drafts(),
     });
     updates.push(StoreUpdate::Inputs {
-        objective_id: id(MAIN_OBJECTIVE),
+        objective_id: ObjectiveId::new(MAIN_OBJECTIVE),
         inputs: inputs(now),
     });
     updates.extend(agent_session_fixture());
@@ -619,7 +577,6 @@ fn agent_session_fixture() -> Vec<StoreUpdate> {
         };
     vec![
         StoreUpdate::AgentSession(AgentSessionUpdate::Catalog(Catalog {
-            sdk_version: "1.11.0".into(),
             providers: vec![
                 provider(
                     "test-provider",
@@ -656,14 +613,12 @@ fn agent_session_fixture() -> Vec<StoreUpdate> {
             }],
         }),
         StoreUpdate::AgentSession(AgentSessionUpdate::Session {
-            objective_id: id(MAIN_OBJECTIVE),
+            objective_id: ObjectiveId::new(MAIN_OBJECTIVE),
             session: SessionState {
                 generation: 2,
                 model: model(),
                 thinking: ThinkingLevel::Off,
-                association_revision: Some(2),
                 pi_session_id: Some("01a12924-dd29-706e-adf1-5c643ac92a8a".into()),
-                leaf_id: None,
             },
         }),
         StoreUpdate::AgentSession(AgentSessionUpdate::Inventory(Inventory {
@@ -689,10 +644,6 @@ fn agent_session_fixture() -> Vec<StoreUpdate> {
             ],
         })),
     ]
-}
-
-pub fn fixture_updates() -> Vec<StoreUpdate> {
-    fixture_updates_at(Timestamp(1_790_000_000_000))
 }
 
 /// The loaded details of every fixture Objective.

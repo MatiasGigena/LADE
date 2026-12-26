@@ -1,8 +1,9 @@
 //! Service-wide state: search, the connection, notices, settings and loading state.
 
-use lade_protocol::client::{ErrorCode, NoticeCode};
+use lade_protocol::client::{ErrorCode, NoticeCode, NoticeLevel, SearchResultKind, SearchScope};
 
 use super::ids::{ModelRef, ObjectiveId, RepoPath};
+use super::objective::Refusal;
 use super::review::Basis;
 
 /// The stable code of a refusal or notice: the service's own, or one the desktop gives a
@@ -23,8 +24,6 @@ pub enum ReportCode {
     Recovered,
     /// The service cannot say how a command whose reply was lost ended.
     Uncertain,
-    /// The service reports a command whose reply was lost as blocked.
-    Blocked,
     /// A command whose reply was lost never reached the service.
     NotReceived,
     /// The terminal pane could not reach its terminal.
@@ -35,20 +34,6 @@ pub enum ReportCode {
     KeybindingsIgnored,
     /// A profile import finished.
     ProfileImported,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum SearchScope {
-    Objectives,
-    Files,
-    Content,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SearchResultKind {
-    Objective,
-    File,
-    Content,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,18 +52,24 @@ pub struct SearchResults {
     pub scope: SearchScope,
     pub query: String,
     pub basis: Option<Basis>,
-    pub objective_id: Option<ObjectiveId>,
     pub results: Vec<SearchResult>,
     pub truncated: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub enum ConnectionState {
+    #[default]
     Connecting,
     Connected,
-    Reconnecting { attempt: u32 },
-    Disconnected { reason: String },
-    Unavailable { reason: String },
+    Reconnecting {
+        attempt: u32,
+    },
+    Disconnected {
+        reason: String,
+    },
+    Unavailable {
+        reason: String,
+    },
     LeaseHeld,
 }
 
@@ -86,13 +77,6 @@ impl ConnectionState {
     pub fn is_connected(&self) -> bool {
         matches!(self, Self::Connected)
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NoticeLevel {
-    Info,
-    Warning,
-    Error,
 }
 
 /// What a notice is about, so a later outcome can resolve the notices it answers.
@@ -118,8 +102,21 @@ pub struct Settings {
     pub verification_commands: Vec<Vec<String>>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Where a save of the verification commands stands, for the dialog that waits for it.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub enum CommandsSave {
+    /// No dialog waits for a save.
+    #[default]
+    Idle,
+    /// This list was sent and is not settled; outcomes of any other list are not the dialog's.
+    Saving(Vec<Vec<String>>),
+    Saved,
+    Refused(Refusal),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub enum Load<T> {
+    #[default]
     NotLoaded,
     Loading,
     Loaded(T),

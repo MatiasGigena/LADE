@@ -12,6 +12,8 @@ use std::thread;
 use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags, Transaction};
+use rustix::fs::{FlockOperation, flock};
+use rustix::io::Errno;
 
 use schema::{MIGRATIONS, latest};
 
@@ -23,9 +25,10 @@ pub use rows::{
     delete_draft, insert_capture, insert_input, insert_journal, insert_workspace, latest_captures,
     load_activity_item, load_capture, load_drafts, load_inputs, load_objectives, load_operation,
     load_review, load_settings, load_verification_tails, load_workspaces, max_activity_seq,
-    open_journal, pending_operations, pi_session_file, record_operation, record_pi_session,
-    save_delivery, save_draft, save_objective, save_review, save_session, save_settings,
-    set_verification_tail, update_journal, upsert_activity, workspace_by_path,
+    open_journal, pending_operations, pi_session_file, record_capture_last, record_operation,
+    record_pi_session, save_default_branch, save_delivery, save_draft, save_objective, save_review,
+    save_session, save_settings, set_verification_tail, update_journal, upsert_activity,
+    workspace_by_path,
 };
 pub use schema::SCHEMA_VERSION;
 
@@ -40,7 +43,7 @@ const LOCK_RETRY: Duration = Duration::from_millis(50);
 ///
 /// # Errors
 ///
-/// Returns the error from creating or opening the lock file, or `ErrorKind::WouldBlock` when
+/// Returns the error from creating, opening or locking the file, or `ErrorKind::WouldBlock` when
 /// another process still holds the lock after the last attempt.
 pub fn lock_state(state: &Path) -> io::Result<File> {
     let file = OpenOptions::new()
@@ -49,11 +52,16 @@ pub fn lock_state(state: &Path) -> io::Result<File> {
         .write(true)
         .mode(0o600)
         .open(state.join(LOCK_FILE))?;
+    wait_for_lock(|| flock(&file, FlockOperation::NonBlockingLockExclusive))?;
+    Ok(file)
+}
+
+fn wait_for_lock(mut lock: impl FnMut() -> rustix::io::Result<()>) -> io::Result<()> {
     for _ in 0..LOCK_ATTEMPTS {
-        if rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive).is_ok() {
-            return Ok(file);
+        match lock() {
+            Err(Errno::WOULDBLOCK | Errno::INTR) => thread::sleep(LOCK_RETRY),
+            done => return Ok(done?),
         }
-        thread::sleep(LOCK_RETRY);
     }
     Err(io::ErrorKind::WouldBlock.into())
 }
@@ -163,11 +171,7 @@ impl Store {
             "CREATE TABLE IF NOT EXISTS schema_migrations (
                 version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)",
         )?;
-        let current: i64 = self.conn.query_row(
-            "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
-            [],
-            |row| row.get(0),
-        )?;
+        let current = self.schema_version()?;
         let latest = latest(migrations);
         if current > latest {
             return Err(StoreError::NewerSchema(current));

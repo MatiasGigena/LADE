@@ -10,8 +10,10 @@ use lade_protocol::types::{Counter, Id};
 use rusqlite::Transaction;
 
 use crate::storage;
+use crate::support::ts_now;
 
 use super::convert::{conflict, not_found, parse_uuid};
+use super::review::FinishedCheck;
 use super::state::{Busy, ObjState, Runtime, WsState};
 use super::{Completed, Flow, ReqCtx, Service, store_failed};
 
@@ -145,6 +147,7 @@ impl Service {
             Request::ObjectiveUpdateIntent(cmd) => self.objective_update_intent(&mut ctx, &cmd),
             Request::SettingsUpdate(cmd) => self.settings_update(&mut ctx, cmd),
             Request::DraftSave(cmd) => self.draft_save(&mut ctx, &cmd),
+            Request::DraftRetarget(cmd) => self.draft_retarget(&mut ctx, &cmd),
             Request::DraftDelete(cmd) => self.draft_delete(&mut ctx, &cmd),
             Request::MessageSend(cmd) => return self.message_send(ctx, &cmd),
             Request::FeedbackSubmit(cmd) => return self.feedback_submit(ctx, cmd),
@@ -237,7 +240,12 @@ impl Service {
                 oid,
                 verification_id,
                 out,
-            } => self.verify_done(oid, verification_id, &out),
+            } => self.verify_done(FinishedCheck {
+                oid,
+                verification_id,
+                out,
+                at: ts_now(),
+            }),
             Completed::Integrate {
                 oid,
                 ctx,
@@ -267,11 +275,14 @@ impl Service {
                 size,
                 result,
             } => self.terminal_open_done(oid, ctx, (terminal_id, writable, size), result),
-            Completed::Done => {}
         }
     }
 
-    fn snapshot(&self) -> ReplyData {
+    fn snapshot(&mut self) -> ReplyData {
+        let workspaces: Vec<_> = self.workspaces.keys().copied().collect();
+        for id in workspaces {
+            self.refresh_default_branch(id);
+        }
         ReplyData::Snapshot(Self::budget_snapshot(self.snapshot_data(
             &self.settings,
             None,
@@ -354,7 +365,7 @@ mod tests {
         let (_, second) = harness.create_objective("Second");
         let mut st = harness.service.objectives[&first].clone();
         st.row.objective = {
-            let mut record = st.row.objective.clone().into_record();
+            let mut record = st.row.objective.record().clone();
             record.updated_at = lade_core::domain::ids::Timestamp::from_unix_ms(i64::MAX);
             lade_core::domain::objectives::Objective::restore(record).expect("objective")
         };

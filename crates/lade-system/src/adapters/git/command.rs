@@ -9,7 +9,7 @@ use std::thread::{self, JoinHandle};
 
 use super::GitError;
 
-pub const STDERR_LIMIT: usize = 2048;
+const STDERR_LIMIT: usize = 2048;
 const DEFAULT_STDOUT_LIMIT: usize = 64 << 20;
 const CONFIG_SCAN_LIMIT: usize = 4 << 20;
 const GIT_PROGRAM: &str = "git";
@@ -52,14 +52,23 @@ pub struct Diagnostics {
 }
 
 impl Diagnostics {
-    #[must_use]
-    pub fn as_bytes(&self) -> &[u8] {
-        &self.bytes
+    /// Reads `pipe` to its end and keeps the last [`STDERR_LIMIT`] bytes, because Git
+    /// prints warnings before the error that ends it.
+    pub(super) fn read(mut pipe: impl Read) -> Self {
+        let mut kept = Self::default();
+        let mut buf = [0u8; 4096];
+        while let Ok(n @ 1..) = pipe.read(&mut buf) {
+            kept.bytes.extend_from_slice(&buf[..n]);
+            let excess = kept.bytes.len().saturating_sub(STDERR_LIMIT);
+            kept.bytes.drain(..excess);
+            kept.truncated |= excess > 0;
+        }
+        kept
     }
 
     #[must_use]
-    pub fn truncated(&self) -> bool {
-        self.truncated
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.bytes
     }
 
     pub(crate) fn contains(&self, needle: &str) -> bool {
@@ -71,11 +80,10 @@ impl Diagnostics {
 
 impl fmt::Debug for Diagnostics {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{:?}", String::from_utf8_lossy(&self.bytes))?;
         if self.truncated {
             f.write_str("…")?;
         }
-        Ok(())
+        write!(f, "{:?}", String::from_utf8_lossy(&self.bytes))
     }
 }
 
@@ -273,27 +281,10 @@ impl GitCommand {
             })),
             _ => None,
         };
-        let stderr = child.stderr.take().map(|mut pipe| {
-            thread::spawn(move || {
-                let mut kept = Vec::new();
-                let mut truncated = false;
-                let mut buf = [0u8; 4096];
-                loop {
-                    match pipe.read(&mut buf) {
-                        Ok(0) | Err(_) => break,
-                        Ok(n) => {
-                            let room = STDERR_LIMIT.saturating_sub(kept.len());
-                            kept.extend_from_slice(&buf[..n.min(room)]);
-                            truncated |= n > room;
-                        }
-                    }
-                }
-                Diagnostics {
-                    bytes: kept,
-                    truncated,
-                }
-            })
-        });
+        let stderr = child
+            .stderr
+            .take()
+            .map(|pipe| thread::spawn(move || Diagnostics::read(pipe)));
         let stdout = child.stdout.take().ok_or(GitError::Io {
             op,
             kind: io::ErrorKind::BrokenPipe,
@@ -468,6 +459,7 @@ impl GitStream {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adapters_support::TempDir;
 
     fn pairs(names: &[u8]) -> Vec<(String, String)> {
         untrusted_overrides(names)
@@ -502,6 +494,19 @@ mod tests {
     }
 
     #[test]
+    fn diagnostics_keep_the_end_of_the_output() {
+        let warnings = "warning: noise\n".repeat(1000);
+        let all = format!("{warnings}error: the cause\n");
+        let kept = Diagnostics::read(all.as_bytes());
+        assert!(kept.truncated);
+        assert_eq!(kept.as_bytes().len(), STDERR_LIMIT);
+        assert!(kept.contains("error: the cause\n"));
+        let short = Diagnostics::read(&b"error\n"[..]);
+        assert!(!short.truncated);
+        assert_eq!(short.as_bytes(), b"error\n");
+    }
+
+    #[test]
     fn subsection_bytes_are_kept_exactly() {
         let got = untrusted_overrides(b"hook.caf\xe9 X.command\0");
         assert_eq!(got[0].0.as_encoded_bytes(), b"hook.caf\xe9 X.command");
@@ -509,18 +514,12 @@ mod tests {
 
     #[test]
     fn invocations_emit_the_scanned_overrides() {
-        let dir = std::env::temp_dir().join(format!(
-            "lade-command-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.subsec_nanos())
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
+        let tmp = TempDir::new("command");
+        let dir = tmp.path();
         let setup = |args: &[&str]| {
             let status = GitCommand::new("test-setup")
                 .without_config_scan()
-                .cwd(&dir)
+                .cwd(dir)
                 .args(args)
                 .output()
                 .unwrap()
@@ -532,7 +531,7 @@ mod tests {
         setup(&["config", "hook.marker.event", "pre-commit"]);
         let cmd = GitCommand::new("rev-parse")
             .git_dir(&dir.join(".git"))
-            .work_tree(&dir)
+            .work_tree(dir)
             .args(["rev-parse", "--git-dir"]);
         let scanned = cmd.scan().unwrap();
         let built = cmd.build(&scanned);
@@ -560,6 +559,5 @@ mod tests {
             .map(|(_, v)| v.parse().unwrap())
             .unwrap();
         assert_eq!(count, HARDENED_CONFIG.len() + scanned.len());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

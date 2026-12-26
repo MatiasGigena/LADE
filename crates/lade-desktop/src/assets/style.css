@@ -68,7 +68,6 @@ stack, notebook > stack, scrolledwindow, viewport, list, listview, textview, tex
 }
 
 tooltip { font-family: "Instrument Sans", sans-serif; }
-.monospace { font-family: "Fragment Mono", monospace; font-feature-settings: "liga" 0, "calt" 0; }
 
 label { color: inherit; }
 text, textview > text { caret-color: @accent; }
@@ -92,11 +91,6 @@ scrolledwindow.text-input textview:focus:focus-visible { outline: none; }
 
 selection, text selection, textview > text > selection, label > selection,
 entry > text > selection {
-  background-color: @text_selection;
-  color: @ink_strong;
-}
-textview > text > selection:focus-within, label > selection:focus-within,
-entry > text > selection:focus-within {
   background-color: @text_selection;
   color: @ink_strong;
 }
@@ -162,7 +156,7 @@ button.pane-tab:focus:focus-visible { outline-offset: -3px; }
 .secondary { color: @ink_secondary; }
 .activity-text, .inspector-page label.prose, .empty-block label.secondary { line-height: 1.38; }
 .strong { font-weight: 600; color: @ink_strong; }
-.mono { font-family: "Fragment Mono", monospace; font-feature-settings: "liga" 0, "calt" 0; font-size: 12.5px; }
+.mono, .monospace, .gutter-number, .gutter-sign { font-family: "Fragment Mono", monospace; font-feature-settings: "liga" 0, "calt" 0; font-size: 12.5px; }
 .numeric { font-feature-settings: "tnum"; font-size: 12px; font-weight: 500; }
 .added { color: @add_ink; }
 .removed { color: @del_ink; }
@@ -204,10 +198,9 @@ button.primary {
   color: @accent_ink;
   font-weight: 600;
 }
-button.primary label { color: @accent_ink; }
 button.primary:hover { background-color: @accent_hover; border-color: @accent_hover; }
 button.primary:active { background-color: @accent; }
-button.primary:disabled, button.primary:disabled label {
+button.primary:disabled {
   background-color: @raised_pressed;
   border-color: @border_disabled;
   color: @ink_metadata;
@@ -218,37 +211,26 @@ button.destructive {
   color: @del_ink;
   border-color: @del_rim;
 }
-button.destructive label { color: @del_ink; }
 button.destructive:hover { background-color: @del_fill; }
-button.destructive:disabled, button.destructive:disabled label {
+button.destructive:disabled {
   color: @ink_metadata;
   border-color: @border_disabled;
 }
 
 /* Ghost: no fill, rim or shadow at rest; hover takes the hover fill. */
-button.quiet, button.icon-button {
+button.quiet, button.icon-button, menubutton.icon-button > button {
   border-color: transparent;
   background-color: transparent;
   box-shadow: none;
 }
-button.quiet:hover, button.icon-button:hover { background-color: @hover_fill; }
+button.quiet:hover, button.icon-button:hover, menubutton.icon-button > button:hover { background-color: @hover_fill; }
 button.quiet:active, button.icon-button:active { background-color: @selected_fill; }
 button.quiet:disabled, button.icon-button:disabled { background-color: transparent; }
 button.destructive-quiet, button.destructive-quiet label { color: @del_ink; }
 button.destructive-quiet:hover { background-color: @del_fill; }
 button.destructive-quiet:disabled, button.destructive-quiet:disabled label { color: @ink_metadata; }
-button.icon-button { min-width: 32px; min-height: 32px; padding: 0; color: @ink_secondary; }
-button.icon-button:hover { color: @ink_strong; }
-menubutton.icon-button > button {
-  min-width: 32px;
-  min-height: 32px;
-  padding: 0;
-  border-color: transparent;
-  background-color: transparent;
-  box-shadow: none;
-  color: @ink_secondary;
-}
-menubutton.icon-button > button:hover { background-color: @hover_fill; color: @ink_strong; }
+button.icon-button, menubutton.icon-button > button { min-width: 32px; min-height: 32px; padding: 0; color: @ink_secondary; }
+button.icon-button:hover, menubutton.icon-button > button:hover { color: @ink_strong; }
 /* The accent as a detail: the header icons and the new-Objective sign. */
 .lade-header menubutton.icon-button > button,
 .rail button.icon-button { color: @accent; }
@@ -279,17 +261,8 @@ entry > image { color: @ink_metadata; }
 entry > text > placeholder, spinbutton > text > placeholder,
 entry:focus-within > text > placeholder { color: @ink_metadata; opacity: 1; }
 
-dropdown > button, dropdown > .dropdown, menubutton > button {
-  border: 1px solid @rim;
-  border-top-color: @rim_raised;
-  border-radius: 8px;
-  background-color: @raised;
-  box-shadow: 0 1px 2px @shadow_soft;
-}
-dropdown > button:hover, menubutton > button:hover { background-color: @raised_hover; }
 columnview > header > button { border-color: transparent; border-radius: 0; background-color: transparent; box-shadow: none; }
 columnview > header > button:hover { background-color: @hover_fill; }
-dropdown > button stack { background-color: transparent; }
 
 checkbutton check {
   border: 1px solid @control_edge;
@@ -347,7 +320,6 @@ button.disclosure-toggle image.disclosure-chevron {
 }
 button.disclosure-toggle:checked { background-color: transparent; }
 button.disclosure-toggle:checked:hover { background-color: @hover_fill; }
-button.list-action-button label { font-weight: 500; }
 .list-action-reason { padding-bottom: 4px; }
 separator.list-separator {
   min-height: 1px;
@@ -396,10 +368,8 @@ label.text-placeholder { color: @ink_metadata; padding: 8px 10px; margin: 1px; }
   min-height: 52px;
   padding: 0 12px 0 16px;
 }
-.brand { min-width: 0; }
 .brand .mark { color: @accent; }
 .compact .lade-header { padding: 0 8px; }
-.connection { font-size: 12px; }
 
 /* Search: a raised card like the Activity composer; focus lights its rim. */
 .search {
@@ -431,7 +401,6 @@ label.text-placeholder { color: @ink_metadata; padding: 8px 10px; margin: 1px; }
 }
 .search dropdown > button:hover { background-color: @hover_fill; color: @ink_strong; }
 .search dropdown > button:focus:focus-visible { outline: none; box-shadow: inset 0 0 0 2px @focus_ring; }
-.search-results > contents { padding: 12px; }
 .search-popover > contents { padding: 6px; }
 .result-row { padding: 6px 8px; border-radius: 6px; }
 .header-menu button.menu-item { padding: 6px 10px; border-radius: 6px; }
@@ -470,13 +439,11 @@ label.text-placeholder { color: @ink_metadata; padding: 8px 10px; margin: 1px; }
 .rail .group-heading { margin-bottom: 2px; }
 .rail .archive > button.disclosure-toggle { margin-left: 0; }
 .rail .archive > button.disclosure-toggle label { font-size: 12px; color: @ink_metadata; }
-.rail button.icon-button { min-width: 26px; min-height: 26px; }
+/* 32 by 32 with its one-pixel border. */
+.rail button.icon-button { min-width: 30px; min-height: 30px; }
 .rail button.icon-button:focus:focus-visible {
   outline: none;
   box-shadow: inset 0 0 0 2px @focus_ring;
-}
-list.objective-list, list.file-list, list.tree-list, list.plain-list, list.transcript {
-  background-color: transparent;
 }
 .objective-list > row {
   border-radius: 8px;
@@ -505,13 +472,11 @@ list.objective-list, list.file-list, list.tree-list, list.plain-list, list.trans
 /* ---------------------------------------------------------------- work area */
 
 .centre-page { padding: 28px 32px 24px 32px; }
-.breadcrumb-current { font-size: 12px; font-weight: 500; }
 
 .journey { font-size: 12px; font-weight: 500; }
 
 .basis-selector > button { min-width: 220px; }
 .narrow .basis-selector > button { min-width: 0; }
-.version-line { padding: 0; }
 
 .file-list > row {
   border-radius: 6px;
@@ -522,8 +487,6 @@ list.objective-list, list.file-list, list.tree-list, list.plain-list, list.trans
 .tree-list > row { border-radius: 6px; padding: 5px 10px; margin: 0 0 2px 0; }
 .file-status { color: @ink_metadata; font-weight: 600; min-width: 12px; }
 .file-name { font-size: 13px; font-weight: 500; }
-.file-row .numeric { font-size: 12px; }
-.file-directory { font-size: 12px; }
 
 .viewer-toolbar { padding: 0 0 8px 0; }
 .viewer-path { font-weight: 500; }
@@ -557,55 +520,33 @@ list.objective-list, list.file-list, list.tree-list, list.plain-list, list.trans
   box-shadow: 0 1px 2px @shadow_soft;
   color: @accent;
 }
-.segmented button:checked label { color: @accent; }
 .segmented button:focus:focus-visible { outline-offset: -2px; }
 
-textview.code-view, textview.code-view > text {
+textview.code-view, textview.code-view > text,
+textview.terminal-view, textview.terminal-view > text {
   background-color: @surface;
   color: @ink_primary;
-  font-family: "Fragment Mono", monospace;
-  font-feature-settings: "liga" 0, "calt" 0;
-  font-size: 12.5px;
 }
 textview.code-view border.left, textview.code-view gutter {
   background-color: @surface;
   color: @ink_metadata;
 }
-.gutter-number, .gutter-sign { font-family: "Fragment Mono", monospace; font-feature-settings: "liga" 0, "calt" 0; font-size: 12.5px; }
 .gutter-number { color: @ink_metadata; }
 
 
 /* ---------------------------------------------------------------- inspector */
 
-notebook.inspector-pages, notebook.inspector-pages > stack { background-color: transparent; border: none; }
-notebook.inspector-pages.sheet { background-color: @surface; }
 .inspector-page { padding: 16px 20px 32px 20px; }
 .field-key { min-width: 88px; }
 image.info-sign { color: @ink_metadata; }
 .evidence-row { padding: 10px 0; }
 .output { margin-top: 4px; }
 
-.draft-reference { font-weight: 500; }
 .draft-footer button.destructive-quiet { margin-right: -12px; }
 .check-presets > flowboxchild { padding: 0; }
 .excerpt { color: @ink_secondary; }
 .save-state.save-failed { color: @del_ink; font-weight: 600; }
 .save-state.save-warning { color: @warn_ink; font-weight: 600; }
-
-.error-box {
-  background-color: @del_fill;
-  border: 1px solid @del_rim;
-  color: @del_ink;
-  border-radius: 10px;
-  padding: 8px 12px;
-}
-.warning-box {
-  background-color: @warn_fill;
-  border: 1px solid @warn_rim;
-  color: @warn_ink;
-  border-radius: 10px;
-  padding: 8px 12px;
-}
 
 
 /* ---------------------------------------------------------------- activity */
@@ -618,7 +559,6 @@ image.info-sign { color: @ink_metadata; }
   border-radius: 12px;
   background-color: transparent;
 }
-.transcript > row.activity-item:hover { background-color: transparent; }
 /* Where the transcript is scrolled past an edge, a rim marks that edge, so an item cut by it does
    not read as overlapping the controls above or the composer below. */
 scrolledwindow.transcript-scroll > undershoot.top { box-shadow: inset 0 1px @rim; }
@@ -664,17 +604,10 @@ window.lade-dialog {
 .dialog-footer { padding: 4px 24px 24px 24px; }
 .field-label { font-size: 13px; font-weight: 500; color: @ink_secondary; }
 .confirm-item { padding: 8px 0; }
-.limited-error > .error-box { margin-top: 4px; }
+.limited-error > .inline-message { margin-top: 4px; }
 
 
 /* ---------------------------------------------------------------- terminal */
 
 .terminal-pane { padding: 28px 32px; }
 .compact .terminal-pane { padding: 16px; }
-textview.terminal-view, textview.terminal-view > text {
-  background-color: @surface;
-  color: @ink_primary;
-  font-family: "Fragment Mono", monospace;
-  font-feature-settings: "liga" 0, "calt" 0;
-  font-size: 12.5px;
-}

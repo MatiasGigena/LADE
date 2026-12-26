@@ -1,7 +1,8 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, ExitStatus};
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use super::sweep::{PidRecord, kill_record, record_sandbox};
@@ -29,14 +30,14 @@ pub(crate) struct ChildStdio {
 /// cgroup leaf and its pidfile.
 ///
 /// Teardown policy, shared by every owner: kill the namespace init and the outer process, wait up
-/// to [`KILL_WAIT`] for the reap, and retry up to [`KILL_ATTEMPTS`] times. The cgroup leaf is then
-/// released (which kills whatever is still in it). The pidfile is removed once the child is
-/// reaped; when it is not, the pidfile stays for the startup sweep and the loss is logged. Dropping
-/// the last handle tears the sandbox down the same way.
+/// to [`KILL_WAIT`] for both to end, and retry up to [`KILL_ATTEMPTS`] times. The init is killed even
+/// when the outer process has already exited: one that died before bwrap armed the init's
+/// parent-death signal leaves the init running. The cgroup leaf is then released (which kills
+/// whatever is still in it). The pidfile is removed once both ended; when they did not, the pidfile
+/// stays for the startup sweep and the loss is logged. Dropping the last handle tears the sandbox
+/// down the same way.
 pub(crate) struct SandboxedChild {
     child: Mutex<Child>,
-    status: Mutex<Option<ExitStatus>>,
-    exited: Condvar,
     init: Mutex<Option<PidRecord>>,
     leaf: Mutex<Option<CgroupLeaf>>,
     pidfile: PathBuf,
@@ -60,8 +61,6 @@ impl SandboxedChild {
         let pid = child.id();
         let this = Self {
             child: Mutex::new(child),
-            status: Mutex::new(None),
-            exited: Condvar::new(),
             init: Mutex::new(None),
             leaf: Mutex::new(None),
             pidfile,
@@ -82,18 +81,8 @@ impl SandboxedChild {
         &self.pidfile
     }
 
-    pub(crate) fn namespace_init(&self) -> Option<u32> {
-        lock(&self.init).map(|record| record.pid)
-    }
-
     pub(crate) fn poll_exit(&self) -> Option<ExitStatus> {
-        if let Some(status) = *lock(&self.status) {
-            return Some(status);
-        }
-        let status = lock(&self.child).try_wait().ok().flatten()?;
-        *lock(&self.status) = Some(status);
-        self.exited.notify_all();
-        Some(status)
+        lock(&self.child).try_wait().ok().flatten()
     }
 
     pub(crate) fn wait_exit(&self, timeout: Duration) -> Option<ExitStatus> {
@@ -106,37 +95,45 @@ impl SandboxedChild {
             if now >= deadline {
                 return None;
             }
-            let guard = lock(&self.status);
-            let _ = self
-                .exited
-                .wait_timeout(guard, POLL.min(deadline - now))
-                .unwrap_or_else(PoisonError::into_inner);
+            thread::sleep(POLL.min(deadline - now));
         }
     }
 
     pub(crate) fn kill(&self) {
-        let mut child = lock(&self.child);
-        if matches!(child.try_wait(), Ok(Some(_))) {
-            return;
-        }
         // The outer process first: killed after the namespace init, bwrap could see the init die
         // and exit with status 137 before the signal reached it.
-        let _ = child.kill();
+        let _ = lock(&self.child).kill();
         if let Some(init) = *lock(&self.init) {
             kill_record(&init);
         }
     }
 
+    /// Waits up to `timeout` for the outer process and the namespace init to end; true when both did.
+    fn wait_gone(&self, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        if self.wait_exit(timeout).is_none() {
+            return false;
+        }
+        let init = *lock(&self.init);
+        while init.is_some_and(|init| init.is_alive()) {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            thread::sleep(POLL);
+        }
+        true
+    }
+
     /// Kills the sandbox and releases its cgroup leaf and pidfile (see the type's teardown
     /// policy). Idempotent; returns the exit status when the child was reaped.
     pub(crate) fn terminate(&self) -> Option<ExitStatus> {
-        let mut status = self.poll_exit();
+        let mut gone = self.wait_gone(Duration::ZERO);
         for _ in 0..KILL_ATTEMPTS {
-            if status.is_some() {
+            if gone {
                 break;
             }
             self.kill();
-            status = self.wait_exit(KILL_WAIT);
+            gone = self.wait_gone(KILL_WAIT);
         }
         if let Some(leaf) = lock(&self.leaf).take()
             && leaf.oom_kills() > 0
@@ -147,15 +144,15 @@ impl SandboxedChild {
                 leaf.path().display()
             );
         }
-        if status.is_some() {
+        if gone {
             let _ = std::fs::remove_file(&self.pidfile);
         } else {
             eprintln!(
-                "laded: sandbox not reaped after {KILL_ATTEMPTS} kills; {} is left for the startup sweep",
+                "laded: sandbox not gone after {KILL_ATTEMPTS} kills; {} is left for the startup sweep",
                 self.pidfile.display()
             );
         }
-        status
+        self.poll_exit()
     }
 }
 
@@ -194,7 +191,7 @@ mod tests {
         assert!(stdio.stdin.is_some() && stdio.stdout.is_some());
         assert!(stdio.stderr.is_none(), "only piped streams are handed over");
         assert_eq!(child.pidfile(), pidfile);
-        let init = child.namespace_init().expect("the init was discovered");
+        let init = lock(&child.init).expect("the init was discovered").pid;
         let recorded = std::fs::read_to_string(&pidfile).expect("pidfile");
         assert!(recorded.contains(&init.to_string()), "{recorded}");
         assert!(child.poll_exit().is_none());
@@ -221,6 +218,24 @@ mod tests {
         assert_eq!(status.code(), Some(3));
         child.kill();
         assert_eq!(child.terminate().and_then(|s| s.code()), Some(3));
+        assert!(!pidfile.exists());
+    }
+
+    #[test]
+    fn teardown_kills_an_init_that_outlived_the_outer_process() {
+        let tmp = TempDir::new("child-orphan");
+        let pidfile = tmp.path().join("sandbox.pid");
+        let (child, stdio) =
+            SandboxedChild::spawn(sandbox("sleep 30 & read -r _"), pidfile.clone(), None)
+                .expect("spawn");
+        let init = lock(&child.init).expect("the init was discovered");
+        drop(stdio.stdin);
+        child
+            .wait_exit(Duration::from_secs(10))
+            .expect("the outer process exited");
+        assert!(init.is_alive(), "nothing has killed the init yet");
+        assert!(child.terminate().is_some());
+        assert!(!init.is_alive());
         assert!(!pidfile.exists());
     }
 

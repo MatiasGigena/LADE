@@ -9,7 +9,8 @@ use gtk4 as gtk;
 
 use super::session;
 use super::widgets::{
-    self, MessageKind, inline_message, label, set_accessible_label, set_focus_key, space, vbox,
+    self, MessageKind, inline_message, label, section, set_accessible_label, set_focus_key, space,
+    vbox,
 };
 use crate::presentation::controller::Controller;
 use crate::presentation::state::model::{
@@ -17,10 +18,12 @@ use crate::presentation::state::model::{
 };
 use crate::presentation::state::store::{Change, InspectorTab};
 
+mod commands;
 mod evidence;
 mod feedback;
 mod overview;
 
+use commands::CommandsDialog;
 use feedback::DraftWidgets;
 
 pub struct Inspector {
@@ -40,7 +43,7 @@ pub struct Inspector {
     last_error: RefCell<Option<String>>,
     check_error: RefCell<Option<String>>,
     check_entry: gtk::Entry,
-    updating: Cell<bool>,
+    commands_dialog: RefCell<Option<Rc<CommandsDialog>>>,
     on_draft_edit: RefCell<Option<Rc<dyn Fn()>>>,
     dialogs: session::DialogHost,
     more_open: Cell<bool>,
@@ -57,12 +60,6 @@ fn page(name: &str) -> (gtk::ScrolledWindow, gtk::Box) {
     (scroll, content)
 }
 
-fn section(title: &str) -> gtk::Box {
-    let section = vbox(space::GROUP);
-    section.append(&widgets::section_title(title));
-    section
-}
-
 fn group_separator() -> gtk::Separator {
     let separator = gtk::Separator::new(gtk::Orientation::Horizontal);
     separator.add_css_class("list-separator");
@@ -72,7 +69,6 @@ fn group_separator() -> gtk::Separator {
 impl Inspector {
     pub fn new(controller: &Rc<Controller>) -> Rc<Self> {
         let pages = gtk::Notebook::new();
-        pages.add_css_class("inspector-pages");
         pages.add_css_class("sheet");
         pages.set_show_tabs(false);
         pages.set_show_border(false);
@@ -121,7 +117,7 @@ impl Inspector {
             last_error: RefCell::new(None),
             check_error: RefCell::new(None),
             check_entry,
-            updating: Cell::new(false),
+            commands_dialog: RefCell::new(None),
             on_draft_edit: RefCell::new(None),
             dialogs: session::DialogHost::default(),
             more_open: Cell::new(false),
@@ -142,13 +138,11 @@ impl Inspector {
                 if let Some(tab) = this.tabs.tabs.get(index as usize) {
                     tab.set_active(true);
                 }
-                if !this.updating.get() {
-                    this.controller.set_inspector_tab(match index {
-                        1 => InspectorTab::Evidence,
-                        2 => InspectorTab::Feedback,
-                        _ => InspectorTab::Overview,
-                    });
-                }
+                this.controller.set_inspector_tab(match index {
+                    1 => InspectorTab::Evidence,
+                    2 => InspectorTab::Feedback,
+                    _ => InspectorTab::Overview,
+                });
             }
         });
         inspector.render_overview();
@@ -182,6 +176,7 @@ impl Inspector {
                 Change::Detail(id) if mine(id) => {
                     (overview, evidence, submit) = (true, true, true);
                     self.render_drafts_refusal();
+                    self.render_addresses();
                 }
                 Change::Drafts(id) if mine(id) => {
                     drafts = true;
@@ -189,25 +184,33 @@ impl Inspector {
                 }
                 Change::DraftStatus(id) => {
                     self.render_draft_status(id);
+                    self.render_addresses();
                     submit = true;
                 }
                 Change::InspectorTab => self.sync_tab(),
+                Change::CommandsSave => {
+                    let dialog = self.commands_dialog.borrow().clone();
+                    if let Some(dialog) = dialog {
+                        let save = self.controller.store.state().commands_save.clone();
+                        dialog.sync(&save);
+                    }
+                }
                 Change::Dialogs => self.dialogs.sync(&self.root, &self.controller),
                 _ => {}
             }
         }
         if overview {
-            widgets::rebuild_preserving_focus(&self.overview.clone(), || self.render_overview());
+            widgets::rebuild_preserving_focus(&self.overview, || self.render_overview());
         }
         if evidence {
-            widgets::rebuild_preserving_focus(&self.evidence.clone(), || self.render_evidence());
+            widgets::rebuild_preserving_focus(&self.evidence, || self.render_evidence());
         }
         if drafts {
             self.reconcile_drafts();
             self.render_drafts_refusal();
         }
         if submit {
-            widgets::rebuild_preserving_focus(&self.submit_box.clone(), || self.render_submit());
+            widgets::rebuild_preserving_focus(&self.submit_box, || self.render_submit());
         }
     }
 
@@ -218,21 +221,19 @@ impl Inspector {
             InspectorTab::Evidence => 1,
             InspectorTab::Feedback => 2,
         };
-        self.updating.set(true);
         self.pages.set_current_page(Some(index));
         self.tabs.tabs[index as usize].set_active(true);
-        self.updating.set(false);
     }
 
     fn report(self: &Rc<Self>, result: Result<(), String>) {
         if Self::keep_error(&self.last_error, result) {
-            widgets::rebuild_preserving_focus(&self.overview.clone(), || self.render_overview());
+            widgets::rebuild_preserving_focus(&self.overview, || self.render_overview());
         }
     }
 
     fn report_check(self: &Rc<Self>, result: Result<(), String>) {
         if Self::keep_error(&self.check_error, result) {
-            widgets::rebuild_preserving_focus(&self.evidence.clone(), || self.render_evidence());
+            widgets::rebuild_preserving_focus(&self.evidence, || self.render_evidence());
         }
     }
 
@@ -259,7 +260,8 @@ impl Inspector {
     fn command_note(&self, objective: &ObjectiveId) -> Option<gtk::Label> {
         let state = self.controller.store.state();
         let note = state
-            .command_note(objective)
+            .command_status
+            .get(objective)
             .filter(|n| n.level == NoticeLevel::Info)?;
         Some(label(&note.message, &["meta"]))
     }

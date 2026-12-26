@@ -1,9 +1,11 @@
-//! Waiting on a child process with a deadline.
+//! Waiting on a child process with a deadline, and killing its process group.
 
 use std::io;
 use std::process::{Child, ExitStatus};
 use std::thread;
 use std::time::{Duration, Instant};
+
+use rustix::process::{Pid, Signal, kill_process_group};
 
 /// How often a deadline wait re-checks a child that has not exited yet. `std` has no timed
 /// wait on a [`Child`], so the wait polls `try_wait` at this interval.
@@ -25,6 +27,13 @@ pub fn wait_until(child: &mut Child, deadline: Instant) -> io::Result<Option<Exi
             return Ok(None);
         }
         thread::sleep(EXIT_POLL.min(deadline - now));
+    }
+}
+
+/// Sends `SIGKILL` to every process in group `pgid`; a group that is already gone is ignored.
+pub(crate) fn kill_group(pgid: u32) {
+    if let Some(group) = i32::try_from(pgid).ok().and_then(Pid::from_raw) {
+        let _ = kill_process_group(group, Signal::KILL);
     }
 }
 

@@ -233,19 +233,26 @@ impl Activity {
         let state = self.controller.store.state();
         let detail = state.selected_detail().cloned();
         let selected = state.ui.selected.is_some();
+        let failure = state.selected_failure().map(str::to_owned);
         drop(state);
         widgets::clear(&self.controls);
         widgets::clear(&self.state_message);
-        fit(&self.state_message);
         widgets::clear(&self.control_refusal);
         widgets::clear(&self.send_refusal);
         widgets::clear(&self.send_area);
-        let line = self.controller.agent_line();
-        let (sentence, details) = match (&detail, line) {
-            (Some(_), Some(line)) => (line.sentence, line.details),
-            (Some(_), None) => ("Loading the agent's state…".to_owned(), None),
-            (None, _) if selected => ("Loading the agent's state…".to_owned(), None),
-            (None, _) => (String::new(), None),
+        if let Some(failure) = &failure {
+            let controller = self.controller.clone();
+            self.state_message
+                .append(&widgets::failed_load(failure, move || {
+                    controller.retry_objective();
+                }));
+        }
+        let (sentence, details) = match self.controller.agent_line() {
+            Some(line) => (line.sentence, line.details),
+            None if selected && failure.is_none() => {
+                ("Loading the agent's state…".to_owned(), None)
+            }
+            None => (String::new(), None),
         };
         self.status.set_visible(!sentence.is_empty());
         self.status.set_text(&sentence);
@@ -262,7 +269,6 @@ impl Activity {
                     None,
                 ));
             }
-            fit(&self.state_message);
             if let Some(control) = Self::relevant_control(detail) {
                 self.controls.append(&self.agent_button(&control));
             }
@@ -289,6 +295,7 @@ impl Activity {
             }
             self.send_area.append(&send);
         }
+        fit(&self.state_message);
         fit(&self.control_refusal);
         fit(&self.send_refusal);
         self.sync_body();

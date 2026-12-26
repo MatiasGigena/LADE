@@ -92,6 +92,7 @@ impl Repository {
         Ok(Worktree { path, admin_dir })
     }
 
+    /// The record of the linked work tree at `path`, a canonical path that may no longer exist.
     pub(crate) fn linked_admin_dir(&self, path: &Path) -> Option<PathBuf> {
         let entries = fs::read_dir(self.common_dir().join("worktrees")).ok()?;
         entries.flatten().map(|e| e.path()).find(|admin| {
@@ -102,30 +103,22 @@ impl Repository {
                 target.file_name().is_some_and(|n| n == ".git")
                     && target
                         .parent()
-                        .and_then(|p| p.canonicalize().ok())
-                        .is_some_and(|p| p == path)
+                        .is_some_and(|p| p == path || p.canonicalize().is_ok_and(|p| p == path))
             })
         })
     }
 
-    /// Removes a linked work tree (only pruning its record when its directory is gone);
-    /// `force` also discards uncommitted changes.
+    /// Removes a linked work tree; `force` also discards uncommitted changes.
     ///
     /// # Errors
     ///
     /// Returns [`GitError::InvalidArgument`] for the main work tree, [`GitError::WorktreeDirty`] when
-    /// it has changes and `force` is not set, or a command error.
+    /// it has changes or submodules and `force` is not set, or a command error.
     pub fn worktree_remove(&self, worktree: &Worktree, force: bool) -> Result<()> {
         if worktree.admin_dir() == self.common_dir() {
             return Err(GitError::InvalidArgument {
                 what: "main worktree",
             });
-        }
-        if !worktree.path().exists() {
-            self.git("worktree-prune")
-                .args(["worktree", "prune"])
-                .run()?;
-            return Ok(());
         }
         restore_gitfile(worktree)?;
         let mut cmd = self.git("worktree-remove").args(["worktree", "remove"]);
@@ -135,7 +128,10 @@ impl Repository {
         let out = cmd.arg(worktree.path()).output()?;
         if out.status.success() {
             Ok(())
-        } else if out.stderr.contains("modified or untracked files") {
+        } else if ["modified or untracked files", "containing submodules"]
+            .iter()
+            .any(|refusal| out.stderr.contains(refusal))
+        {
             Err(GitError::WorktreeDirty)
         } else {
             Err(GitError::Failed {
@@ -144,6 +140,21 @@ impl Repository {
                 stderr: out.stderr,
             })
         }
+    }
+
+    /// Removes the record of the linked work tree at `path`, whose directory is gone. Unlike
+    /// `git worktree prune` it leaves the records of the developer's own missing work trees.
+    ///
+    /// # Errors
+    ///
+    /// Returns a command error when no work tree is recorded at `path` or its record cannot be
+    /// removed.
+    pub fn worktree_forget(&self, path: &Path) -> Result<()> {
+        self.git("worktree-forget")
+            .args(["worktree", "remove"])
+            .arg(path)
+            .run()
+            .map(drop)
     }
 
     /// Points a linked work tree's `HEAD` at `branch` and resets its index to `commit` after

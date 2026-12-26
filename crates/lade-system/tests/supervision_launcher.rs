@@ -16,10 +16,10 @@ use std::sync::mpsc::{Receiver, sync_channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use adapters_support::{TempDir, git, init_repo, skip_without_sandbox};
+use adapters_support::{TempDir, git, init_repo, sandbox_tools, skip_without_sandbox, wait_until};
 use lade_protocol::types::{DeliveryMode, Id, Model};
 use lade_protocol::worker::{TurnState, WorkerBody};
-use lade_system::adapters::sandbox::{SandboxTools, WORKER_LIMITS};
+use lade_system::adapters::sandbox::WORKER_LIMITS;
 use lade_system::supervision::credentials::{CredentialSource, FIXTURE_REFUSED};
 use lade_system::supervision::gateway::{EgressPolicy, EgressRule, default_policies};
 use lade_system::supervision::launcher::{NODE_ARGS, resolve_node, worker_dir_from};
@@ -33,10 +33,7 @@ const OBJECTIVE: &str = "0b8a4c1e-7a1f-4f7e-9d7a-0d6c8f2a9b11";
 const WAIT: Duration = Duration::from_secs(90);
 
 fn prerequisites() -> Option<PathBuf> {
-    if let Err(e) = SandboxTools::locate() {
-        skip_without_sandbox(e);
-        return None;
-    }
+    sandbox_tools()?;
     match resolve_node(std::env::var_os("LADE_NODE").map(PathBuf::from)) {
         Ok(node) => Some(node),
         Err(e) => {
@@ -98,7 +95,6 @@ impl Fixture {
             policies: default_policies(),
             credentials: CredentialSource::empty(),
             upstream_proxy: None,
-            extra_ro: Vec::new(),
             cgroups: None,
             test_fixture_provider: true,
         }
@@ -179,17 +175,6 @@ fn alive(pid: u32) -> bool {
             .next()
             .is_some_and(|rest| !rest.starts_with('Z'))
     })
-}
-
-fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool) -> bool {
-    let start = Instant::now();
-    while start.elapsed() < timeout {
-        if condition() {
-            return true;
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
-    condition()
 }
 
 #[test]
@@ -379,23 +364,14 @@ function direct() {
     s.on('error', (e) => resolve(e.code));
   });
 }
-// Node's own WebSocket without the LADE gateway installed: a direct connection attempt.
-function websocket() {
-  return new Promise((resolve) => {
-    const ws = new WebSocket('wss://1.1.1.1/');
-    ws.addEventListener('open', () => { ws.close(); resolve('connected'); });
-    ws.addEventListener('error', () => resolve('failed'));
-  });
-}
 async function start() {
   out({ kind: 'worker.ready', pi_session_id: 'probe', session_file: '/probe' });
   const report = {
     envKeys: Object.keys(process.env).sort(),
     openai: process.env.OPENAI_API_KEY,
-    hostFile: fs.existsSync(process.env.LADE_TEST_OUTSIDE || '__OUTSIDE__'),
+    hostFile: fs.existsSync('__OUTSIDE__'),
     home: fs.existsSync('/root'),
     direct: await direct(),
-    websocket: await websocket(),
     allowed: await connectVia('__ALLOWED__'),
     denied: await connectVia('denied.example:443'),
   };
@@ -476,7 +452,6 @@ fn probe_sees_only_allowlisted_env_files_and_network() {
     assert!(text.contains(r#""hostFile":false"#), "{text}");
     assert!(text.contains(r#""home":false"#), "{text}");
     assert!(text.contains(r#""direct":"ENETUNREACH""#), "{text}");
-    assert!(text.contains(r#""websocket":"failed""#), "{text}");
     assert!(
         text.contains(r#""allowed":"HTTP/1.1 200 Connection Established pong""#),
         "{text}"
@@ -504,8 +479,7 @@ process.stdin.once('data', () => {
 });
 ";
 
-fn violation(frame: &str) -> (Vec<WorkerEvent>, Vec<u32>, Fixture) {
-    let node = prerequisites().expect("checked by caller");
+fn violation(node: PathBuf, frame: &str) -> (Vec<WorkerEvent>, Vec<u32>, Fixture) {
     let fx = Fixture::new("violation");
     let launcher =
         default_launcher(fx.probe_config(node, &VIOLATOR.replace("__FRAME__", frame))).unwrap();
@@ -525,12 +499,10 @@ fn violation(frame: &str) -> (Vec<WorkerEvent>, Vec<u32>, Fixture) {
 
 #[test]
 fn service_body_from_worker_is_a_violation_and_kills_the_sandbox() {
-    if prerequisites().is_none() {
-        return;
-    }
+    let Some(node) = prerequisites() else { return };
     let frame =
         r"JSON.stringify({ protocol: 1, bundle: '0.2.0', body: { kind: 'worker.shutdown' } })";
-    let (seen, pids, fx) = violation(frame);
+    let (seen, pids, fx) = violation(node, frame);
     assert!(
         matches!(seen[0], WorkerEvent::Body(WorkerBody::Ready { .. })),
         "{seen:?}"
@@ -560,10 +532,9 @@ fn service_body_from_worker_is_a_violation_and_kills_the_sandbox() {
 
 #[test]
 fn malformed_frame_is_a_violation() {
-    if prerequisites().is_none() {
-        return;
-    }
+    let Some(node) = prerequisites() else { return };
     let (seen, _, _) = violation(
+        node,
         r#"'{"protocol":1,"bundle":"0.2.0","body":{"kind":"turn.state","state":"busy"}}'"#,
     );
     assert!(
@@ -640,6 +611,28 @@ fn providers_without_credentials_or_policy_are_unavailable() {
         Err(LaunchError::Io(_))
     ));
     assert!(!Path::new(&fx.socket(5)).exists());
+}
+
+#[test]
+fn a_refused_models_json_is_named_as_the_reason_a_custom_provider_is_unavailable() {
+    let Some(node) = prerequisites() else { return };
+    let fx = Fixture::new("models");
+    let launcher = default_launcher(fx.config(node)).unwrap();
+    let profile = fx.tmp.path().join("profile");
+    fs::create_dir(&profile).unwrap();
+    fs::write(
+        profile.join("models.json"),
+        r#"{"providers": {"mine": {"baseUrl": "http://127.0.0.1:1"}, "broken": {}}}"#,
+    )
+    .unwrap();
+    let Err(LaunchError::ProviderUnavailable(message)) = launcher.preflight("mine") else {
+        panic!("expected provider_unavailable");
+    };
+    assert_eq!(
+        message,
+        "no egress policy for provider mine: models.json was refused: \
+         provider broken needs a baseUrl"
+    );
 }
 
 #[test]

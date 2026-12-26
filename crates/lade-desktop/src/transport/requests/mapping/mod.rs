@@ -11,7 +11,7 @@ use super::{
     ACTIVITY_PAGE, Context, SEARCH_LIMIT, candidate, drafts_page, inputs_page, limit, read_limit,
     selector, start_point,
 };
-use crate::presentation::controller::intents::{Intent, StopReason};
+use crate::presentation::controller::intents::Intent;
 use crate::presentation::state::model::{ActionSurface, ObjectiveId};
 use crate::transport::agent_session;
 use crate::transport::convert::{self, Invalid, id, to_basis, to_path};
@@ -42,6 +42,10 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
     let command = |objective_id: &ObjectiveId, surface| {
         Context::command(label, Some(objective_id), Some(surface))
     };
+    let terminal = |objective_id: &ObjectiveId| Context::Terminal {
+        label,
+        objective_id: objective_id.clone(),
+    };
     let mapped = match intent {
         I::RetryConnection => return Ok(None),
         // A request about the workspace, the service and its settings, models or profile resources.
@@ -62,7 +66,7 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
         } => (
             Request::Search(wire::SearchQuery {
                 workspace_id: id(workspace_id.as_str(), "workspace id")?,
-                scope: convert::to_scope(*scope),
+                scope: *scope,
                 query: query.clone(),
                 limit: limit(SEARCH_LIMIT)?,
                 objective_id: objective_id
@@ -74,7 +78,6 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
             Context::Search {
                 scope: *scope,
                 query: query.clone(),
-                objective_id: objective_id.clone(),
                 basis: basis.clone(),
             },
         ),
@@ -105,13 +108,15 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
             }),
             Context::command(label, None, None),
         ),
-        I::StopService { reason } => (
-            Request::ServiceStop(wire::ServiceStopCommand {
-                reason: match reason {
-                    StopReason::Exit => wire::StopReason::Exit,
-                    StopReason::Logout => wire::StopReason::Logout,
-                },
+        I::SaveVerificationCommands { commands } => (
+            Request::SettingsUpdate(wire::SettingsUpdateCommand {
+                default_model: None,
+                verification_commands: Some(commands.clone()),
             }),
+            Context::VerificationCommands(commands.clone()),
+        ),
+        I::StopService { reason } => (
+            Request::ServiceStop(wire::ServiceStopCommand { reason: *reason }),
             Context::Stop,
         ),
         I::LoadModels { provider } => (
@@ -189,11 +194,17 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
                 objective_id: id(objective_id.as_str(), "objective id")?,
                 basis: to_basis(basis)?,
                 path: to_path(path)?,
-                side: convert::to_side(*side),
+                side: *side,
                 offset: Counter::new(*offset),
                 limit: read_limit()?,
             }),
-            Context::File(objective_id.clone(), basis.clone(), path.clone(), *side),
+            Context::File(
+                objective_id.clone(),
+                basis.clone(),
+                path.clone(),
+                *side,
+                *offset,
+            ),
         ),
         I::LoadDrafts { objective_id } => (
             drafts_page(objective_id, None)?,
@@ -248,7 +259,7 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
             Request::MessageSend(wire::MessageSendCommand {
                 objective_id: id(objective_id.as_str(), "objective id")?,
                 text: text.clone(),
-                mode: convert::to_delivery_mode(*mode),
+                mode: *mode,
             }),
             command(objective_id, S::Send),
         ),
@@ -300,6 +311,21 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
                 surface: Some(S::Drafts),
             },
         ),
+        I::RetargetDraft {
+            objective_id,
+            draft_id,
+            expected_revision,
+            destination_session_id,
+            association_revision,
+        } => (
+            Request::DraftRetarget(wire::DraftRetargetCommand {
+                draft_id: id(draft_id.as_str(), "draft id")?,
+                expected_revision: Counter::new(*expected_revision),
+                destination_session_id: id(destination_session_id.as_str(), "session id")?,
+                association_revision: Counter::new(*association_revision),
+            }),
+            command(objective_id, S::Drafts),
+        ),
         I::DeleteDraft {
             draft_id,
             expected_revision,
@@ -319,7 +345,6 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
             association_revision,
             drafts,
             mode,
-            note,
         } => (
             Request::FeedbackSubmit(wire::FeedbackSubmitCommand {
                 objective_id: id(objective_id.as_str(), "objective id")?,
@@ -334,8 +359,8 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
                         })
                     })
                     .collect::<Result<_, Invalid>>()?,
-                mode: convert::to_delivery_mode(*mode),
-                note: note.clone(),
+                mode: *mode,
+                note: None,
             }),
             Context::Command {
                 label,
@@ -411,10 +436,7 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
                 cols: Counter::new(u64::from(*cols)),
                 rows: Counter::new(u64::from(*rows)),
             }),
-            Context::Terminal {
-                label,
-                objective_id: objective_id.clone(),
-            },
+            terminal(objective_id),
         ),
         I::TerminalInput {
             objective_id,
@@ -425,10 +447,7 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
                 terminal_id: id(terminal_id, "terminal id")?,
                 data: data.clone(),
             }),
-            Context::Terminal {
-                label,
-                objective_id: objective_id.clone(),
-            },
+            terminal(objective_id),
         ),
         I::ResizeTerminal {
             objective_id,
@@ -441,10 +460,7 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
                 cols: Counter::new(u64::from(*cols)),
                 rows: Counter::new(u64::from(*rows)),
             }),
-            Context::Terminal {
-                label,
-                objective_id: objective_id.clone(),
-            },
+            terminal(objective_id),
         ),
         I::CloseTerminal {
             objective_id,
@@ -453,10 +469,7 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
             Request::TerminalClose(wire::TerminalSelector {
                 terminal_id: id(terminal_id, "terminal id")?,
             }),
-            Context::Terminal {
-                label,
-                objective_id: objective_id.clone(),
-            },
+            terminal(objective_id),
         ),
         // A command on an Objective's pi session or one of its dialogs.
         I::LoadSessionTree { objective_id } => (
@@ -481,7 +494,7 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
             Request::SessionFork(wire::SessionForkCommand {
                 objective_id: id(objective_id.as_str(), "objective id")?,
                 entry_id: bounded_text(entry_id, "the entry id")?,
-                position: agent_session::to_fork(*position),
+                position: *position,
             }),
             command(objective_id, S::Session),
         ),

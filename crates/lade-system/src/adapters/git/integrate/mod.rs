@@ -1,9 +1,13 @@
+use std::collections::HashSet;
+use std::ffi::OsStr;
 use std::fs;
+use std::io;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use super::{
-    ChangeStatus, CommitSpec, GitError, GitId, InProgress, MIN_MERGE_TREE_VERSION, RepoPath,
-    Repository, Result, TargetBusyReason, Worktree, validate_branch_name,
+    ChangeStatus, ChangedFile, CommitSpec, Diagnostics, GitError, GitId, MIN_MERGE_TREE_VERSION,
+    RepoPath, Repository, Result, TargetBusyReason, Worktree, validate_branch_name,
 };
 use crate::fault;
 
@@ -18,8 +22,7 @@ pub struct CheckoutInfo {
     pub path: PathBuf,
     pub worktree: Option<Worktree>,
     pub dirty: bool,
-    pub untracked: bool,
-    pub in_progress: Vec<InProgress>,
+    pub in_progress: bool,
     pub index_locked: bool,
 }
 
@@ -39,12 +42,6 @@ pub struct SquashRequest {
     pub timestamp: Option<i64>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SquashOutcome {
-    pub commit: GitId,
-    pub updated_worktree: Option<PathBuf>,
-}
-
 impl Repository {
     /// Merges `candidate` into `target` without touching any work tree, reporting either the
     /// clean result tree or the conflicting paths.
@@ -55,9 +52,9 @@ impl Repository {
     /// --write-tree`, a command error when it fails, or [`GitError::Parse`] when its output is
     /// malformed.
     pub fn merge_tree(&self, target: &GitId, candidate: &GitId) -> Result<MergeOutcome> {
-        if self.git_version() < MIN_MERGE_TREE_VERSION {
+        if self.version < MIN_MERGE_TREE_VERSION {
             return Err(GitError::UnsupportedVersion {
-                found: self.git_version(),
+                found: self.version,
                 required: MIN_MERGE_TREE_VERSION,
             });
         }
@@ -86,17 +83,15 @@ impl Repository {
         if code == Some(0) {
             return Ok(MergeOutcome::Clean { tree });
         }
-        let mut paths = Vec::new();
-        for field in fields.take_while(|f| !f.is_empty()) {
-            let path = RepoPath::from_git("merge-tree", field)?;
-            if !paths.contains(&path) {
-                paths.push(path);
-            }
-        }
+        let paths = fields
+            .take_while(|f| !f.is_empty())
+            .map(|f| RepoPath::from_git("merge-tree", f))
+            .collect::<Result<_>>()?;
         Ok(MergeOutcome::Conflict { tree, paths })
     }
 
-    /// Where `branch` points and which work trees have it checked out, with their state.
+    /// Where `branch` points and which work trees have it checked out, or go back to it after a
+    /// rebase or bisect in progress, with their state.
     ///
     /// # Errors
     ///
@@ -109,7 +104,8 @@ impl Repository {
         let entries = self.worktree_entries()?;
         let mut checkouts = Vec::new();
         for (index, entry) in entries.iter().enumerate() {
-            if entry.bare || entry.branch.as_deref() != Some(refname.as_bytes()) {
+            let on_branch = entry.branch.as_deref() == Some(refname.as_bytes());
+            if entry.bare {
                 continue;
             }
             let worktree = match entry.path.canonicalize() {
@@ -126,18 +122,24 @@ impl Repository {
                 }
                 _ => None,
             };
+            if !on_branch
+                && !worktree
+                    .as_ref()
+                    .is_some_and(|wt| returns_to(wt.admin_dir(), branch))
+            {
+                continue;
+            }
             let mut info = CheckoutInfo {
                 path: entry.path.clone(),
                 worktree: worktree.clone(),
                 dirty: false,
-                untracked: false,
-                in_progress: Vec::new(),
+                in_progress: false,
                 index_locked: false,
             };
             if let Some(wt) = &worktree {
                 info.in_progress = in_progress(wt.admin_dir());
                 info.index_locked = wt.admin_dir().join("index.lock").exists();
-                (info.dirty, info.untracked) = worktree_status(wt)?;
+                info.dirty = has_tracked_changes(wt)?;
             }
             checkouts.push(info);
         }
@@ -148,8 +150,8 @@ impl Repository {
         })
     }
 
-    /// Squash-commits the candidate tree onto the target branch and updates the one work tree
-    /// that has it checked out.
+    /// Squash-commits the candidate tree onto the target branch, updates the one work tree
+    /// that has it checked out, and returns the new commit.
     ///
     /// # Errors
     ///
@@ -157,7 +159,7 @@ impl Repository {
     /// [`GitError::TargetBusy`], [`GitError::TargetDirty`] or [`GitError::TargetUntracked`] when the
     /// checked-out work tree cannot take the update, [`GitError::CheckoutFailed`] (with whether the ref
     /// was moved back) when updating it fails after the ref moved, or a command error.
-    pub fn integrate_squash(&self, request: &SquashRequest) -> Result<SquashOutcome> {
+    pub fn integrate_squash(&self, request: &SquashRequest) -> Result<GitId> {
         let state = self.target_checkout_state(&request.target_branch)?;
         let refname = format!("refs/heads/{}", request.target_branch);
         if state.commit.as_ref() != Some(&request.expected_target) {
@@ -165,16 +167,13 @@ impl Repository {
                 current: state.commit,
             });
         }
-        let worktree = match state.checkouts.as_slice() {
-            [] => None,
-            [only] => Some(checked_out_worktree(only)?),
-            [first, ..] => {
-                return Err(GitError::TargetBusy {
-                    worktree: first.path.clone(),
-                    reason: TargetBusyReason::MultipleCheckouts,
-                });
-            }
-        };
+        let checkout = only_checkout(&state)?;
+        let worktree = checkout.map(idle_worktree).transpose()?;
+        if let Some(info) = checkout.filter(|info| info.dirty) {
+            return Err(GitError::TargetDirty {
+                worktree: info.path.clone(),
+            });
+        }
         if let Some(worktree) = &worktree {
             self.preflight_checkout(worktree, request)?;
         }
@@ -191,10 +190,7 @@ impl Repository {
             })?;
         fault::point("integrate.ref_moved");
         let Some(worktree) = worktree else {
-            return Ok(SquashOutcome {
-                commit,
-                updated_worktree: None,
-            });
+            return Ok(commit);
         };
         let checkout = worktree
             .git("read-tree")
@@ -207,10 +203,7 @@ impl Repository {
             ])
             .output();
         match checkout {
-            Ok(out) if out.status.success() => Ok(SquashOutcome {
-                commit,
-                updated_worktree: Some(worktree.path().to_path_buf()),
-            }),
+            Ok(out) if out.status.success() => Ok(commit),
             failed => {
                 let reverted = self
                     .update_ref_cas(&refname, &request.expected_target, Some(&commit))
@@ -233,52 +226,33 @@ impl Repository {
     /// # Errors
     ///
     /// Returns [`GitError::TargetMoved`] when `branch` is not at `commit`,
-    /// [`GitError::TargetBusy`] or [`GitError::TargetWorktreeUnavailable`] when the work tree cannot be
-    /// updated, [`GitError::CheckoutFailed`] when `git read-tree` fails, or a command error.
+    /// [`GitError::TargetBusy`], [`GitError::TargetUntracked`] or
+    /// [`GitError::TargetWorktreeUnavailable`] when the work tree cannot be updated,
+    /// [`GitError::CheckoutFailed`] when `git read-tree` fails, or a command error.
     pub fn finish_integration_checkout(
         &self,
         branch: &str,
         expected_target: &GitId,
         commit: &GitId,
-    ) -> Result<Option<PathBuf>> {
+    ) -> Result<()> {
         let state = self.target_checkout_state(branch)?;
         if state.commit.as_ref() != Some(commit) {
             return Err(GitError::TargetMoved {
                 current: state.commit,
             });
         }
-        let info = match state.checkouts.as_slice() {
-            [] => return Ok(None),
-            [only] => only,
-            [first, ..] => {
-                return Err(GitError::TargetBusy {
-                    worktree: first.path.clone(),
-                    reason: TargetBusyReason::MultipleCheckouts,
-                });
-            }
+        let Some(info) = only_checkout(&state)? else {
+            return Ok(());
         };
-        let worktree =
-            info.worktree
-                .clone()
-                .ok_or_else(|| GitError::TargetWorktreeUnavailable {
-                    worktree: info.path.clone(),
-                })?;
-        if !info.in_progress.is_empty() || info.index_locked {
-            return Err(GitError::TargetBusy {
-                worktree: info.path.clone(),
-                reason: if info.index_locked {
-                    TargetBusyReason::IndexLocked
-                } else {
-                    TargetBusyReason::InProgress(info.in_progress.clone())
-                },
-            });
-        }
+        // A checkout that is still behind the moved ref looks dirty, so that is not refused here.
+        let worktree = idle_worktree(info)?;
+        self.refuse_untracked_collisions(&worktree, expected_target, commit)?;
         let out = worktree
             .git("read-tree")
             .args(["read-tree", "-m", "-u", expected_target.hex(), commit.hex()])
             .output()?;
         if out.status.success() {
-            Ok(Some(worktree.path().to_path_buf()))
+            Ok(())
         } else {
             Err(GitError::CheckoutFailed {
                 worktree: worktree.path().to_path_buf(),
@@ -291,6 +265,11 @@ impl Repository {
 
 impl Repository {
     fn preflight_checkout(&self, worktree: &Worktree, request: &SquashRequest) -> Result<()> {
+        self.refuse_untracked_collisions(
+            worktree,
+            &request.expected_target,
+            &request.candidate_tree,
+        )?;
         let out = worktree
             .git("read-tree-preflight")
             .args([
@@ -305,28 +284,108 @@ impl Repository {
         if out.status.success() {
             return Ok(());
         }
-        let mut paths = Vec::new();
-        for file in self.diff_numstat(&request.expected_target, &request.candidate_tree)? {
-            let adds = matches!(
-                file.status,
-                ChangeStatus::Added | ChangeStatus::Renamed { .. } | ChangeStatus::Copied { .. }
-            );
-            let on_disk = worktree.path().join(file.path.as_os_str());
-            if adds && fs::symlink_metadata(&on_disk).is_ok() && paths.len() < MAX_REPORTED_PATHS {
-                paths.push(file.path);
-            }
-        }
         Err(GitError::TargetUntracked {
             worktree: worktree.path().to_path_buf(),
-            paths,
+            paths: Vec::new(),
             stderr: out.stderr,
+        })
+    }
+
+    /// Refuses an update of `worktree` from tree `old` to `new` that would replace files its
+    /// index does not track. `git read-tree` itself silently overwrites the ignored ones.
+    fn refuse_untracked_collisions(
+        &self,
+        worktree: &Worktree,
+        old: &GitId,
+        new: &GitId,
+    ) -> Result<()> {
+        let mut occupied = Vec::new();
+        for file in self.diff_numstat(old, new)? {
+            if matches!(
+                file.status,
+                ChangeStatus::Added | ChangeStatus::Renamed { .. } | ChangeStatus::TypeChanged
+            ) {
+                files_in_the_way(worktree.path(), &file, &mut occupied)?;
+            }
+        }
+        if occupied.is_empty() {
+            return Ok(());
+        }
+        let index = worktree
+            .git("ls-files")
+            .read_only()
+            .args(["ls-files", "-z"])
+            .run()?;
+        let tracked: HashSet<&[u8]> = index.split(|b| *b == 0).collect();
+        occupied.retain(|path| !tracked.contains(path.as_bytes()));
+        if occupied.is_empty() {
+            return Ok(());
+        }
+        occupied.sort();
+        occupied.dedup();
+        occupied.truncate(MAX_REPORTED_PATHS);
+        Err(GitError::TargetUntracked {
+            worktree: worktree.path().to_path_buf(),
+            paths: occupied,
+            stderr: Diagnostics::default(),
         })
     }
 }
 
 const MAX_REPORTED_PATHS: usize = 32;
+const GITLINK_MODE: u32 = 0o160_000;
 
-fn checked_out_worktree(info: &CheckoutInfo) -> Result<Worktree> {
+/// Appends the files under `root` that checking out the added `file` would replace: one at its
+/// path or at a parent directory's, or everything in a directory (or submodule) at its path.
+fn files_in_the_way(root: &Path, file: &ChangedFile, found: &mut Vec<RepoPath>) -> Result<()> {
+    let path = file.path.as_bytes();
+    let parents = path.iter().enumerate().filter(|(_, b)| **b == b'/');
+    for end in parents.map(|(at, _)| at).chain([path.len()]) {
+        let prefix = &path[..end];
+        match fs::symlink_metadata(root.join(OsStr::from_bytes(prefix))) {
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => {
+                found.push(RepoPath::new(prefix)?);
+                return Ok(());
+            }
+            Err(_) => return Ok(()),
+        }
+    }
+    if file.new_mode == GITLINK_MODE {
+        return Ok(());
+    }
+    files_below(root, path, found).map_err(|e| GitError::Io {
+        op: "read-target-directory",
+        kind: e.kind(),
+    })
+}
+
+fn files_below(root: &Path, dir: &[u8], found: &mut Vec<RepoPath>) -> io::Result<()> {
+    for entry in fs::read_dir(root.join(OsStr::from_bytes(dir)))? {
+        let entry = entry?;
+        let path = [dir, b"/", entry.file_name().as_bytes()].concat();
+        if entry.file_type()?.is_dir() {
+            files_below(root, &path, found)?;
+        } else {
+            found.extend(RepoPath::new(path));
+        }
+    }
+    Ok(())
+}
+
+fn only_checkout(state: &TargetCheckout) -> Result<Option<&CheckoutInfo>> {
+    match state.checkouts.as_slice() {
+        [] => Ok(None),
+        [only] => Ok(Some(only)),
+        [first, ..] => Err(GitError::TargetBusy {
+            worktree: first.path.clone(),
+            reason: TargetBusyReason::MultipleCheckouts,
+        }),
+    }
+}
+
+/// The work tree of `info`, unless it is unavailable or another Git operation is using it.
+fn idle_worktree(info: &CheckoutInfo) -> Result<Worktree> {
     let worktree = info
         .worktree
         .clone()
@@ -337,42 +396,47 @@ fn checked_out_worktree(info: &CheckoutInfo) -> Result<Worktree> {
         worktree: info.path.clone(),
         reason,
     };
-    if !info.in_progress.is_empty() {
-        return Err(busy(TargetBusyReason::InProgress(info.in_progress.clone())));
+    if info.in_progress {
+        return Err(busy(TargetBusyReason::InProgress));
     }
     if info.index_locked {
         return Err(busy(TargetBusyReason::IndexLocked));
     }
-    if info.dirty {
-        return Err(GitError::TargetDirty {
-            worktree: info.path.clone(),
-        });
-    }
     Ok(worktree)
 }
 
-fn in_progress(admin_dir: &Path) -> Vec<InProgress> {
+/// Whether a rebase or bisect in progress in this work tree goes back to `branch`.
+fn returns_to(admin_dir: &Path, branch: &str) -> bool {
     [
-        ("MERGE_HEAD", InProgress::Merge),
-        ("rebase-merge", InProgress::Rebase),
-        ("rebase-apply", InProgress::Rebase),
-        ("CHERRY_PICK_HEAD", InProgress::CherryPick),
-        ("REVERT_HEAD", InProgress::Revert),
-        ("BISECT_LOG", InProgress::Bisect),
-        ("sequencer", InProgress::Sequencer),
+        "rebase-merge/head-name",
+        "rebase-apply/head-name",
+        "BISECT_START",
     ]
     .into_iter()
-    .filter(|(name, _)| admin_dir.join(name).exists())
-    .fold(Vec::new(), |mut acc, (_, state)| {
-        if !acc.contains(&state) {
-            acc.push(state);
-        }
-        acc
+    .filter_map(|name| fs::read(admin_dir.join(name)).ok())
+    .any(|content| {
+        let name = content.trim_ascii_end();
+        name.strip_prefix(b"refs/heads/").unwrap_or(name) == branch.as_bytes()
     })
 }
 
-/// Whether `worktree` has tracked changes and whether it has untracked files.
-fn worktree_status(worktree: &Worktree) -> Result<(bool, bool)> {
+/// Whether an operation that spans several commands is under way in this work tree.
+fn in_progress(admin_dir: &Path) -> bool {
+    [
+        "MERGE_HEAD",
+        "rebase-merge",
+        "rebase-apply",
+        "CHERRY_PICK_HEAD",
+        "REVERT_HEAD",
+        "BISECT_LOG",
+        "sequencer",
+    ]
+    .into_iter()
+    .any(|name| admin_dir.join(name).exists())
+}
+
+/// Whether `worktree` has tracked changes.
+fn has_tracked_changes(worktree: &Worktree) -> Result<bool> {
     let out = worktree
         .git("status")
         .read_only()
@@ -380,21 +444,12 @@ fn worktree_status(worktree: &Worktree) -> Result<(bool, bool)> {
             "status",
             "--porcelain=v1",
             "-z",
-            "--untracked-files=normal",
+            "--untracked-files=no",
             "--ignore-submodules=none",
             "--no-renames",
         ])
         .run()?;
-    let mut dirty = false;
-    let mut untracked = false;
-    for record in out.split(|b| *b == 0).filter(|r| !r.is_empty()) {
-        if record.starts_with(b"?? ") {
-            untracked = true;
-        } else {
-            dirty = true;
-        }
-    }
-    Ok((dirty, untracked))
+    Ok(!out.is_empty())
 }
 
 #[cfg(test)]

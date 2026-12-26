@@ -3,8 +3,8 @@
 use super::intents::Intent;
 use crate::presentation::layout::Region;
 use crate::presentation::state::model::{
-    Basis, ChangeStatus, Load, ObjectiveId, Reference, ReferenceVersion, RepoPath, SearchResult,
-    SearchResultKind, SearchScope, Side,
+    Basis, ChangeList, ChangeStatus, Load, ObjectiveId, Reference, ReferenceVersion, RepoPath,
+    SearchResult, SearchResultKind, SearchScope, Side,
 };
 use crate::presentation::state::store::{
     Change, MainView, Reveal, ViewerContent, ViewerKey, ViewerMode,
@@ -113,17 +113,15 @@ impl Controller {
         let (basis, mode, side) = {
             let state = self.store.state();
             let ui = state.ui.per_objective.get(id).cloned().unwrap_or_default();
-            let deleted = state
-                .changes
-                .get(id)
-                .and_then(Load::loaded)
-                .and_then(|l| l.files.iter().find(|f| &f.path == path))
-                .is_some_and(|f| f.status == ChangeStatus::Deleted);
-            (
-                ui.basis,
-                ui.mode,
-                if deleted { Side::Old } else { Side::New },
-            )
+            let shown = state.viewer.key.as_ref();
+            let side = match state.changes.get(id).and_then(Load::loaded) {
+                Some(list) => listed_side(list, path),
+                // A refresh empties the list before it reopens the file.
+                None => shown
+                    .filter(|k| &k.objective_id == id && k.basis == ui.basis && &k.path == path)
+                    .map(|k| k.side),
+            };
+            (ui.basis, ui.mode, side.unwrap_or(Side::New))
         };
         self.store.update(|s| {
             s.viewer.key = Some(ViewerKey {
@@ -151,6 +149,28 @@ impl Controller {
                 offset: 0,
             },
         });
+    }
+
+    /// Reopens a full file once its Change Set arrives, if that shows it on the other side than
+    /// the one requested while the list was still loading.
+    pub(super) fn follow_changes(&self, id: &ObjectiveId) {
+        let path = {
+            let state = self.store.state();
+            let list = state.changes.get(id).and_then(Load::loaded);
+            state
+                .viewer
+                .key
+                .as_ref()
+                .filter(|k| &k.objective_id == id && k.mode == ViewerMode::FullFile)
+                .filter(|k| {
+                    list.and_then(|l| listed_side(l, &k.path))
+                        .is_some_and(|side| side != k.side)
+                })
+                .map(|k| k.path.clone())
+        };
+        if let Some(path) = path {
+            self.load_viewer(id, &path);
+        }
     }
 
     pub fn load_more(&self) {
@@ -243,13 +263,15 @@ impl Controller {
         })
     }
 
-    pub fn search(&self, scope: SearchScope, query: &str) {
+    /// Searches the active workspace. Returns whether `search` now has something to show: a search
+    /// under way, or why there is none. An empty query leaves it as it was.
+    pub fn search(&self, scope: SearchScope, query: &str) -> bool {
         let query = query.trim();
+        if query.is_empty() {
+            return false;
+        }
         let request = {
             let state = self.store.state();
-            let Some(workspace_id) = state.active_workspace.clone() else {
-                return;
-            };
             let (objective_id, basis) = match scope {
                 SearchScope::Objectives => (None, None),
                 SearchScope::Files | SearchScope::Content => (
@@ -257,21 +279,29 @@ impl Controller {
                     state.selected_ui().map(|u| u.basis.clone()),
                 ),
             };
-            (!query.is_empty()).then(|| Intent::Search {
-                workspace_id,
-                scope,
-                objective_id,
-                basis,
-                query: query.to_owned(),
-            })
+            state
+                .active_workspace
+                .clone()
+                .map(|workspace_id| Intent::Search {
+                    workspace_id,
+                    scope,
+                    objective_id,
+                    basis,
+                    query: query.to_owned(),
+                })
         };
+        self.store.update(|s| {
+            s.search = if request.is_some() {
+                Load::Loading
+            } else {
+                Load::Failed("No repository is open".to_owned())
+            };
+            ((), vec![Change::Search])
+        });
         if let Some(intent) = request {
-            self.store.update(|s| {
-                s.search = Load::Loading;
-                ((), vec![Change::Search])
-            });
             self.emit(intent);
         }
+        true
     }
 
     pub fn open_search_result(&self, result: &SearchResult) {
@@ -342,6 +372,16 @@ impl Controller {
             before,
         });
     }
+}
+
+/// The side a full view of `path` shows: a deleted file only has its old one.
+fn listed_side(list: &ChangeList, path: &RepoPath) -> Option<Side> {
+    let file = list.files.iter().find(|f| &f.path == path)?;
+    Some(if file.status == ChangeStatus::Deleted {
+        Side::Old
+    } else {
+        Side::New
+    })
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@ use gtk::glib;
 use gtk::prelude::*;
 use gtk4 as gtk;
 
-use crate::presentation::layout::{self, LayoutClass, Region};
+use crate::presentation::layout::{self, Composition, LayoutClass, Region};
 use crate::presentation::state::model::{ConnectionState, NoticeLevel, NoticeScope};
 use crate::presentation::state::store::MainView;
 
@@ -95,19 +95,16 @@ impl App {
             self.notice.set_visible(false);
             return;
         };
-        let sign = match notice.level {
-            NoticeLevel::Info => "i",
-            NoticeLevel::Warning => "⚠",
-            NoticeLevel::Error => "✕",
+        let (sign, class) = match notice.level {
+            NoticeLevel::Info => ("i", None),
+            NoticeLevel::Warning => ("⚠", Some("notice-warning")),
+            NoticeLevel::Error => ("✕", Some("notice-error")),
         };
-        self.notice.add_css_class("notice-bar");
         for class in ["notice-warning", "notice-error"] {
             self.notice.remove_css_class(class);
         }
-        match notice.level {
-            NoticeLevel::Warning => self.notice.add_css_class("notice-warning"),
-            NoticeLevel::Error => self.notice.add_css_class("notice-error"),
-            NoticeLevel::Info => {}
+        if let Some(class) = class {
+            self.notice.add_css_class(class);
         }
         self.notice.append(&gtk::Label::new(Some(sign)));
         let text = widgets::label(&notice.message, &[]);
@@ -172,17 +169,16 @@ impl App {
         state.ui.layout == LayoutClass::Compact || state.ui.selected.is_some()
     }
 
+    fn composition(&self) -> (LayoutClass, Region, Composition) {
+        let ui = &self.store.state().ui;
+        let (class, region) = (ui.layout, ui.compact_region);
+        let composition = layout::composition(class, region, ui.compact_details);
+        (class, region, composition)
+    }
+
     pub(in crate::views) fn sync_inspector(&self) {
-        let (class, region, details) = {
-            let state = self.store.state();
-            (
-                state.ui.layout,
-                state.ui.compact_region,
-                state.ui.compact_details,
-            )
-        };
-        let shown =
-            layout::composition(class, region, details).inspector && self.inspector_has_content();
+        let (class, _, composition) = self.composition();
+        let shown = composition.inspector && self.inspector_has_content();
         if shown == self.inspector.root.is_visible() {
             return;
         }
@@ -213,34 +209,23 @@ impl App {
     }
 
     pub(in crate::views) fn render_layout(&self) {
-        let (class, region, details) = {
-            let state = self.store.state();
-            (
-                state.ui.layout,
-                state.ui.compact_region,
-                state.ui.compact_details,
-            )
-        };
-        let c = layout::composition(class, region, details);
+        let (class, region, c) = self.composition();
+        let compact = class == LayoutClass::Compact;
         let focus_region = self.focused_region();
         self.rail.root.set_visible(c.rail);
         self.centre_column.set_visible(c.centre);
         self.show_inspector(c.inspector && self.inspector_has_content());
         self.right.set_visible(c.centre || c.inspector);
-        self.region_bar.set_visible(c.region_switches);
-        self.header.set_compact(c.compact_header);
+        self.region_bar.set_visible(compact);
+        self.header.set_compact(compact);
         self.workbench
-            .set_objective_details(c.objective_details, c.details_toggle);
+            .set_objective_details(c.objective_details, compact);
         self.updating_layout.set(true);
-        let shown = match region {
-            Region::Header => Region::Main,
-            other => other,
-        };
         for (r, toggle) in &self.region_switches {
-            toggle.set_active(*r == shown);
+            toggle.set_active(*r == region);
         }
         self.updating_layout.set(false);
-        if class == LayoutClass::Compact {
+        if compact {
             self.window.add_css_class("compact");
         } else {
             self.window.remove_css_class("compact");
@@ -250,7 +235,7 @@ impl App {
             && previous != Region::Header
             && !self.region_widget(previous).is_visible()
         {
-            self.focus_region(shown);
+            self.focus_region(region);
         }
     }
 }

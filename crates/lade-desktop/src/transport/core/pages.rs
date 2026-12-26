@@ -15,7 +15,6 @@ pub(super) struct Pages<K, T, C> {
     positions: HashMap<K, usize>,
     changes: HashMap<K, T>,
     change_order: Vec<K>,
-    changed: HashSet<K>,
     removed: HashSet<K>,
 }
 
@@ -28,7 +27,6 @@ impl<K: Clone + Eq + Hash, T, C> Pages<K, T, C> {
             positions: HashMap::new(),
             changes: HashMap::new(),
             change_order: Vec::new(),
-            changed: HashSet::new(),
             removed: HashSet::new(),
         }
     }
@@ -47,9 +45,7 @@ impl<K: Clone + Eq + Hash, T, C> Pages<K, T, C> {
 
     pub fn change(&mut self, id: K, record: T) {
         self.removed.remove(&id);
-        if self.changed.insert(id.clone()) {
-            self.change_order.push(id.clone());
-        }
+        self.change_order.push(id.clone());
         self.changes.insert(id, record);
     }
 

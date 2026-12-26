@@ -24,7 +24,7 @@ fn first_execution_activates_and_frozen_cannot_resume() {
         .expect("start");
     assert_eq!(generation.value(), 1);
     assert_eq!(objective.lifecycle(), Lifecycle::Active);
-    assert_eq!(objective.revision(), Revision::new(2));
+    assert_eq!(objective.record().revision, Revision::new(2));
     assert!(
         objective
             .start_execution(session_id(1), model(), ts(3))
@@ -43,23 +43,6 @@ fn first_execution_activates_and_frozen_cannot_resume() {
         Err(DomainError::InvalidLifecycle(_))
     ));
     assert_eq!(objective, before, "rejected calls do not mutate");
-}
-
-#[test]
-fn stopped_execution_resumes_with_the_next_generation_and_session() {
-    let mut objective = defined_objective();
-    let first = objective
-        .start_execution(session_id(1), model(), ts(2))
-        .expect("start");
-    objective.request_stop(ts(3)).expect("stop");
-    objective.observe_stopped(first, ts(4)).expect("stopped");
-    let next = objective.resume_execution(ts(5)).expect("resume");
-    assert_eq!(next.value(), first.value() + 1);
-    assert_eq!(objective.execution().state(), &ExecutionState::Starting);
-    assert_eq!(
-        objective.execution().session().map(|s| s.session_id),
-        Some(session_id(1))
-    );
 }
 
 #[test]
@@ -114,7 +97,7 @@ fn intent_is_frozen_after_approval_and_close() {
 
 #[test]
 fn revision_exhaustion_rejects_without_mutation() {
-    let mut record = defined_objective().into_record();
+    let mut record = defined_objective().record().clone();
     record.revision = Revision::new(u64::MAX);
     let mut objective = Objective::restore(record).expect("restore");
     let before = objective.clone();
@@ -149,9 +132,9 @@ fn restart_interrupts_without_resuming() {
         objective.execution().state(),
         &ExecutionState::Cancelled { interrupted: true }
     );
-    let revision = objective.revision();
+    let revision = objective.record().revision;
     assert_eq!(objective.interrupt_after_restart(ts(11)), Ok(false));
-    assert_eq!(objective.revision(), revision, "no-op does not bump");
+    assert_eq!(objective.record().revision, revision, "no-op does not bump");
     let view = derive_attention(&objective, &AttentionFacts::default());
     assert_eq!(view.attention, Attention::NeedsAttention);
     assert_eq!(view.badges, vec![Badge::Interrupted]);
@@ -159,14 +142,14 @@ fn restart_interrupts_without_resuming() {
 
 #[test]
 fn restore_rejects_inconsistent_records() {
-    let mut record = defined_objective().into_record();
+    let mut record = defined_objective().record().clone();
     record.cleaned_up = true;
     assert!(Objective::restore(record).is_err());
-    let mut record = defined_objective().into_record();
+    let mut record = defined_objective().record().clone();
     record.branch = BranchName::new("lade/other").expect("branch");
     assert!(Objective::restore(record).is_err());
     let (objective, _) = active_objective();
-    let mut record = objective.into_record();
+    let mut record = objective.record().clone();
     record.lifecycle = Lifecycle::Frozen;
     assert!(
         Objective::restore(record).is_err(),

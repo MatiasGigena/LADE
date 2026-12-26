@@ -12,6 +12,7 @@ use crate::presentation::state::store::MainView;
 use crate::presentation::text::bound::TEXT_LIMIT;
 use crate::presentation::text::format;
 use crate::views::dialogs;
+use crate::views::session;
 use crate::views::widgets::{
     self, MessageKind, action_row, field, hbox, inline_message, label, set_accessible_description,
     set_accessible_label, set_focus_key, space, vbox,
@@ -26,7 +27,9 @@ pub(super) struct DraftWidgets {
     reference: gtk::Label,
     excerpt: gtk::Label,
     stale: gtk::Box,
-    view: gtk::TextView,
+    /// Shown while the draft is addressed to an earlier session, with the way to readdress it.
+    misaddressed: gtk::Box,
+    retarget: gtk::Button,
     input: Rc<widgets::LimitedInput>,
     /// The save state beside the draft's actions, or above them when it needs the width.
     footer: gtk::Box,
@@ -106,7 +109,7 @@ impl Inspector {
                 w.input.set_text(&editor.body);
             }
             set_accessible_label(
-                &w.view,
+                &w.input.view,
                 &format!(
                     "Feedback on {}",
                     format::reference_label(&editor.reference, detail.as_ref())
@@ -117,12 +120,12 @@ impl Inspector {
         for editor in &editors {
             self.render_draft_status(&editor.draft_id);
         }
+        self.render_addresses();
     }
 
     fn draft_widgets(self: &Rc<Self>, draft_id: &DraftId) -> DraftWidgets {
         let root = vbox(space::ITEM);
-        root.add_css_class("draft");
-        let reference = label("", &["meta", "draft-reference"]);
+        let reference = label("", &["meta"]);
         root.append(&reference);
         let excerpt = label("", &["mono", "excerpt"]);
         excerpt.set_wrap_mode(gtk::pango::WrapMode::Char);
@@ -130,6 +133,8 @@ impl Inspector {
         let stale = vbox(0);
         root.append(&stale);
         let view = gtk::TextView::new();
+        let (misaddressed, retarget) = self.misaddressed_notice(draft_id, &view);
+        root.append(&misaddressed);
         set_focus_key(&view, &format!("draft:{}", draft_id.as_str()));
         let input = widgets::LimitedInput::new(&view, TEXT_LIMIT, "this feedback draft");
         root.append(&input.field(&widgets::bounded_text(&view, 88, 200)));
@@ -158,7 +163,8 @@ impl Inspector {
             reference,
             excerpt,
             stale,
-            view,
+            misaddressed,
+            retarget,
             input,
             footer,
             status,
@@ -166,7 +172,49 @@ impl Inspector {
         }
     }
 
-    pub(super) fn render_draft_status(self: &Rc<Self>, draft_id: &DraftId) {
+    fn misaddressed_notice(
+        &self,
+        draft_id: &DraftId,
+        view: &gtk::TextView,
+    ) -> (gtk::Box, gtk::Button) {
+        let notice = vbox(space::TIGHT);
+        notice.append(&inline_message(
+            MessageKind::Warning,
+            "This draft is addressed to an earlier Agent Session.",
+            None,
+        ));
+        let retarget = widgets::button("Address to current session", &["quiet"]);
+        retarget.set_halign(gtk::Align::Start);
+        set_focus_key(&retarget, &format!("retarget:{}", draft_id.as_str()));
+        let controller = self.controller.clone();
+        let id = draft_id.clone();
+        let view = view.clone();
+        retarget.connect_clicked(move |_| {
+            // The notice disappears once the service confirms, so focus moves off it first.
+            view.grab_focus();
+            controller.retarget_draft(&id);
+        });
+        notice.append(&retarget);
+        (notice, retarget)
+    }
+
+    /// Shows which drafts the Objective's current session no longer matches.
+    pub(super) fn render_addresses(&self) {
+        let state = self.controller.store.state();
+        for editor in state.drafts.values().flatten() {
+            if let Some(w) = self.drafts.borrow().get(&editor.draft_id) {
+                w.misaddressed.set_visible(
+                    state
+                        .detail(&editor.objective_id)
+                        .and_then(|d| d.session.as_ref())
+                        .is_some_and(|s| editor.is_misaddressed(&s.session_id)),
+                );
+                w.retarget.set_sensitive(!editor.has_unsaved_text());
+            }
+        }
+    }
+
+    pub(super) fn render_draft_status(&self, draft_id: &DraftId) {
         let map = self.drafts.borrow();
         let Some(w) = map.get(draft_id) else { return };
         let state = self.controller.store.state();
@@ -210,36 +258,20 @@ impl Inspector {
             SaveStatus::Failed { .. } => {
                 let retry = widgets::button("Retry", &["quiet"]);
                 set_focus_key(&retry, &format!("retry:{}", id.as_str()));
-                let this = Rc::downgrade(self);
+                let controller = self.controller.clone();
                 let rid = id.clone();
                 retry.connect_clicked(move |_| {
-                    if let Some(this) = this.upgrade() {
-                        this.controller.retry_draft(&rid, widgets::monotonic_ms());
-                        let handler = this.on_draft_edit.borrow().clone();
-                        if let Some(handler) = handler {
-                            handler();
-                        }
-                    }
+                    controller.retry_draft(&rid, widgets::monotonic_ms());
                 });
                 w.actions.append(&retry);
             }
             SaveStatus::Conflict { .. } => {
                 for (text, keep) in [("Keep mine", true), ("Use saved", false)] {
                     let b = widgets::button(text, &["quiet"]);
-                    let this = Rc::downgrade(self);
+                    let controller = self.controller.clone();
                     let cid = id.clone();
                     b.connect_clicked(move |_| {
-                        if let Some(this) = this.upgrade() {
-                            this.controller.resolve_draft_conflict(
-                                &cid,
-                                keep,
-                                widgets::monotonic_ms(),
-                            );
-                            let handler = this.on_draft_edit.borrow().clone();
-                            if let Some(handler) = handler {
-                                handler();
-                            }
-                        }
+                        controller.resolve_draft_conflict(&cid, keep, widgets::monotonic_ms());
                     });
                     w.actions.append(&b);
                 }
@@ -294,13 +326,7 @@ impl Inspector {
         );
         set_accessible_label(&mode, "Delivery mode");
         set_focus_key(&mode, "submit:mode");
-        if let Some(index) = FEEDBACK_MODES
-            .iter()
-            .position(|m| *m == batch.mode)
-            .and_then(|i| u32::try_from(i).ok())
-        {
-            mode.set_selected(index);
-        }
+        session::select(&mode, FEEDBACK_MODES.iter().position(|m| *m == batch.mode));
         let controller = self.controller.clone();
         mode.connect_selected_notify(move |d| {
             if let Some(m) = FEEDBACK_MODES.get(d.selected() as usize) {
@@ -311,14 +337,7 @@ impl Inspector {
         mode.set_tooltip_text(Some(explanation));
         set_accessible_description(&mode, explanation);
         s.append(&field("Delivery", &mode));
-        let (destination, details) = batch.destination.as_ref().map_or_else(
-            || ("No Agent Session".to_owned(), String::new()),
-            format::destination_label,
-        );
-        let destination = label(&destination, &[]);
-        destination.set_tooltip_text((!details.is_empty()).then_some(details.as_str()));
-        set_accessible_description(&destination, &details);
-        s.append(&field("Destination", &destination));
+        s.append(&dialogs::destination_field(&batch));
         for blocker in &batch.blockers {
             s.append(&inline_message(MessageKind::Warning, blocker, None));
         }
@@ -353,12 +372,11 @@ impl Inspector {
     }
 
     pub fn focus_draft(&self, draft_id: &DraftId) {
-        self.pages.set_current_page(Some(2));
         let Some((view, draft)) = self
             .drafts
             .borrow()
             .get(draft_id)
-            .map(|w| (w.view.clone(), w.root.clone()))
+            .map(|w| (w.input.view.clone(), w.root.clone()))
         else {
             return;
         };
@@ -383,7 +401,6 @@ impl Inspector {
     }
 }
 
-/// Shows `status` on a draft's save-state label: its text, its details and its style.
 fn show_save_status(status_label: &gtk::Label, status: &SaveStatus) {
     status_label.set_text(&status.label());
     let details = match status {

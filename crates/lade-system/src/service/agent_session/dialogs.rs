@@ -20,16 +20,14 @@ impl Service {
     ) -> Result<ReplyData, Rejection> {
         let oid = self.objective_id(&cmd.objective_id)?;
         let ui_id = cmd.ui_id.as_str().to_string();
-        let live = self.live(oid);
-        let current = live.pi.as_ref().map(|p| p.generation);
-        let Some(open) = live.ui.get(&ui_id) else {
+        let Some(open) = self.live(oid).ui.get(&ui_id) else {
             return Err(Rejection::new(
                 ErrorCode::NotFound,
                 SafeAction::None,
                 "This dialog was already answered, closed or replaced.",
             ));
         };
-        if open.generation != cmd.generation.value() || current != Some(open.generation) {
+        if open.generation != cmd.generation.value() {
             return Err(Rejection::new(
                 ErrorCode::StaleExecution,
                 SafeAction::Refresh,

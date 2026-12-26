@@ -3,6 +3,7 @@
 `packages/pi-worker/src/worker.ts` is the per-Objective Agent Session process. It drives a real pi `AgentSession`
 through the pinned `@earendil-works/pi-coding-agent@1.11.0` SDK (root exports only, no patches) and speaks the
 [worker protocol](protocol-v1.md#service--worker-worker-schemajson-jsonl) as LF-delimited JSON on stdin/stdout.
+What it leaves out is listed in [limitations.md](limitations.md#agent-sessions-pi-compatibility-subset).
 
 ## Launch
 
@@ -29,14 +30,14 @@ subprocesses inherit: `PI_CODING_AGENT_DIR=<session_dir>/agent`,
 `PI_TELEMETRY=0`. The worker never writes them; `worker.start` fails with `startup_failed` (naming the
 variable) when one is missing or does not match the `session_dir`, before anything is created.
 
-Files written (all under `session_dir` from `worker.start`, plus whatever the agent's tools write
-in `cwd`):
+Files written (all under `session_dir` from `worker.start`, which must exist, plus whatever the agent's
+tools write in `cwd`):
 
 - `<session_dir>/agent/` (0700): pi agent dir; `auth.json` (empty `{}` credential store created
   by `ModelRuntime`), `models-store.json` only if a catalog is ever cached.
 - `<session_dir>/sessions/` (0700): pi version-3 JSONL session file
-  `<timestamp>_<session-id>.jsonl`. pi delays the first write until an assistant entry exists,
-  so `session_file` in `worker.ready` may not exist yet (research §5 durability gap).
+  `<timestamp>_<session-id>.jsonl`. pi creates it with the first user message, so
+  `session_file` in `worker.ready` may not exist yet.
 - `<session_dir>/exports/`: JSONL written by a `session.command` `export`.
 
 Read only: `<session_dir>/profile/` (the service's snapshot of the LADE profile, IMP-011) and
@@ -55,12 +56,11 @@ against the package-local generated schema by `src/worker/contract.ts` (`decodeW
 rejected) and checked for direction (`isServiceToWorker`). `src/worker/wire.ts` holds the one worker wire
 codec: `parseInbound`, `encodeOutbound` (every outbound frame is re-validated against the same schema)
 and `LineDecoder` (split on byte LF only, bound the line before allocating, poison after the first
-error), plus per-kind aliases of the generated bodies. The test-only reference framing
-(`test/reference/framing.ts`) reuses that `LineDecoder` for worker framing.
+error), plus per-kind aliases of the generated bodies.
 
 | Inbound | Worker action |
 | --- | --- |
-| `worker.start` | Open the given `session_file` when it exists (it takes precedence over `resume`; the service sends one only with `resume:true`, and one outside `<session_dir>/sessions/` fails with `startup_failed`), otherwise create (`resume:false`) or reopen the most recent session in `<session_dir>/sessions` (`resume:true`) for the pi session with the optional `thinking` level and `resources` snapshot, then `worker.ready {pi_session_id, session_file}`, `session.changed {reason:"start", generation:"1"}` and `resources.loaded`. |
+| `worker.start` | Open the given `session_file` when it exists (it takes precedence over `resume`; the service sends one only with `resume:true`, and one outside `<session_dir>/sessions/` fails with `startup_failed`), otherwise create (`resume:false`) or reopen the most recent session in `<session_dir>/sessions` (`resume:true`; a new one when there is none) for the pi session with the optional `thinking` level and `resources` snapshot, then `worker.ready {pi_session_id, session_file}`, `session.changed {reason:"start", generation:"1"}` and `resources.loaded`. |
 | `input.deliver` | `input.received {input_id}` first, then deliver by mode (below). |
 | `session.abort` | Cancels inputs not yet accepted (closing their dialogs), `clearQueue()` (reported as a `system` item "Queue cleared" with counts only), then `abort()`, which also stops compaction and retries; waits until the session is idle. |
 | `session.command {command_id, command}` | One session operation (`tree`, `navigate`, `fork`, `import`, `export`, `compact`, `reload`, `configure`), answered by `session.result {command_id, ok, message?, entries?, leaf_id?, truncated?}`. Not awaited by the read loop (an operation can wait for a dialog); a second command while one runs fails at once. Operations that change the session need an idle session. |
@@ -103,7 +103,8 @@ SDK events → outbound bodies (`src/worker/activity.ts`):
 An `activity.item` with a known `item_id` is an upsert of that item. Every item text is bounded to
 192 KiB of UTF-8 (cut at a character boundary, lone surrogates normalised) and further if JSON
 escaping would push the frame near 1 MiB; then `truncated:true` and the full byte length is in the
-title (`… (truncated; N bytes)`). `worker.error.message` is one line, ≤ 512 chars, long
+title (`… (truncated; N bytes)`). Titles, tree labels, dialog fields and messages have lone surrogates
+replaced too, because the frame codec rejects them. `worker.error.message` is one line, ≤ 512 chars, long
 token-like runs masked; start/internal failures use fixed messages and stderr carries only error
 class names.
 
@@ -124,7 +125,8 @@ which replaces the `AgentSession`; `setRebindSession` re-subscribes and re-binds
 replacement or reload increments the **generation** (starting at 1) reported in `session.changed`
 `{generation, reason, model, thinking, pi_session_id, session_file, leaf_id?}`. Navigation uses
 `navigateTree(entry, {summarize:false})`, which moves pi's leaf only and never touches files. Imports
-are accepted only from `<session_dir>/imports/`, exports written only under `<session_dir>/exports/`,
+are accepted only from `<session_dir>/imports/`, and only when every session, entry and parent id fits the
+worker schema (pi opens a file without validating them); exports are written only under `<session_dir>/exports/`,
 reload snapshots only inside `session_dir`. `configure` calls `setModel` and `setThinkingLevel` (pi
 clamps the level to the model).
 
@@ -139,7 +141,9 @@ lists every context file, skill, template and extension with source and status (
 `src/worker/ui.ts` (`UiBridge`) is the `ExtensionUIContext` bound with `bindExtensions`. `select`,
 `confirm`, `input` and `editor` send `ui.request {ui_id, generation, prompt}` and wait for the
 matching `ui.respond`; the extension's timeout or abort sends `ui.closed {timeout|aborted}`, and a new
-generation closes open dialogs as `replaced`. `notify` becomes a system item. Display-only TUI
+generation closes open dialogs as `replaced`. A dialog opened by a `session_start` handler is sent before
+`worker.ready` or the `session.changed` of its generation, and the worker keeps reading frames so that it can be
+answered. `notify` becomes a system item. Display-only TUI
 surfaces are no-ops; `custom()` and editor control throw `UnsupportedUiError`, so nothing is answered
 automatically.
 
@@ -160,7 +164,8 @@ automatically.
   sessionStartEvent?, thinkingLevel?})`; `AgentSessionRuntime` (`session`, `services`, `fork`, `importFromJsonl`,
   `setRebindSession`, `setBeforeSessionInvalidate`, `dispose`); `Theme` (a plain theme for the UI context).
 - `SessionManager.open(file, sessionsDir, cwd)`, `SessionManager.create(cwd, sessionsDir)`,
-  `SessionManager.continueRecent(cwd, sessionsDir)`.
+  `SessionManager.continueRecent(cwd, sessionsDir)`; `parseSessionEntries` and `migrateSessionEntries` (the id
+  check of an import).
 - `AgentSession`: `bindExtensions`, `navigateTree`, `compact`, `setModel`, `setThinkingLevel`,
   `exportToJsonl`, `reload`, `waitForIdle`, `extensionRunner.getCommand`, `model`, `thinkingLevel`,
   `isCompacting`, `sessionManager` (`getEntries`, `getEntry`, `getLeafId`, `getLabel`).
@@ -222,40 +227,18 @@ makes global `fetch` use the same undici. The gateway sees only the authority.
 
 ## Tests
 
-`npm --prefix packages/pi-worker test` runs, in addition to the IMP-001 suites:
+`npm --prefix packages/pi-worker test` runs the worker suites and the shared contract suites (`contracts.test.ts`,
+`bounds.test.ts`):
 
-- `test/worker.test.ts` — spawns `node src/worker.ts` with disposable HOME/session dir/worktree
-  over real pipes (every stdout line must be a valid envelope): start → ready with isolated
-  profile; write directive → streamed items, real file in cwd, idle; steer + follow-up ordering;
-  prompt while streaming → follow-up; abort clears the queue and keeps the worker usable; resume
-  keeps `pi_session_id`/`session_file` and history; invalid frame → exit 2 without echo; frame
-  before start → exit 2; fixture failure → `provider_failed` and recovery; > 192 KiB tool item
-  truncated; stdin EOF → exit 0; unknown model → exit 1; launch environment not matching `session_dir` → exit 1; without `LADE_TEST_FIXTURE_PROVIDER=1` the
-  fixture model is not registered and `worker.start` fails with `startup_failed`.
-- `test/worker-wire.test.ts` — closed inbound validation, LF fragmentation/poisoning, outbound
-  bounds, UTF-8/frame-size truncation, drain backpressure and delta coalescing.
-- `test/worker-gateway.test.ts` — loopback-only CONNECT gateway on a Unix socket: tunnelled
-  `fetch`, `node:http` and WebSocket, `https`/`wss` with end-to-end TLS against a local origin whose certificate the
-  test builds with `node:crypto` (no openssl; a wrong host name is refused), refused tunnel, invalid authority,
-  CONNECT header bounds, and the no-gateway failure.
-- `test/worker-deps.test.ts` — the dependency seam: exactly one pi-ai is locked and installed (no
-  direct dependency, no nested copy), every locked package that depends on pi-ai (pi-coding-agent,
-  pi-agent-core, …) resolves the hoisted copy that `src/worker/pi-ai.ts` re-exports, the fixture
-  provider registered on a real `ModelRuntime` streams through the SDK's own
-  `AssistantMessageEventStream` class, and the installed SDK is the pinned distribution: its
-  `package.json` hash equals `vendor/pi-coding-agent/manifest.json`, it ships no shrinkwrap, the patch
-  inventory is empty, direct dependencies match `npm_distribution`, each exact dependency pin of the
-  SDK is locked and installed at that version where the SDK resolves it, every production package is
-  in the SDK's dependency closure, and that closure, apart from the recorded `overrides`, is exactly upstream's
-  release install lock
-  (`vendor/pi-coding-agent/upstream/install-lock/package-lock.json`: names, versions, resolved URLs
-  and integrity).
-- `test/worker-compat.test.ts` — IMP-011 corpus with a disposable LADE profile: shared hash
-  constants, resource precedence and untrusted repository `.pi`, single template expansion, refused
-  changed extension, dialogs with generations, timeout close, explicit failure of `custom()`, reload
-  generations and late answers, tree/navigate (files unchanged)/fork/clone, export/import, compaction,
-  configure and retry activity, concurrent command refusal, and the pinned manifest against the SDK
-  catalogue.
+- `test/worker.test.ts` — the worker process over real pipes with a disposable HOME, session dir and worktree:
+  start, input delivery, abort, resume, truncation, protocol errors and exit codes.
+- `test/worker-wire.test.ts` — inbound validation, line framing, outbound bounds, backpressure and delta coalescing.
+- `test/worker-gateway.test.ts` — `fetch`, `node:http` and WebSocket through a CONNECT gateway on a Unix socket,
+  with end-to-end TLS against a local origin, and refused or invalid tunnels.
+- `test/worker-deps.test.ts` — the installed SDK is the pinned distribution and the worker loads only its pi-ai (see
+  [Dependencies](#dependencies)).
+- `test/worker-compat.test.ts` — the pi compatibility corpus with a disposable LADE profile: resources, extensions,
+  dialogs, session commands and the pinned manifest.
 
 ## Dependencies
 
@@ -268,9 +251,7 @@ tree normally; `packages/pi-worker/package-lock.json` resolves it to exactly tha
 including its `protobufjs` 7.6.6 override, except for the security fixes in our own `overrides`. There is
 one: `semver` 7.8.6 instead of pi's 7.8.5 (GHSA-rfgr-cjwv-66j6). Each override is recorded with its reason
 in `vendor/pi-coding-agent/manifest.json` (`npm_distribution.overrides`) and names the upstream version it
-replaces, so `test/worker-deps.test.ts` fails when an upgrade makes it obsolete. (0.85.1 shipped a
-shrinkwrap, which npm installs nested and never dedupes, and which made root `overrides` ineffective
-for security fixes inside it.)
+replaces, so `test/worker-deps.test.ts` fails when an upgrade makes it obsolete.
 
 The worker does not depend on pi-ai directly: `src/worker/pi-ai.ts` is the only module that names it,
 re-exporting from the hoisted copy's `.` export target (`node_modules/@earendil-works/pi-ai/dist/index.js`)
@@ -280,28 +261,3 @@ cannot add a second copy with transitive versions outside the upstream lock.
 rejects a bare `@earendil-works/pi-ai` import anywhere in the worker. The path depends on npm hoisting
 pi-ai to the top level, which the lockfile pins and `test/worker-deps.test.ts` checks; an SDK upgrade
 must re-run that test.
-
-## Limitations (v1)
-
-- **Resources only from the LADE profile snapshot**: themes, `SYSTEM.md`/`APPEND_SYSTEM.md`,
-  packages, `settings.json` and the repository's `.pi/` are never loaded; see
-  [pi-compatibility.md](pi-compatibility.md) for the full inventory.
-- **Terminal-only extension UI** fails explicitly (`custom()`, editor control) or is ignored
-  (status, widgets); approved extensions run with the worker's authority in the sandbox.
-- **Durability**: inherited from pi — first user message not flushed before an assistant entry; no
-  fsync. `resume:true` with no prior session file starts a new session; the service detects this
-  by a changed `pi_session_id`.
-- **pi session ids are UUIDv7-shaped** strings chosen by pi, not UUIDv4, so the worker schema types
-  `pi_session_id` as a bounded string.
-- **Network coverage**: undici/global `fetch` traffic and `node:http(s)` clients that use the global
-  agents are routed through the gateway (`src/worker/gateway.ts`). SDKs that bring their own agent
-  (or `agent: false`), raw sockets and other runtimes have no network in the sandbox. TLS through the
-  real gateway is tested against a local origin with a test-generated certificate, for both `fetch`
-  and `node:https` (`supervision_gateway.rs::worker_https_and_wss_reach_a_local_tls_origin_through_the_gateway`, skipped
-  without openssl), and the worker's own tunnel for `fetch`, `node:https` and `wss` in `test/worker-gateway.test.ts`.
-- **Tool output isolation**: pi's `bash` tool spawns children with piped stdout, but nothing in the
-  worker stops a hostile process from writing to the worker's inherited fd 1 via `/proc`; the
-  service must treat every frame as untrusted (it does: closed schema validation).
-- **Install scripts**: installed with `--ignore-scripts`; the reasoning per package is in
-  [build.md](build.md#worker-dependencies-and-install-scripts). None of the skipped scripts is needed.
-- **Images** are not part of the §4.2 input body; tool images appear as `[image]` in activity text.

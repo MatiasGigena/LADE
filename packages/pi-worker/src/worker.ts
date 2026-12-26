@@ -86,20 +86,22 @@ class Server {
     }
 
     const opening = new SessionHost(body, emit, this.ui, this.mapper);
+    this.host = opening;
+    // An extension's `session_start` handler can wait for a dialog that only a later frame answers.
+    await this.ui.runUntilDialog(() => this.start(opening));
 
+    return undefined;
+  }
+
+  private async start(host: SessionHost): Promise<void> {
     try {
-      await opening.open();
+      await host.open();
+      host.announce();
     } catch (error) {
       process.stderr.write(`lade-worker: start failed (${error instanceof Error ? error.name : "unknown"})\n`);
       report(error instanceof StartError ? error.code : "startup_failed", error instanceof StartError ? error.message : "could not open the pi session");
-
-      return EXIT_START;
+      await exit(EXIT_START, undefined);
     }
-
-    this.host = opening;
-    opening.announce();
-
-    return undefined;
   }
 
   /** Handles a frame of an open session; returns an exit status when the worker must stop. */

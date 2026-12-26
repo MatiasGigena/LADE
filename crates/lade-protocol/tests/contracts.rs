@@ -7,9 +7,14 @@
 
 mod support;
 
+use lade_protocol::WireError;
+
 #[test]
 fn shared_contract_corpus() {
-    support::report();
+    for case in support::corpus() {
+        let actual = support::run(&case).map_or_else(WireError::as_str, |()| "ok");
+        assert_eq!(actual, case["expected"], "{}", case["id"]);
+    }
 }
 
 #[test]

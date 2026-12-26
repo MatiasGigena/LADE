@@ -13,6 +13,7 @@ use super::{
     Kind, MAX_COPY_BYTES, MAX_COPY_FILES, MAX_DEPTH, extension_hash, name_of, scan, sorted_entries,
 };
 
+#[derive(Clone, Copy)]
 pub(super) struct Budget {
     files: usize,
     bytes: u64,
@@ -43,15 +44,14 @@ pub(super) fn copy_file(from: &Path, to: &Path, budget: &mut Budget) -> io::Resu
     io::Write::write_all(&mut file, &bytes)
 }
 
+/// Copies the regular files of the directory `from` and of its subdirectories down to `levels`
+/// below it.
 pub(super) fn copy_tree(
     from: &Path,
     to: &Path,
     budget: &mut Budget,
-    depth: usize,
+    levels: usize,
 ) -> io::Result<()> {
-    if depth > MAX_DEPTH {
-        return Ok(());
-    }
     ensure_private_dir(to)?;
     for path in sorted_entries(from) {
         let Some(name) = path.file_name() else {
@@ -59,7 +59,9 @@ pub(super) fn copy_tree(
         };
         let meta = fs::symlink_metadata(&path)?;
         if meta.is_dir() {
-            copy_tree(&path, &to.join(name), budget, depth + 1)?;
+            if levels > 0 {
+                copy_tree(&path, &to.join(name), budget, levels - 1)?;
+            }
         } else if meta.is_file() {
             copy_file(&path, &to.join(name), budget)?;
         }
@@ -69,10 +71,36 @@ pub(super) fn copy_tree(
 
 pub(super) fn copy_entry(from: &Path, to: &Path, budget: &mut Budget) -> io::Result<()> {
     if fs::symlink_metadata(from)?.is_dir() {
-        copy_tree(from, to, budget, 0)
+        copy_tree(from, to, budget, MAX_DEPTH)
     } else {
         copy_file(from, to, budget)
     }
+}
+
+/// Collects in `found` what [`copy_tree`] leaves out of a copy of the directory `dir`: symbolic
+/// links and special files.
+///
+/// # Errors
+///
+/// Fails when `dir` is nested too deeply to be copied whole, or cannot be read.
+fn left_out(dir: &Path, levels: usize, found: &mut Vec<PathBuf>) -> io::Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
+        let meta = fs::symlink_metadata(&path)?;
+        if meta.is_dir() {
+            let below = levels
+                .checked_sub(1)
+                .ok_or_else(|| io::Error::other("nested too deeply"))?;
+            left_out(&path, below, found)?;
+        } else if !meta.is_file() {
+            found.push(path);
+        }
+    }
+    Ok(())
+}
+
+fn remove_entry(path: &Path) {
+    let _ = fs::remove_dir_all(path).or_else(|_| fs::remove_file(path));
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -105,7 +133,13 @@ pub fn materialize(
     }
     for dir in ["skills", "prompts"] {
         if profile.join(dir).is_dir() {
-            copy_tree(&profile.join(dir), &dest.join(dir), &mut budget, 0)?;
+            // One level more than for an entry, because this starts at the entries' parent.
+            copy_tree(
+                &profile.join(dir),
+                &dest.join(dir),
+                &mut budget,
+                MAX_DEPTH + 1,
+            )?;
         }
     }
     let models = profile.join("models.json");
@@ -134,7 +168,7 @@ pub fn materialize(
                 sha256: hash.to_string(),
             });
         } else {
-            let _ = fs::remove_dir_all(&target).or_else(|_| fs::remove_file(&target));
+            remove_entry(&target);
         }
     }
     Ok(extensions)
@@ -152,7 +186,8 @@ pub struct ImportReport {
 /// # Errors
 ///
 /// Returns the operating system's error when `source` is not a readable directory or the profile
-/// directories cannot be created; problems with single entries are reported as skipped instead.
+/// directories cannot be created; problems with single entries, and the links and special files left
+/// out of a copied one, are reported as skipped instead.
 pub fn import(source: &Path, profile: &Path) -> io::Result<ImportReport> {
     let meta = fs::metadata(source)?;
     if !meta.is_dir() {
@@ -175,10 +210,34 @@ pub fn import(source: &Path, profile: &Path) -> io::Result<ImportReport> {
             Ok(meta) if meta.file_type().is_symlink() => {
                 report.skipped.push(format!("{label}: symbolic link"));
             }
-            Ok(_) => match copy_entry(&from, &to, &mut budget) {
-                Ok(()) => report.copied.push(label),
-                Err(e) => report.skipped.push(format!("{label}: {}", e.kind())),
-            },
+            Ok(meta) => {
+                let before = budget;
+                let mut omitted = Vec::new();
+                let copied = copy_entry(&from, &to, &mut budget).and_then(|()| {
+                    if meta.is_dir() {
+                        left_out(&from, MAX_DEPTH, &mut omitted)?;
+                    }
+                    Ok(())
+                });
+                match copied {
+                    Ok(()) => {
+                        if let Some(first) = omitted.iter().min() {
+                            report.skipped.push(format!(
+                                "{label}: copied without {} symbolic links or special files, \
+                                 such as {}",
+                                omitted.len(),
+                                first.strip_prefix(&from).unwrap_or(first).display()
+                            ));
+                        }
+                        report.copied.push(label);
+                    }
+                    Err(e) => {
+                        remove_entry(&to);
+                        budget = before;
+                        report.skipped.push(format!("{label}: {e}"));
+                    }
+                }
+            }
             Err(_) => {}
         }
     };

@@ -14,14 +14,14 @@ This specification makes no claim of a rendered GTK implementation or runtime vi
 
 ### Visual language: gray workbench
 
-LADE is a dark, gray, desktop tool. Three ideas carry the whole interface:
+LADE is a dark, gray, desktop tool. Four ideas carry the whole interface:
 
 - **Chrome and panes.** The window is one charcoal *chrome*. The header and the Objectives rail sit directly on it. The work area and the inspector are *panes*: rounded gray surfaces inset from the window edges and from each other by the same small gap, so the chrome shows as an even frame around them. Panes are separated by that gap, never by rules.
 - **One tab row, tabs joined to their pane.** A single row of fixed tabs runs across the window on the chrome: Workbench, Activity and Terminal above the work-area pane, Overview, Evidence and Feedback above the inspector pane. The current tab of each pane takes the pane's fill and joins it, with a concave curve on either side where its edges meet the pane's top; the other tabs stay on the chrome. Tabs are never closed, reordered or added.
-- **Surfaces by recipe, not by colour.** Every non-text element is one of five recipes: *chrome*, *pane*, *raised* (buttons, selects, popovers, the composer), *well* (sunken: text fields, search, segmented tracks, checkboxes) and *ghost* (no fill until hover: quiet buttons, rows, tabs). Raised surfaces have a hairline rim lit slightly brighter at the top and a short, soft shadow; wells have a rim and no shadow; panes have neither: their shape against the chrome is the edge.
+- **Surfaces by recipe, not by colour.** Every non-text element is one of five recipes: *chrome*, *pane*, *raised* (buttons, selects, popovers, search, the composer), *well* (sunken: text fields, segmented tracks, checkboxes) and *ghost* (no fill until hover: quiet buttons, rows, tabs). Raised surfaces have a hairline rim lit slightly brighter at the top and a short, soft shadow; wells have a rim and no shadow; panes have neither: their shape against the chrome is the edge.
 - **One accent.** Fluorescent lime is the only hue in the chrome, used generously as detail. It marks the available primary action, checked controls, the LADE mark, the header icons, the new-Objective sign, the search glass, disclosure chevrons, the current pane tab's label, the selected Objective's and file's title, the checked segment, the avatar's initials, the text caret and text selection. It is never a border or focus ring, a panel tint, row stripe or tab underline, and never the only signal of a state.
 
-Selection and hover are fills, not inversions: hover lays the *hover* fill (white at 6%) over the ghost item; the current Objective, file, tab or menu row lays the *selected* fill (white at 10%) and moves its text to the strong ink. Text keeps its ladder: strong, primary, secondary and metadata ink are white at decreasing luminance. No gradients, textures, glows or glass.
+Selection and hover are fills, not inversions: hover lays the *hover* fill (white at 6%) over the ghost item; the current Objective, file or menu row lays the *selected* fill (white at 10%), while the current pane tab takes its pane's fill. The title of the current Objective, file or tab takes the accent ink; a current menu row takes the strong ink. Text keeps its ladder: strong, primary, secondary and metadata ink are white at decreasing luminance. No gradients, textures, glows or glass.
 
 ### Non-negotiable visual corrections
 
@@ -66,11 +66,11 @@ Define semantic token names centrally (`crates/lade-desktop/src/assets/style.css
 | --- | --- | --- |
 | chrome | `#141416` | Window background: header, Objectives rail, empty and connection states |
 | surface | `#1C1C1F` | Pane fill: work area, inspector, code viewer, terminal, dialogs |
-| raised / raised.hover / raised.pressed | `#27272B` / `#2E2E33` / `#232327` | Buttons, selects, the active segment, the composer, your activity bubbles, the avatar |
-| well | `#161618` | Text fields, search, segmented tracks, unchecked checkboxes |
+| raised / raised.hover / raised.pressed | `#27272B` / `#2E2E33` / `#232327` | Buttons, selects, the active segment, search, the composer, your activity bubbles, the avatar |
+| well | `#161618` | Text fields, segmented tracks, unchecked checkboxes |
 | popover | `#232327` | Popovers, menus, tooltips |
 | hover fill | white at 6% | Ghost items under the pointer: quiet buttons, rows, tabs, menu rows |
-| selected fill | white at 10% | Current Objective, file, tab, menu row |
+| selected fill | white at 10% | Current Objective, file, menu row |
 | rim / rim.raised | white at 8% / 14% | Hairline edge of raised, well and floating surfaces; the brighter top edge of raised ones |
 | hairline | white at 6% | In-list separators |
 
@@ -78,7 +78,7 @@ Define semantic token names centrally (`crates/lade-desktop/src/assets/style.css
 
 | Token | Value | Use |
 | --- | --- | --- |
-| ink.strong | `#F4F4F5` | Titles, the current item, text on raised selections |
+| ink.strong | `#F4F4F5` | Titles, the current menu row, text on raised selections |
 | ink.primary | `#E4E4E7` | Body text, controls |
 | ink.secondary | `#B9B9C0` | Descriptions, readable supporting text, icons |
 | ink.metadata | `#A4A4AC` | Functional metadata, inactive tabs, placeholders; at least 4.5:1 on every surface and fill above |
@@ -110,7 +110,7 @@ Deletion is a cool rose red and addition a mint green, kept apart in hue from th
 
 | Token | Drawing | Used by |
 | --- | --- | --- |
-| shadow.soft | `0 1px 2px` black at 28% | Raised controls; the composer adds `0 3px 10px` |
+| shadow.soft | `0 1px 2px` black at 28% | Raised controls; search and the composer add `0 3px 10px` |
 | shadow.popover | `0 8px 24px` black at 45% | Popovers, menus (`0 3px 9px` for tooltips) |
 | shadow.dialog | `0 16px 40px` black at 60% | Dialogs |
 
@@ -128,7 +128,7 @@ UI text uses **Instrument Sans**; code, paths and terminal text use **Fragment M
 | Section title | 15 / 600 | About 20 |
 | Group label (rail) | 12 / 500, metadata ink | About 16; sentence case |
 | Field label | 13 / 500, secondary ink | About 18; labels form fields |
-| UI body | platform size (14 at 100%) / 400 | About 19 (1.38); same baseline across peers |
+| UI body | platform size (14 at 100%) / 400, 600 for emphasis | About 19 (1.38); same baseline across peers |
 | Controls and tabs | 13 / 500 | About 18 |
 | Metadata | 12 / 500 | About 16; readable contrast, never below 12 |
 | Code and diff | 12.5 monospace / 400 | About 20; aligned gutters and selection |
@@ -151,9 +151,9 @@ Radii by role, so surfaces agree without one-off values:
 | 4 | Checkboxes, focus rings around text |
 | 6 | File rows, menu and result rows |
 | 7 | Items inside a segmented track, tooltips |
-| 8 | Buttons, selects, fields, search, Objective rows |
-| 10 | Segmented tracks, inline messages, notices, the top corners of a tab and its concave feet |
-| 12 | Popovers, error and warning boxes |
+| 8 | Buttons, selects, fields, Objective rows |
+| 10 | Segmented tracks, inline messages, the top corners of a tab and its concave feet |
+| 12 | Popovers, search, the notice bar |
 | 14 | Panes and dialogs |
 | 16–17 | Activity bubbles and the composer |
 
@@ -165,8 +165,8 @@ Default control height is 32 (28 inside a segmented track, 30 for fields), expan
 | --- | --- |
 | Objective row | One line: the title, truncated, and a small status sign at the right when the Objective has badges or is archived; the full title, state, badges and outcome in the tooltip and accessible name. Ghost row; unselected titles medium weight; hover fill; selected fill with the title in accent ink at the same weight; no lateral rule |
 | Header/search | On the chrome; the mark in the accent beside the wordmark; search a raised card like the Activity composer (12 radius, lit top rim, soft shadow, the glass in the accent), then the menu button centred between it and the aligned avatar/name group; no account greeting |
-| Pane tabs (work area and inspector) | Fixed destinations, never closed, reordered or added. No track. Each tab is 30 high with 12 side padding, 13/500 text and 10-radius top corners. Inactive tabs use metadata ink on the chrome and take the hover fill under the pointer; the current tab takes the pane's fill and strong ink and joins the pane through its concave feet. Focus is an inset focus ring |
-| Segmented control (Diff/Full, compact regions) | A well track (10 radius, 2 padding) holding ghost items (7 radius); the current item is raised with its rim and soft shadow and strong ink |
+| Pane tabs (work area and inspector) | Fixed destinations, never closed, reordered or added. No track. Each tab is 30 high with 12 side padding, 13/500 text and 10-radius top corners. Inactive tabs use metadata ink on the chrome and take the hover fill under the pointer; the current tab takes the pane's fill and an accent label and joins the pane through its concave feet. Focus is an inset focus ring |
+| Segmented control (Diff/Full, compact regions) | A well track (10 radius, 2 padding) holding ghost items (7 radius); the current item is raised with its rim and soft shadow and accent ink |
 | File list | Ghost rows; file name first, directory dimmed below with change counts right-aligned beside it; full path in tooltip and accessible name; selected row on the selected fill; symbols distinguish file changes |
 | Code/diff | Stable line-number/sign gutters, monospaced alignment, restrained syntax; semantically colored changed lines; selection remains visible over diff fill |
 | Feedback reference | Compact file/range/version label above the comment text; no oversized author avatar or decorative quote card |
@@ -180,12 +180,12 @@ Default control height is 32 (28 inside a segmented track, 30 for fields), expan
 | Primary/secondary actions | Primary: accent fill with accent ink, semibold. Secondary: raised. Quiet: ghost. Consistent dimensions; no permanently emphasized unavailable Integrate |
 | Error/warning | Readable local message near the relevant control on its semantic fill and rim; sign and text; preserve room for correction rather than toast-only styling |
 | Empty/loading | Functional heading or progress plus the relevant action (Select an Objective offers New Objective); no empty side columns, illustrations, motivational copy or perpetual decorative animation |
-| Disclosure | Theme chevron in metadata ink beside a medium-weight secondary label; no text triangles |
+| Disclosure | Theme chevron in the accent beside a medium-weight secondary label; no text triangles |
 | Destructive action | Raised with deletion ink and a deletion rim; hover takes the deletion fill; never visually identical to an ordinary neutral action |
 
 The above describes how supplied state looks, not which action is allowed. A disabled action keeps its place and a readable explanation, except in *More actions*, which lists only what is available now; lowering the opacity of an entire panel is not an acceptable substitute. Agent output and observed evidence stay apart by place and label: agent text appears only in Activity under *Agent*, and checks LADE ran only in Evidence.
 
-One coherent symbolic icon family in secondary ink, strong ink on hover. The accent colours the header icons, the new-Objective sign, the search glass and disclosure chevrons, lighter on hover; a disabled icon returns to metadata ink. Preserve legitimate content imagery and user-authored emoji. Do not invent a replacement for the existing logo or turn an unavailable profile asset into a fabricated face.
+One coherent symbolic icon family in secondary ink, strong ink on hover. The accent colours the header icons and the new-Objective sign, both lighter on hover, and the search glass and disclosure chevrons; a disabled icon returns to metadata ink. Preserve legitimate content imagery and user-authored emoji. Do not invent a replacement for the existing logo or turn an unavailable profile asset into a fabricated face.
 
 ## 6. Visual states and motion
 
@@ -193,9 +193,9 @@ Capture default, hover, pressed, selected, focused, disabled, loading and error 
 
 | State | Ghost item | Raised control | Primary | Well |
 | --- | --- | --- | --- | --- |
-| Hover | Hover fill, ink brightens | raised.hover | accent.hover | Rim brightens (search) |
+| Hover | Hover fill, ink brightens | raised.hover; on the search card, the rim brightens | accent.hover | — |
 | Pressed | Selected fill | raised.pressed, no shadow | accent | — |
-| Selected/checked | Selected fill, accent ink | raised, accent ink (segment) | — | Accent fill (checkbox) |
+| Selected/checked | Selected fill, accent ink (strong ink in menus); the current pane tab takes the pane's fill | raised, accent ink (segment) | — | Accent fill (checkbox) |
 | Focus | Focus outline | Focus outline | Focus outline outside the fill | Focus-colour border plus inset 1 px ring; on the search and composer cards, the rim alone |
 | Disabled | Metadata ink, no fill | raised.pressed, disabled rim, metadata ink | Same as raised | Unchanged fill, metadata ink |
 

@@ -5,12 +5,12 @@ use std::cell::{Ref, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use super::agent_session::{AgentSessionChange, AgentSessionState};
+use super::agent_session::AgentSessionState;
 use super::drafts::DraftEditor;
 use super::model::{
-    ActionSurface, Attention, ChangeList, ConnectionState, DraftId, DraftState, InputSummary, Load,
-    ObjectiveDetail, ObjectiveId, ObjectiveSummary, Refusal, SearchResults, ServiceNotice,
-    Settings, Workspace, WorkspaceId,
+    ActionSurface, Attention, ChangeList, CommandsSave, ConnectionState, DraftId, DraftState,
+    InputSummary, Load, ObjectiveDetail, ObjectiveId, ObjectiveSummary, Refusal, SearchResults,
+    ServiceNotice, Settings, Workspace, WorkspaceId,
 };
 use crate::presentation::terminal::{TerminalSession, TerminalStatus};
 
@@ -55,20 +55,12 @@ pub enum Change {
     Session(ObjectiveId),
     Resources,
     Dialogs,
+    CommandsSave,
     Terminal(ObjectiveId),
     Lifetime,
     DesktopAttention,
-}
-
-impl From<AgentSessionChange> for Change {
-    fn from(change: AgentSessionChange) -> Self {
-        match change {
-            AgentSessionChange::Catalog => Self::Catalog,
-            AgentSessionChange::Session(id) => Self::Session(id),
-            AgentSessionChange::Resources => Self::Resources,
-            AgentSessionChange::Dialogs => Self::Dialogs,
-        }
-    }
+    /// The selected Objective is not among those the transport reloads after missed events.
+    SelectionOutdated,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -83,12 +75,13 @@ pub struct Board<'a> {
     pub archive: Vec<&'a ObjectiveSummary>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct PresentationState {
     pub connection: ConnectionState,
     pub workspaces: Vec<Workspace>,
     pub active_workspace: Option<WorkspaceId>,
     pub settings: Settings,
+    pub commands_save: CommandsSave,
     pub objectives: Vec<ObjectiveSummary>,
     pub details: HashMap<ObjectiveId, Load<ObjectiveDetail>>,
     pub activity: HashMap<ObjectiveId, ActivityLog>,
@@ -96,6 +89,10 @@ pub struct PresentationState {
     pub working_updated: HashSet<ObjectiveId>,
     pub drafts: HashMap<ObjectiveId, Vec<DraftEditor>>,
     pub inputs: HashMap<ObjectiveId, Vec<InputSummary>>,
+    /// Objectives whose complete draft list is held. Events can add drafts before that.
+    pub drafts_loaded: HashSet<ObjectiveId>,
+    /// Objectives whose complete input list is held. Events can add inputs before that.
+    pub inputs_loaded: HashSet<ObjectiveId>,
     pub viewer: ViewerState,
     pub search: Load<SearchResults>,
     pub notices: Vec<ServiceNotice>,
@@ -109,40 +106,11 @@ pub struct PresentationState {
     pub notifications_unavailable: Option<String>,
 }
 
-impl Default for PresentationState {
-    fn default() -> Self {
-        Self::new(ConnectionState::Connecting)
-    }
-}
 impl PresentationState {
     pub fn new(connection: ConnectionState) -> Self {
         Self {
             connection,
-            workspaces: Vec::new(),
-            active_workspace: None,
-            settings: Settings::default(),
-            objectives: Vec::new(),
-            details: HashMap::new(),
-            activity: HashMap::new(),
-            changes: HashMap::new(),
-            working_updated: HashSet::new(),
-            drafts: HashMap::new(),
-            inputs: HashMap::new(),
-            viewer: ViewerState {
-                key: None,
-                content: ViewerContent::Empty,
-                reveal: None,
-            },
-            search: Load::NotLoaded,
-            notices: Vec::new(),
-            notices_received: 0,
-            command_status: HashMap::new(),
-            refusals: HashMap::new(),
-            ui: UiState::default(),
-            agent_session: AgentSessionState::default(),
-            terminals: Vec::new(),
-            service_stopped: false,
-            notifications_unavailable: None,
+            ..Self::default()
         }
     }
 
@@ -167,12 +135,35 @@ impl PresentationState {
         self.detail(self.ui.selected.as_ref()?)
     }
 
+    /// Why the selected Objective could not be loaded.
+    pub fn selected_failure(&self) -> Option<&str> {
+        match self.details.get(self.ui.selected.as_ref()?)? {
+            Load::Failed(message) => Some(message),
+            _ => None,
+        }
+    }
+
     pub fn selected_ui(&self) -> Option<&ObjectiveUi> {
         self.ui.per_objective.get(self.ui.selected.as_ref()?)
     }
 
     pub fn objective_ui_mut(&mut self, id: &ObjectiveId) -> &mut ObjectiveUi {
         self.ui.per_objective.entry(id.clone()).or_default()
+    }
+
+    /// Selects an Objective and makes its repository the active one, so that the rail and searches
+    /// match the panes.
+    pub fn select(&mut self, id: &ObjectiveId) -> Vec<Change> {
+        if self.ui.selected.as_ref() == Some(id) {
+            return Vec::new();
+        }
+        self.ui.selected = Some(id.clone());
+        let workspace = self.objective(id).map(|o| o.workspace_id.clone());
+        if workspace.is_none() || workspace == self.active_workspace {
+            return vec![Change::Selection];
+        }
+        self.active_workspace = workspace;
+        vec![Change::Selection, Change::Workspaces, Change::Objectives]
     }
 
     pub fn workspace_objectives(&self) -> impl Iterator<Item = &ObjectiveSummary> {
@@ -267,10 +258,6 @@ impl PresentationState {
         self.refusals
             .get(&(objective_id.clone(), surface))
             .map(|kept| &kept.refusal)
-    }
-
-    pub fn command_note(&self, objective_id: &ObjectiveId) -> Option<&ServiceNotice> {
-        self.command_status.get(objective_id)
     }
 
     fn keep_refusal(

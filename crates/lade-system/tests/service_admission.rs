@@ -9,6 +9,7 @@ mod service_support;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
+use std::sync::mpsc::RecvTimeoutError;
 
 use lade_protocol::client::{
     ClientBody, ClientEnvelope, Empty, ErrorCode, Event, ReplyData, Request, RequestFrame,
@@ -99,7 +100,7 @@ fn wrong_capability_and_pre_auth_frames_close_the_link() {
     let error = Client::connect(&env.socket(), &wrong)
         .err()
         .expect("refused");
-    assert!(error.contains("welcome"), "{error}");
+    assert!(error.contains("welcome: Err(Disconnected)"), "{error}");
 
     let (mut writer, frames) = raw_connect(&env.socket());
     writer
@@ -111,14 +112,20 @@ fn wrong_capability_and_pre_auth_frames_close_the_link() {
     ));
     let frame = RequestFrame::new(new_id(), None, Request::Snapshot(Empty {})).unwrap();
     let _ = writer.write(&ClientEnvelope::new(ClientBody::Request(frame)));
-    assert!(frames.recv_timeout(service_support::TIMEOUT).is_err());
+    assert!(matches!(
+        frames.recv_timeout(service_support::TIMEOUT),
+        Err(RecvTimeoutError::Disconnected)
+    ));
 
     let (mut writer, frames) = raw_connect(&env.socket());
     let auth = ClientBody::Auth {
         capability: Capability::parse(env.capability()).unwrap(),
     };
     writer.write(&ClientEnvelope::new(auth)).unwrap();
-    assert!(frames.recv_timeout(service_support::TIMEOUT).is_err());
+    assert!(matches!(
+        frames.recv_timeout(service_support::TIMEOUT),
+        Err(RecvTimeoutError::Disconnected)
+    ));
 
     let stream = raw_write(&env.socket(), &[0xff, 0xff, 0xff, 0xff]);
     drop(stream);
@@ -174,7 +181,9 @@ fn invalid_request_keeps_the_link_and_restart_rotates_admission() {
     assert_ne!(env.capability(), old_capability);
     assert_ne!(service.service_epoch(), old_epoch);
     assert!(Client::connect(&env.socket(), &old_capability).is_err());
-    let client = env.connect();
+    let mut client = env.connect();
+    // Notices for a new client are sent before the reply to its first request.
+    assert!(client.call(Request::Snapshot(Empty {})).is_ok());
     let notice = client
         .events
         .iter()

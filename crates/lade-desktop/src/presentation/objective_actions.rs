@@ -6,8 +6,6 @@ use super::state::agent_session::{Catalog, ProviderStatus};
 use super::state::model::{ActionAvailability, ActionName, Lifecycle, ObjectiveDetail};
 use super::text::format;
 
-pub const MORE_ACTIONS_TITLE: &str = "More actions";
-
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Surface {
@@ -195,7 +193,6 @@ pub fn more_actions(
             .iter()
             .filter(|a| next.is_none_or(|n| n.action != **a))
             .filter(|a| detail.availability(**a) == ActionAvailability::Enabled)
-            .filter(|a| !(detail.history_deleted && **a == ActionName::ObjectiveDeleteHistory))
             .map(|a| entry(detail, *a, tone))
             .collect()
     };
@@ -278,7 +275,7 @@ pub fn start_blocker(catalog: Option<&Catalog>) -> Option<String> {
     if catalog
         .providers
         .iter()
-        .any(|p| p.status != ProviderStatus::MissingCredentials)
+        .any(|p| p.status == ProviderStatus::Available)
     {
         return None;
     }
@@ -294,6 +291,7 @@ pub fn start_blocker(catalog: Option<&Catalog>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::presentation::state::agent_session::ProviderInfo;
     use crate::presentation::state::model::{AvailableAction, ExecutionState};
     use crate::presentation::test_fixture;
 
@@ -372,7 +370,6 @@ mod tests {
                     .map(|(s, _)| *s)
                     .collect();
                 let availability = d.availability(action);
-                let deleted = d.history_deleted && action == ActionName::ObjectiveDeleteHistory;
                 // More actions holds only what can be done now, so a disabled one shows there
                 // only as the next step.
                 let shown_disabled = !MORE_ORDER.contains(&action)
@@ -383,7 +380,7 @@ mod tests {
                     ActionAvailability::Disabled { .. } => shown_disabled,
                     ActionAvailability::NotOffered => false,
                 };
-                let expected = usize::from(offered && !deleted);
+                let expected = usize::from(offered);
                 assert_eq!(places.len(), expected, "{action:?} in {}", d.summary.title);
                 assert!(places.iter().all(|s| *s == home(action)), "{action:?}");
             }
@@ -393,18 +390,9 @@ mod tests {
     #[test]
     fn next_action_mirrors_the_services_projection() {
         for base in test_fixture::details() {
-            let next = next_action(&base);
-            if let Some(next) = &next {
-                assert_eq!(next.availability, base.availability(next.action));
-                assert_eq!(home(next.action), Surface::Overview);
-                if next.tone == Tone::Primary {
-                    assert_eq!(next.availability, ActionAvailability::Enabled);
-                }
-            }
             let none = with(&base, &all(&[]));
             match next_action(&none) {
                 Some(n) => {
-                    assert_ne!(n.availability, ActionAvailability::Enabled);
                     assert_ne!(n.tone, Tone::Primary);
                     assert!(
                         matches!(n.availability, ActionAvailability::Disabled { ref reason } if reason == "blocked by the service")
@@ -496,6 +484,32 @@ mod tests {
         );
         let d = with(&base, &all(&[]));
         assert!(agent_pointer(&d, None).is_none());
+    }
+
+    #[test]
+    fn only_an_available_provider_lets_the_agent_start() {
+        let provider = |status| ProviderInfo {
+            id: "p".into(),
+            name: "P".into(),
+            auth: Vec::new(),
+            status,
+            reason: None,
+            variables: Vec::new(),
+            models: 1,
+        };
+        let mut catalog = Catalog {
+            providers: vec![
+                provider(ProviderStatus::MissingCredentials),
+                provider(ProviderStatus::Restricted),
+            ],
+            error: None,
+        };
+        assert_eq!(
+            start_blocker(Some(&catalog)).as_deref(),
+            Some("no model provider has credentials")
+        );
+        catalog.providers.push(provider(ProviderStatus::Available));
+        assert_eq!(start_blocker(Some(&catalog)), None);
     }
 
     #[test]

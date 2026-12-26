@@ -1,5 +1,5 @@
 use super::*;
-use crate::presentation::test_fixture::fixture_updates;
+use crate::presentation::test_fixture;
 
 fn screen(text: &str) -> Screen {
     let mut s = Screen::new(20, 5);
@@ -44,6 +44,21 @@ fn a_colour_reset_at_the_right_margin_preserves_pending_wrap() {
     s.feed("\x1b[0mY");
     assert_eq!(s.screen_lines()[..2], ["x".repeat(20), "Y".into()]);
     assert_eq!(s.cursor(), (1, 1));
+}
+
+#[test]
+fn moving_the_cursor_with_an_escape_cancels_a_pending_wrap() {
+    let line = "x".repeat(20);
+    let s = screen(&format!("\x1b7{line}\x1b8Y"));
+    assert_eq!(
+        s.screen_lines()[..2],
+        [format!("Y{}", "x".repeat(19)), String::new()]
+    );
+    let s = screen(&format!("\r\n{line}\x1bMY"));
+    assert_eq!(
+        s.screen_lines()[..2],
+        [format!("{}Y", " ".repeat(19)), line]
+    );
 }
 
 #[test]
@@ -112,6 +127,25 @@ fn a_shrinking_resize_keeps_the_cursor_on_its_line() {
 }
 
 #[test]
+fn shrinking_during_a_full_screen_program_keeps_the_prompt_and_the_lines_above_it() {
+    let mut s = Screen::new(80, 24);
+    for i in 0..23 {
+        s.feed(&format!("line {i}\r\n"));
+    }
+    s.feed("[lade] worktree$ \x1b[?1049hfull screen");
+    s.resize(40, 10);
+    assert_eq!(s.screen_lines()[0], "full screen");
+    s.feed("\x1b[?1049l");
+    assert_eq!(s.cursor(), (9, 17));
+    assert_eq!(s.screen_lines()[9], "[lade] worktree$");
+    assert_eq!(s.scrollback_len(), 14);
+    let (text, _) = s.render();
+    for i in 0..23 {
+        assert!(text.contains(&format!("line {i}\n")), "{text:?}");
+    }
+}
+
+#[test]
 fn the_caret_sits_after_the_prompts_trailing_space() {
     let s = screen("abc\r\nbash-5.2$ ");
     let (text, offset) = s.render();
@@ -131,6 +165,41 @@ fn modes_are_tracked() {
     assert!(s.application_cursor && s.bracketed_paste && !s.cursor_visible);
     s.feed("\x1b[?1l\x1b[?2004l");
     assert!(!s.application_cursor && !s.bracketed_paste);
+}
+
+#[test]
+fn unsupported_sequences_leave_the_screen_as_it_was() {
+    for sequence in [
+        "\x1b[4:3m",
+        "\x1b[>1u",
+        "\x1b[<u",
+        "\x1b[=1;1u",
+        "\x1b[?u",
+        "\x1b[>4;2m",
+        "\x1b[?1049s",
+        "\x1b[2 @",
+        "\x1b[?2026$p",
+        "\x1b[5*x",
+        "\x1b%G",
+        "\x1b#3",
+        "\x1b$(C",
+        "\x1b\x1b[1m",
+        "\x1bP$q\x07m\x1b\\",
+        "\x1b_payload\x1b\\",
+        "\x1b^payload\x1b\\",
+        "\x1bXpayload\x1b\\",
+        "\x1b]0;title\x1b\\",
+    ] {
+        let s = screen(&format!("ab{sequence}c"));
+        assert_eq!(s.screen_lines()[0], "abc", "{sequence:?}");
+        assert_eq!(s.cursor(), (0, 3), "{sequence:?}");
+    }
+}
+
+#[test]
+fn an_escape_sequence_ends_an_unterminated_string() {
+    let s = screen("\x1bPpayload\x1b[2;1Hafter");
+    assert_eq!(s.screen_lines()[..2], ["", "after"]);
 }
 
 #[test]
@@ -163,23 +232,12 @@ fn gaps_are_marked_visibly() {
     );
     assert!(text.contains("[… output skipped …]"), "{text}");
     assert!(!text.contains("late"));
-    assert_eq!(session.screen.skipped_bytes, 5000);
 }
 
 #[test]
 fn only_a_defined_objective_points_to_activity_for_its_terminal() {
-    use crate::presentation::state::model::{ConnectionState, ExecutionState};
-    use crate::presentation::state::store::PresentationState;
-    let mut state = PresentationState::new(ConnectionState::Connected);
-    for update in fixture_updates() {
-        state.apply(update);
-    }
-    let mut summary = state
-        .details
-        .values()
-        .find_map(|d| d.loaded().cloned())
-        .unwrap()
-        .summary;
+    use crate::presentation::state::model::ExecutionState;
+    let mut summary = test_fixture::details().remove(0).summary;
     summary.lifecycle = Lifecycle::Defined;
     summary.execution.state = ExecutionState::None;
     assert!(awaits_first_start(&summary));

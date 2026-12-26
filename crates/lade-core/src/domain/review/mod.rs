@@ -12,9 +12,7 @@ mod verification;
 pub use approval::{
     Approval, ApprovalState, ApproveCandidate, IntegrationPlan, InvalidationReason,
 };
-pub use candidate::{
-    Candidate, CandidateStatus, ChangeCounts, NewCandidate, RefreshOutcome, RefreshResult,
-};
+pub use candidate::{Candidate, CandidateStatus, ChangeCounts, NewCandidate, RefreshOutcome};
 pub use verification::{
     Evidence, MAX_ARGV_ITEMS, NewVerification, Provenance, Verification, VerificationEnd,
     VerificationOutcome,
@@ -47,9 +45,9 @@ impl Review {
     ///
     /// # Errors
     ///
-    /// `DomainError::DurabilityFailure` when the rows are inconsistent: candidates out of order or
-    /// of another Objective, more than one current candidate or valid approval, or checks and
-    /// approvals of unknown candidates.
+    /// `DomainError::DurabilityFailure` when the rows are inconsistent: candidates out of order,
+    /// more than one current candidate or valid approval, or checks and approvals of unknown
+    /// candidates.
     pub fn restore(
         objective_id: ObjectiveId,
         candidates: Vec<Candidate>,
@@ -59,9 +57,6 @@ impl Review {
         let ordered = candidates
             .windows(2)
             .all(|pair| pair[0].ordinal < pair[1].ordinal);
-        let owned = candidates
-            .iter()
-            .all(|candidate| candidate.objective_id == objective_id);
         let known = |id: CandidateId| candidates.iter().any(|candidate| candidate.id == id);
         let current = candidates
             .iter()
@@ -72,7 +67,6 @@ impl Review {
             .filter(|approval| approval.state == ApprovalState::Valid)
             .count();
         let consistent = ordered
-            && owned
             && current <= 1
             && valid <= 1
             && verifications

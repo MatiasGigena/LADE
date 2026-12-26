@@ -107,11 +107,6 @@ impl Objective {
     }
 
     #[must_use]
-    pub fn into_record(self) -> ObjectiveRecord {
-        self.record
-    }
-
-    #[must_use]
     pub const fn id(&self) -> ObjectiveId {
         self.record.id
     }
@@ -124,11 +119,6 @@ impl Objective {
     #[must_use]
     pub const fn execution(&self) -> &Execution {
         &self.record.execution
-    }
-
-    #[must_use]
-    pub const fn revision(&self) -> Revision {
-        self.record.revision
     }
 
     fn update<T>(
@@ -344,25 +334,6 @@ impl Objective {
                 return Err(DomainError::InvalidLifecycle(CLOSED));
             }
             record.execution.select_model(model)
-        })
-    }
-
-    /// # Errors
-    ///
-    /// - `DomainError::InvalidLifecycle` when the Objective is closed.
-    /// - Otherwise fails as `Execution::replace_session` does, or with `DomainError::LimitReached`
-    ///   when the revision is exhausted.
-    pub fn replace_session(
-        &mut self,
-        session_id: SessionId,
-        model: ModelRef,
-        now: Timestamp,
-    ) -> Result<Revision, DomainError> {
-        self.update(now, |record| {
-            if record.lifecycle.is_terminal() {
-                return Err(DomainError::InvalidLifecycle(CLOSED));
-            }
-            record.execution.replace_session(session_id, model)
         })
     }
 

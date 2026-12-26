@@ -4,7 +4,7 @@
     "package": "@earendil-works/pi-coding-agent",
     "version": "1.11.0"
   },
-  "generated_from": "node packages/pi-worker/src/catalog.ts (provider ids and auth facts of the pinned SDK catalogue) and the reviewed tables in crates/lade-system/src/supervision/{credentials,gateway,providers}.rs",
+  "generated_from": "node packages/pi-worker/src/catalog.ts <out.json> (provider ids and auth facts of the pinned SDK catalogue) and the reviewed tables in crates/lade-system/src/adapters/providers.rs and crates/lade-system/src/supervision/provider_access.rs",
   "providers": [
     {
       "id": "amazon-bedrock",
@@ -463,58 +463,5 @@
       "status": "restricted",
       "reason": "no reviewed egress policy in this LADE build for https://generativelanguage.googleapis.com/v1beta; Google AI Ultra plan: interactive OAuth login and refresh-token storage are restricted (no refresh-token custody: open product decision)"
     }
-  ],
-  "custom_providers": {
-    "status": "supported",
-    "source": "LADE profile models.json ($XDG_STATE_HOME/lade/profile/models.json)",
-    "rules": [
-      "https endpoints, or plain http only to loopback/local hosts",
-      "credentials only as one whole $LADE_PROVIDER_* variable resolved from the laded environment or credentials.env; literal keys only for local endpoints",
-      "no !command values, no other environment interpolation, no oauth blocks",
-      "ids must not redefine a provider with a reviewed LADE policy or credential mapping",
-      "egress is allowed to exactly the declared host:port (private addresses only for local endpoints)"
-    ]
-  },
-  "resources": {
-    "context_files": "supported: LADE profile AGENTS.md, then the worktree root's own context file in pi order (AGENTS.override.md, AGENTS.md, AGENTS.MD, CLAUDE.md, CLAUDE.MD)",
-    "skills": "supported: LADE profile skills/",
-    "prompt_templates": "supported: LADE profile prompts/, expanded once by pi",
-    "extensions": "supported with approval: LADE profile extensions/, approved by sha256 content hash, re-verified by the worker",
-    "repository_pi_dir": "restricted: repository .pi/ resources are not loaded (untrusted repository content)",
-    "system_md": "restricted: SYSTEM.md / APPEND_SYSTEM.md are not loaded; LADE's system note is the only addition",
-    "themes": "restricted: no terminal themes in the GTK client",
-    "packages": "restricted: pi packages (npm/git installs) are not installed or loaded",
-    "settings_json": "restricted: global/project settings.json are not read; settings are in memory"
-  },
-  "extension_ui": {
-    "supported": [
-      "select",
-      "confirm",
-      "input",
-      "editor",
-      "notify"
-    ],
-    "display_only_noops": [
-      "setStatus",
-      "setWidget",
-      "setFooter",
-      "setHeader",
-      "setTitle",
-      "setWorkingMessage",
-      "setWorkingVisible",
-      "setWorkingIndicator",
-      "setHiddenThinkingLabel",
-      "onTerminalInput",
-      "addAutocompleteProvider",
-      "setToolsExpanded"
-    ],
-    "fail_explicitly": [
-      "custom",
-      "pasteToEditor",
-      "setEditorText",
-      "getEditorText",
-      "setEditorComponent",
-      "setTheme"
-    ]
-  }
+  ]
 }

@@ -115,10 +115,6 @@ fn restore_rejects_rows_that_cannot_come_from_one_review() {
     let out_of_order = vec![second.clone(), candidates[0].clone()];
     assert!(restore(out_of_order, Vec::new(), Vec::new()).is_err());
 
-    let mut foreign = candidates.clone();
-    foreign[0].objective_id = objective_id(9);
-    assert!(restore(foreign, Vec::new(), Vec::new()).is_err());
-
     let orphan_check = review.verifications().to_vec();
     assert!(restore(Vec::new(), orphan_check, Vec::new()).is_err());
     let orphan_approval = review.approvals().to_vec();

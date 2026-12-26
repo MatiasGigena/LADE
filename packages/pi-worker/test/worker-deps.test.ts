@@ -7,7 +7,6 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { compareCodeUnits } from "../src/json.ts";
 import type { JsonObject } from "../src/json.ts";
 import { FIXTURE_MODEL, FIXTURE_PROVIDER, fixtureProvider } from "../src/worker/fixture.ts";
 import { createAssistantMessageEventStream, normalizeContext } from "../src/worker/pi-ai.ts";
@@ -70,7 +69,7 @@ function closure(locked: JsonObject, root: string): string[] {
     }
   }
 
-  return [...seen].sort(compareCodeUnits);
+  return [...seen].sort();
 }
 
 test("the worker installs exactly one pi-ai: the copy every pi package resolves", () => {
@@ -141,7 +140,7 @@ test("the installed SDK is the pinned narrow-fork distribution and resolves upst
   // Security fixes upstream has not released yet: each replaces exactly one version pi pins, so an upgrade that moves pi's pin fails here.
   const overrides = new Map(Object.entries(record(record(manifest.npm_distribution).overrides)).map(([name, entry]) => [name, record(entry)]));
   assert.deepEqual(record(json(join(PACKAGE, "package.json")).overrides), Object.fromEntries([...overrides].map(([name, entry]) => [name, entry.version])), "every override is recorded");
-  assert.deepEqual(Object.keys(distribution).sort(compareCodeUnits), Object.keys(record(record(locked[""]).dependencies)).sort(compareCodeUnits), "every direct dependency is recorded");
+  assert.deepEqual(Object.keys(distribution).sort(), Object.keys(record(record(locked[""]).dependencies)).sort(), "every direct dependency is recorded");
 
   for (const [name, entry] of Object.entries(distribution)) {
     const pinned = record(entry);
@@ -183,13 +182,13 @@ test("the installed SDK is the pinned narrow-fork distribution and resolves upst
     keys.push(key);
   }
 
-  assert.deepEqual([...replaced].sort(compareCodeUnits), [...overrides.keys()].sort(compareCodeUnits), "every override replaces a package of upstream's lock");
+  assert.deepEqual([...replaced].sort(), [...overrides.keys()].sort(), "every override replaces a package of upstream's lock");
 
   const tree = closure(locked, SDK_PATH);
-  const production = Object.keys(locked).filter(path => path.length > 0 && record(locked[path]).dev !== true).sort(compareCodeUnits);
+  const production = Object.keys(locked).filter(path => path.length > 0 && record(locked[path]).dev !== true).sort();
   assert.deepEqual(production, tree, "every production package is in the SDK's dependency closure");
   const actual = tree.map(path => `${nameOf(path)}@${text(record(locked[path]).version)}`);
-  assert.deepEqual(actual.sort(compareCodeUnits), keys.sort(compareCodeUnits), "the SDK's locked closure is exactly upstream's install lock with the recorded overrides");
+  assert.deepEqual(actual.sort(), keys.sort(), "the SDK's locked closure is exactly upstream's install lock with the recorded overrides");
 
   for (const path of tree) {
     const installed = record(locked[path]);

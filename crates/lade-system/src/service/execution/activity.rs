@@ -99,7 +99,7 @@ impl Service {
             is_error,
             truncated: truncated || cut,
         };
-        Self::persisted(
+        let written = Self::persisted(
             "the activity item",
             oid,
             sql(storage::upsert_activity(self.store.conn(), oid, &row)),
@@ -111,7 +111,7 @@ impl Service {
             LiveItem {
                 objective: oid,
                 row,
-                dirty: false,
+                dirty: !written,
                 touched: Instant::now(),
             },
         );
@@ -122,6 +122,21 @@ impl Service {
     }
 
     pub(super) fn activity_delta(&mut self, oid: ObjectiveId, item_id: &Id, append: &str) {
+        // An open item leaves memory when the model pauses for longer than the retention.
+        if !self.live.items.contains_key(item_id)
+            && let Ok(Some((objective, row))) =
+                storage::load_activity_item(self.store.conn(), item_id)
+        {
+            self.live.items.insert(
+                item_id.clone(),
+                LiveItem {
+                    objective,
+                    row,
+                    dirty: false,
+                    touched: Instant::now(),
+                },
+            );
+        }
         let Some(live) = self.live.items.get_mut(item_id) else {
             return;
         };

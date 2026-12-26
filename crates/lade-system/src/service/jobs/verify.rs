@@ -6,6 +6,7 @@ use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use lade_core::domain::ids::GitId;
 use lade_core::domain::review::VerificationEnd;
@@ -13,8 +14,8 @@ use lade_core::domain::review::VerificationEnd;
 use crate::adapters::artifacts::ArtifactStore;
 use crate::adapters::git::{CommitSpec, Repository};
 use crate::adapters::sandbox::{
-    Limits, SandboxCgroups, SandboxError, SandboxTools, VERIFICATION_OUTPUT_LIMIT,
-    VERIFICATION_TIMEOUT, VerificationLaunch, run_bounded_with, verification_spec,
+    SandboxCgroups, SandboxError, SandboxTools, VERIFICATION_OUTPUT_LIMIT, VERIFICATION_TIMEOUT,
+    VerificationLaunch, run_bounded_with, verification_spec,
 };
 use crate::fault;
 use crate::supervision::sweep::{PidRecord, place_sandbox};
@@ -48,6 +49,7 @@ pub struct VerifyInput {
     pub objective: String,
     pub marker: String,
     pub cgroups: Option<Arc<SandboxCgroups>>,
+    pub stop: Arc<AtomicBool>,
 }
 
 #[derive(Debug)]
@@ -80,13 +82,21 @@ pub fn resolve_program(program: &str) -> Option<PathBuf> {
 }
 
 pub fn verify(input: &VerifyInput) -> VerifyOut {
+    if input.stop.load(Ordering::Relaxed) {
+        return VerifyOut {
+            end: VerificationEnd::Interrupted,
+            artifact: None,
+            truncated: false,
+            tail: String::new(),
+        };
+    }
     let error = |message: &str| VerifyOut {
         end: VerificationEnd::Error,
         artifact: input
             .artifacts
             .put(message.as_bytes())
             .ok()
-            .map(|d| d.to_hex()),
+            .map(|d| d.hex().to_owned()),
         truncated: false,
         tail: message.to_string(),
     };
@@ -101,11 +111,11 @@ pub fn verify(input: &VerifyInput) -> VerifyOut {
         timestamp: Some(0),
     }) {
         Ok(commit) => commit,
-        Err(e) => return error(&format!("verification copy failed: {}", e.code())),
+        Err(e) => return error(&format!("verification copy failed: {e}")),
     };
     let worktree = match repo.worktree_add(&input.branch, &commit, &input.copy_dir) {
         Ok(worktree) => worktree,
-        Err(e) => return error(&format!("verification copy failed: {}", e.code())),
+        Err(e) => return error(&format!("verification copy failed: {e}")),
     };
     fault::point("verify.copy");
     let result = run_verification(input, tools);
@@ -128,8 +138,6 @@ fn run_verification(input: &VerifyInput, tools: &SandboxTools) -> Result<VerifyO
         work_dir: input.copy_dir.clone(),
         argv,
         extra_ro: vec![input.repo.common_dir().to_path_buf()],
-        env: Vec::new(),
-        limits: Limits::VERIFICATION,
     })
     .map_err(built)?;
     spec.marker(&input.marker).map_err(built)?;
@@ -151,6 +159,7 @@ fn run_verification(input: &VerifyInput, tools: &SandboxTools) -> Result<VerifyO
         spec.command(tools).map_err(built)?,
         VERIFICATION_TIMEOUT,
         VERIFICATION_OUTPUT_LIMIT,
+        &input.stop,
         |pid| match &leaf {
             Some(leaf) => place_sandbox(pid, leaf, || PidRecord::of(pid).is_none()),
             None => Ok(()),
@@ -168,7 +177,7 @@ fn run_verification(input: &VerifyInput, tools: &SandboxTools) -> Result<VerifyO
             .artifacts
             .put(&outcome.output_tail)
             .ok()
-            .map(|d| d.to_hex()),
+            .map(|d| d.hex().to_owned()),
         truncated: outcome.truncated,
         tail: tail_text(&outcome.output_tail),
     })

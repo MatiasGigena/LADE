@@ -102,7 +102,7 @@ fn workspace_and_load_intents() -> Vec<(Intent, Option<RequestName>)> {
                     acceptance: String::new(),
                 },
                 integration_target: "main".into(),
-                start: StartPoint::Commit("A".repeat(40)),
+                start: StartPoint::Commit("a".repeat(40)),
             },
             Some(N::ObjectiveCreate),
         ),
@@ -173,6 +173,16 @@ fn review_intents() -> Vec<(Intent, Option<RequestName>)> {
             Some(N::DraftSave),
         ),
         (
+            I::RetargetDraft {
+                objective_id: oid(),
+                draft_id: DraftId::new(D),
+                expected_revision: 2,
+                destination_session_id: SessionId::new(S),
+                association_revision: 2,
+            },
+            Some(N::DraftRetarget),
+        ),
+        (
             I::DeleteDraft {
                 draft_id: DraftId::new(D),
                 expected_revision: 2,
@@ -189,7 +199,6 @@ fn review_intents() -> Vec<(Intent, Option<RequestName>)> {
                     revision: 2,
                 }],
                 mode: DeliveryMode::Steer,
-                note: None,
             },
             Some(N::FeedbackSubmit),
         ),
@@ -267,6 +276,12 @@ fn session_intents() -> Vec<(Intent, Option<RequestName>)> {
         (
             I::UpdateSettings {
                 default_model: ModelRef::new("anthropic", "claude-sonnet-5"),
+            },
+            Some(N::SettingsUpdate),
+        ),
+        (
+            I::SaveVerificationCommands {
+                commands: vec![vec!["git".into(), "diff".into(), "--check".into()]],
             },
             Some(N::SettingsUpdate),
         ),
@@ -410,68 +425,14 @@ fn terminal_and_service_intents() -> Vec<(Intent, Option<RequestName>)> {
 }
 
 fn every_intent() -> Vec<(Intent, Option<RequestName>)> {
-    use Intent as I;
-    let all: Vec<_> = [
+    [
         workspace_and_load_intents(),
         objective_intents(),
         review_intents(),
         session_intents(),
         terminal_and_service_intents(),
     ]
-    .concat();
-    for (intent, _) in &all {
-        match intent {
-            I::RetryConnection
-            | I::OpenWorkspace { .. }
-            | I::LoadObjective { .. }
-            | I::LoadActivity { .. }
-            | I::LoadChanges { .. }
-            | I::LoadDiff { .. }
-            | I::OpenFile { .. }
-            | I::LoadDrafts { .. }
-            | I::LoadInputs { .. }
-            | I::Search { .. }
-            | I::CreateObjective { .. }
-            | I::UpdateObjective { .. }
-            | I::StartExecution { .. }
-            | I::Cancel { .. }
-            | I::Resume { .. }
-            | I::SendMessage { .. }
-            | I::SaveDraft { .. }
-            | I::DeleteDraft { .. }
-            | I::SubmitFeedback { .. }
-            | I::Freeze { .. }
-            | I::ReturnForRevision { .. }
-            | I::Verify { .. }
-            | I::Approve { .. }
-            | I::Refresh { .. }
-            | I::Integrate { .. }
-            | I::Complete { .. }
-            | I::Discard { .. }
-            | I::Cleanup { .. }
-            | I::DeleteHistory { .. }
-            | I::UpdateSettings { .. }
-            | I::LoadModels { .. }
-            | I::LoadSessionTree { .. }
-            | I::NavigateSession { .. }
-            | I::ForkSession { .. }
-            | I::ImportSession { .. }
-            | I::ExportSession { .. }
-            | I::CompactSession { .. }
-            | I::ReloadSession { .. }
-            | I::ConfigureSession { .. }
-            | I::LoadResources
-            | I::DecideResource { .. }
-            | I::ImportProfile { .. }
-            | I::RespondDialog { .. }
-            | I::OpenTerminal { .. }
-            | I::TerminalInput { .. }
-            | I::ResizeTerminal { .. }
-            | I::CloseTerminal { .. }
-            | I::StopService { .. } => {}
-        }
-    }
-    all
+    .concat()
 }
 
 #[test]
@@ -546,7 +507,13 @@ fn payload_fields_follow_the_intent() {
     assert_eq!(query.side, wire::Side::Old);
     assert_eq!(
         open.1,
-        Context::File(oid(), Basis::Working, RepoPath::utf8("README"), Side::Old)
+        Context::File(
+            oid(),
+            Basis::Working,
+            RepoPath::utf8("README"),
+            Side::Old,
+            10
+        )
     );
 
     let create = every_intent()
@@ -566,17 +533,29 @@ fn payload_fields_follow_the_intent() {
 }
 
 #[test]
+fn saving_verification_commands_leaves_the_default_model_alone() {
+    let commands = vec![vec!["cargo".to_owned(), "test".to_owned()]];
+    let (request, _) = request(&Intent::SaveVerificationCommands {
+        commands: commands.clone(),
+    })
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        request,
+        Request::SettingsUpdate(wire::SettingsUpdateCommand {
+            default_model: None,
+            verification_commands: Some(commands),
+        })
+    );
+}
+
+#[test]
 fn invalid_view_values_are_refused_before_sending() {
     let err = request(&Intent::LoadObjective {
         objective_id: ObjectiveId::new("not-a-uuid"),
     })
     .unwrap_err();
     assert!(err.0.contains("objective id"));
-}
-
-#[test]
-fn intents_without_a_request_map_to_none() {
-    assert_eq!(request(&Intent::RetryConnection), Ok(None));
 }
 
 #[test]

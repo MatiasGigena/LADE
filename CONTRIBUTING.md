@@ -10,7 +10,8 @@ issues.
 
 ## Setup
 
-Full details are in [build.md](docs/implementation/build.md).
+The supported versions, the reasons for them and notes on the pre-commit hook are in
+[build.md](docs/implementation/build.md#supported-development-inputs).
 
 Prerequisites: Linux x86_64, Node 22.23.1 / npm 10.9.8, Python 3.11+, curl, `sha256sum`, a C compiler/linker,
 pkg-config, and the GTK 4.14 and GtkSourceView 5.12 development headers (on Ubuntu/Mint: `libgtk-4-dev`,
@@ -37,7 +38,7 @@ enabled automatically; the `git config` line above opts in.
 
 `./scripts/verify` is the gate: it must pass before a pull request is merged, and CI runs it. It covers pin checks,
 schema/DTO/fixture generation drift, `cargo fmt`, locked build and tests, Clippy with `-D warnings`, architecture and
-contrast checks, the license inventory, worker lint/type-check/tests, cross-language fixture comparison, the
+contrast checks, the license inventory, worker lint/type-check/tests, the
 installer tests and executable smoke checks. Individual commands are listed in
 [build.md](docs/implementation/build.md#verification). The long native, load and resilience scripts
 (`scripts/e2e-*`, `scripts/load`) are not part of it.

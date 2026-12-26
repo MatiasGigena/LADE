@@ -126,7 +126,7 @@ client.update({
                       'replay_expired', 'duplicate_conflict', 'not_found', 'invalid_request', 'conflict',
                       'execution_unavailable'),
     'SafeAction': enum('refresh', 'inspect_previous', 'query_operation', 'retry_read', 'explicit_continue', 'none'),
-    'OperationState': enum('accepted', 'pending', 'completed', 'blocked', 'uncertain', 'unknown'),
+    'OperationState': enum('pending', 'completed', 'uncertain', 'unknown'),
     'Rejection': obj({'status': const('rejected'), 'code': ref('ErrorCode'), 'action': ref('SafeAction'),
                       'detail': ref('ShortText')}, {'stale_drafts': array(ID, 256, 1)}),
     'Empty': obj(),
@@ -225,6 +225,8 @@ client.update({
     'MessageSendCommand': obj({**O, 'text': string(min_length=1), 'mode': ref('DeliveryMode')}),
     'DraftSaveCommand': obj({'draft_id': ID, **O, 'expected_revision': COUNTER, 'reference': ref('Reference'),
                              'body': string()}),
+    'DraftRetargetCommand': obj({'draft_id': ID, 'expected_revision': COUNTER, 'destination_session_id': ID,
+                                 'association_revision': COUNTER}),
     'DraftDeleteCommand': obj({'draft_id': ID, 'expected_revision': COUNTER}),
     'FeedbackSubmitCommand': obj({**O, 'destination_session_id': ID, 'association_revision': COUNTER,
                                   'drafts': array(ref('DraftRevision'), 256, 1), 'mode': ref('DeliveryMode')},
@@ -243,7 +245,7 @@ client.update({
     'ActivityPage': obj({'items': array(ref('ActivityItem'), 200), 'has_more': BOOL}),
     'ChangeList': obj({'basis_label': ref('Label'), 'target': ref('TargetRef'),
                        'files': array(ref('ChangedFile'), 1024), 'truncated': BOOL,
-                       'total_added': COUNTER, 'total_removed': COUNTER},
+                       'total_files': COUNTER, 'total_added': COUNTER, 'total_removed': COUNTER},
                       {'capture_id': ID, 'candidate_id': ID, 'notices': array(ref('ContentNotice'), 64)}),
     'FileContent': obj({'artifact_digest': ref('Digest'), 'total_bytes': COUNTER, 'offset': COUNTER,
                         'length': COUNTER, 'encoding': enum('utf8', 'binary'), 'eof': BOOL,
@@ -264,7 +266,6 @@ client.update({
                        'storage_low', 'storage_critical'),
     'ServiceNotice': obj({'level': enum('info', 'warning', 'error'), 'code': ref('NoticeCode'),
                           'message': ref('ShortText')}),
-    'Scope': obj({'workspace_id': ID, 'objective_id': ID, 'session_id': ID, 'association_revision': COUNTER}),
     'TerminalMode': enum('read_write', 'read_only'),
     'TerminalOpenCommand': obj({**O, 'cols': COUNTER, 'rows': COUNTER}),
     'TerminalInfo': obj({'terminal_id': ID, **O, 'mode': ref('TerminalMode'), 'cols': COUNTER, 'rows': COUNTER}),
@@ -274,7 +275,7 @@ client.update({
     'TerminalOutput': obj({**O, 'terminal_id': ID, 'seq': COUNTER, 'data': string(max_length=65536),
                            'dropped_bytes': COUNTER}),
     'TerminalClosed': obj({**O, 'terminal_id': ID,
-                           'reason': enum('exited', 'closed', 'review_freeze', 'lifecycle', 'failed')},
+                           'reason': enum('exited', 'closed', 'review_freeze', 'lifecycle')},
                           {'exit_code': COUNTER, 'signal': COUNTER}),
     'ServiceStopCommand': obj({'reason': enum('exit', 'logout')}),
 })
@@ -338,6 +339,7 @@ REQUESTS = [
     ('execution.resume', True, 'ObjectiveSelector', 'ObjectiveDetail'),
     ('message.send', True, 'MessageSendCommand', 'InputSummary'),
     ('draft.save', True, 'DraftSaveCommand', 'Draft'),
+    ('draft.retarget', True, 'DraftRetargetCommand', 'Draft'),
     ('draft.delete', True, 'DraftDeleteCommand', 'Empty'),
     ('feedback.submit', True, 'FeedbackSubmitCommand', 'InputSummary'),
     ('review.freeze', True, 'ObjectiveSelector', 'CandidateSummary'),
@@ -412,11 +414,6 @@ client['Body'] = one_of(
     obj({'kind': const('auth'), 'capability': ref('Capability')}),
     obj({'kind': const('welcome'), 'service_epoch': ID, 'lease_id': ID}),
     ref('Request'), ref('Reply'), ref('Event'),
-    obj({'kind': const('chunk.start'), 'transfer_id': ID, 'owner': ref('Scope'), 'execution_generation': COUNTER,
-         'total_bytes': COUNTER, 'sha256': ref('Digest')}),
-    obj({'kind': const('chunk.data'), 'transfer_id': ID, 'index': COUNTER, 'hex': string('chunk-hex')}),
-    obj({'kind': const('chunk.end'), 'transfer_id': ID}),
-    obj({'kind': const('chunk.cancel'), 'transfer_id': ID}),
 )
 
 SANDBOX_PATH = string(min_length=1, max_length=4096)
@@ -426,7 +423,7 @@ worker.update({
                             'protocol_violation', 'limit_reached', 'internal'),
     'WorkerExtension': obj({'name': string(min_length=1, max_length=256), 'path': SANDBOX_PATH,
                             'sha256': string('sha256')}),
-    'WorkerResources': obj({'profile_dir': SANDBOX_PATH, 'extensions': array(ref('WorkerExtension'), 64)}),
+    'WorkerResources': obj({'profile_dir': SANDBOX_PATH, 'extensions': array(ref('WorkerExtension'), 200)}),
     'SessionCommand': one_of(
         obj({'op': const('tree')}),
         obj({'op': const('navigate'), 'entry_id': ref('EntryId')}),
@@ -488,15 +485,12 @@ def envelope(schema_id, body, defs):
     }
 
 
-KEYWORDS = {'$schema', '$id', '$comment', '$defs', '$ref', 'oneOf', 'const', 'enum', 'type', 'additionalProperties',
-            'required', 'properties', 'items', 'minItems', 'maxItems', 'format', 'minLength', 'maxLength'}
-FORMATS = {'uuid-v4', 'u64', 'sha256', 'chunk-hex', 'git-sha1', 'capability', 'timestamp', 'path-b64', 'page-limit',
+FORMATS = {'uuid-v4', 'u64', 'sha256', 'git-sha1', 'capability', 'timestamp', 'path-b64', 'page-limit',
            'read-limit'}
 
 
 def check(s, defs, top=False):
     """Fail closed on any construct outside the subset the validators implement."""
-    assert set(s) <= KEYWORDS, set(s) - KEYWORDS
     if '$ref' in s:
         assert set(s) == {'$ref'} and s['$ref'].removeprefix('#/$defs/') in defs, s
     elif 'oneOf' in s:

@@ -1,7 +1,7 @@
 //! Drafts: unsent feedback comments with optimistic revisions, bound to the session they will reach.
 
 use crate::domain::ids::{DraftId, InputId, ObjectiveId, Revision, SessionId, Timestamp};
-use crate::domain::inspection::{CurrentContent, MAX_TEXT_BYTES, Reference};
+use crate::domain::inspection::{MAX_TEXT_BYTES, Reference};
 use crate::domain::objectives::{CLOSED, Objective};
 use crate::error::DomainError;
 
@@ -129,11 +129,6 @@ impl Draft {
     }
 
     #[must_use]
-    pub fn into_record(self) -> DraftRecord {
-        self.record
-    }
-
-    #[must_use]
     pub const fn id(&self) -> DraftId {
         self.record.id
     }
@@ -220,11 +215,6 @@ impl Draft {
     /// - `DomainError::Conflict` when `expected_revision` is not current.
     pub fn check_delete(&self, expected_revision: Revision) -> Result<(), DomainError> {
         self.check_editable(expected_revision)
-    }
-
-    #[must_use]
-    pub fn is_stale(&self, current: CurrentContent<'_>) -> bool {
-        self.record.reference.staleness(current).is_stale()
     }
 }
 

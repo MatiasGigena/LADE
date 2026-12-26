@@ -4,9 +4,12 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
-use super::model::{ModelRef, ObjectiveId};
+pub use lade_protocol::types::ForkPosition;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+use super::model::{ModelRef, ObjectiveId};
+use super::store::Change;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub enum ThinkingLevel {
     #[default]
     Off,
@@ -129,8 +132,17 @@ pub struct ModelInfo {
 }
 
 impl ModelInfo {
-    pub fn model_ref(&self) -> ModelRef {
-        ModelRef::new(self.provider.clone(), self.id.clone())
+    /// The level the model runs at when `chosen` is asked for: the highest it lists up to that,
+    /// so a run never costs more than chosen, or else its lowest. A model without a list takes
+    /// any level.
+    fn supported_thinking(&self, chosen: ThinkingLevel) -> ThinkingLevel {
+        let levels = self.thinking.iter().copied();
+        levels
+            .clone()
+            .filter(|l| *l <= chosen)
+            .max()
+            .or(levels.min())
+            .unwrap_or(chosen)
     }
 
     pub fn picker_label(&self) -> String {
@@ -144,7 +156,6 @@ impl ModelInfo {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Catalog {
-    pub sdk_version: String,
     pub providers: Vec<ProviderInfo>,
     pub error: Option<String>,
 }
@@ -167,9 +178,7 @@ pub struct SessionState {
     pub generation: u64,
     pub model: ModelRef,
     pub thinking: ThinkingLevel,
-    pub association_revision: Option<u64>,
     pub pi_session_id: Option<String>,
-    pub leaf_id: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -246,6 +255,8 @@ impl TreeNode {
     }
 }
 
+const TREE_ROWS: usize = 60;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionTree {
     pub entries: Vec<TreeNode>,
@@ -253,15 +264,38 @@ pub struct SessionTree {
     pub truncated: bool,
 }
 
+/// The entries a tree of [`TREE_ROWS`] shows: the last ones on the way to the current entry, up
+/// to half of them, then the newest.
+fn shown_entries(entries: &[TreeNode], leaf_id: Option<&str>) -> HashSet<String> {
+    let by_id: HashMap<&str, &TreeNode> =
+        entries.iter().map(|e| (e.entry_id.as_str(), e)).collect();
+    let current = leaf_id.and_then(|id| by_id.get(id).copied());
+    let mut shown: HashSet<String> =
+        std::iter::successors(current, |e| by_id.get(e.parent_id.as_deref()?).copied())
+            .take(TREE_ROWS / 2)
+            .map(|e| e.entry_id.clone())
+            .collect();
+    for entry in entries.iter().rev() {
+        if shown.len() == TREE_ROWS {
+            break;
+        }
+        shown.insert(entry.entry_id.clone());
+    }
+    shown
+}
+
 impl SessionTree {
+    /// Orders `entries`, given oldest first, depth-first and keeps the ones to show.
     pub fn ordered(entries: Vec<TreeNode>, leaf_id: Option<String>, truncated: bool) -> Self {
+        let shown = shown_entries(&entries, leaf_id.as_deref());
+        let truncated = truncated || shown.len() < entries.len();
         let known: HashSet<String> = entries.iter().map(|e| e.entry_id.clone()).collect();
         let mut children: HashMap<Option<String>, Vec<usize>> = HashMap::new();
         for (index, entry) in entries.iter().enumerate() {
             let parent = entry.parent_id.clone().filter(|p| known.contains(p));
             children.entry(parent).or_default().push(index);
         }
-        let mut ordered = Vec::with_capacity(entries.len());
+        let mut ordered = Vec::with_capacity(shown.len());
         let mut entries: Vec<Option<TreeNode>> = entries.into_iter().map(Some).collect();
         let mut stack: Vec<(usize, usize)> = children
             .get(&None)
@@ -277,7 +311,9 @@ impl SessionTree {
                 let depth = depth + usize::from(kids.len() > 1);
                 stack.extend(kids.iter().rev().map(|&i| (i, depth)));
             }
-            ordered.push(node);
+            if shown.contains(&node.entry_id) {
+                ordered.push(node);
+            }
         }
         Self {
             entries: ordered,
@@ -285,12 +321,6 @@ impl SessionTree {
             truncated,
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ForkPosition {
-    Before,
-    At,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -514,24 +544,16 @@ pub enum AgentSessionUpdate {
     Choice(ModelChoice),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AgentSessionChange {
-    Catalog,
-    Session(ObjectiveId),
-    Resources,
-    Dialogs,
-}
-
 impl AgentSessionState {
-    pub fn apply(&mut self, update: AgentSessionUpdate) -> Vec<AgentSessionChange> {
+    pub fn apply(&mut self, update: AgentSessionUpdate) -> Vec<Change> {
         match update {
             AgentSessionUpdate::Catalog(catalog) => {
                 self.catalog = Some(catalog);
-                vec![AgentSessionChange::Catalog]
+                vec![Change::Catalog]
             }
             AgentSessionUpdate::Models { provider, models } => {
                 self.models.insert(provider, models);
-                vec![AgentSessionChange::Catalog]
+                vec![Change::Catalog]
             }
             AgentSessionUpdate::Session {
                 objective_id,
@@ -545,22 +567,22 @@ impl AgentSessionState {
                     return Vec::new();
                 }
                 self.sessions.insert(objective_id.clone(), session);
-                vec![AgentSessionChange::Session(objective_id)]
+                vec![Change::Session(objective_id)]
             }
             AgentSessionUpdate::Tree { objective_id, tree } => {
                 self.trees.insert(objective_id.clone(), tree);
-                vec![AgentSessionChange::Session(objective_id)]
+                vec![Change::Session(objective_id)]
             }
             AgentSessionUpdate::Inventory(inventory) => {
                 self.inventory = Some(inventory);
-                vec![AgentSessionChange::Resources]
+                vec![Change::Resources]
             }
             AgentSessionUpdate::DialogOpened(dialog) => {
                 if self.dialogs.iter().any(|d| d.ui_id == dialog.ui_id) {
                     return Vec::new();
                 }
                 self.dialogs.push(dialog);
-                vec![AgentSessionChange::Dialogs]
+                vec![Change::Dialogs]
             }
             AgentSessionUpdate::DialogClosed { ui_id } => {
                 let before = self.dialogs.len();
@@ -568,19 +590,19 @@ impl AgentSessionState {
                 if self.dialogs.len() == before {
                     Vec::new()
                 } else {
-                    vec![AgentSessionChange::Dialogs]
+                    vec![Change::Dialogs]
                 }
             }
             AgentSessionUpdate::Exported { objective_id, path } => {
                 self.exports.insert(objective_id.clone(), path);
-                vec![AgentSessionChange::Session(objective_id)]
+                vec![Change::Session(objective_id)]
             }
             AgentSessionUpdate::Choice(choice) => {
                 if self.choice == choice {
                     return Vec::new();
                 }
                 self.choice = choice;
-                vec![AgentSessionChange::Catalog]
+                vec![Change::Catalog]
             }
         }
     }
@@ -619,7 +641,7 @@ impl AgentSessionState {
             (Some(_), None) => Readiness::NoModels { provider },
             (Some(_), Some(model)) => Readiness::Ready {
                 model: model.clone(),
-                thinking: self.choice.thinking,
+                thinking: model.supported_thinking(self.choice.thinking),
             },
         }
     }
@@ -688,9 +710,7 @@ mod tests {
             generation,
             model: ModelRef::new("lade-fixture", "scripted"),
             thinking: ThinkingLevel::Off,
-            association_revision: Some(1),
             pi_session_id: None,
-            leaf_id: None,
         };
         state.apply(AgentSessionUpdate::Session {
             objective_id: objective.clone(),
@@ -716,7 +736,7 @@ mod tests {
         };
         assert_eq!(
             state.apply(AgentSessionUpdate::DialogOpened(dialog.clone())),
-            [AgentSessionChange::Dialogs]
+            [Change::Dialogs]
         );
         assert!(
             state
@@ -725,7 +745,7 @@ mod tests {
         );
         assert_eq!(
             state.apply(AgentSessionUpdate::DialogClosed { ui_id: "u".into() }),
-            [AgentSessionChange::Dialogs]
+            [Change::Dialogs]
         );
         assert!(state.dialogs.is_empty());
     }
@@ -760,6 +780,30 @@ mod tests {
             .map(|n| (n.entry_id.as_str(), n.depth))
             .collect();
         assert_eq!(order, [("a", 0), ("b", 1), ("d", 1), ("c", 1), ("e", 0)]);
+    }
+
+    #[test]
+    fn a_long_tree_keeps_the_newest_entries_and_the_way_to_the_current_one() {
+        let mut entries = vec![node("root", None)];
+        for (branch, length) in [("old", 50), ("new", 100)] {
+            let mut parent = "root".to_owned();
+            for i in 0..length {
+                let id = format!("{branch}{i}");
+                entries.push(node(&id, Some(&parent)));
+                parent = id;
+            }
+        }
+        let tree = SessionTree::ordered(entries, Some("old49".into()), false);
+        assert!(tree.truncated);
+        assert_eq!(tree.entries.len(), TREE_ROWS);
+        let kept: Vec<&str> = tree.entries.iter().map(|n| n.entry_id.as_str()).collect();
+        assert_eq!(kept[..2], ["old20", "old21"]);
+        assert_eq!(kept[29..31], ["old49", "new70"]);
+        assert_eq!(kept.last(), Some(&"new99"));
+        assert_eq!(
+            tree.entries[0].depth, 1,
+            "a branch counts even above the kept entries"
+        );
     }
 
     #[test]
@@ -801,7 +845,6 @@ mod tests {
             provider.subtitle(),
             "openai-codex, restricted, OAuth login, 8 models"
         );
-        assert_eq!(ThinkingLevel::default(), ThinkingLevel::Off);
         assert_eq!(
             provider.credential_help(),
             None,
@@ -834,7 +877,6 @@ mod tests {
     fn with_catalog(providers: Vec<ProviderInfo>, error: Option<&str>) -> AgentSessionState {
         AgentSessionState {
             catalog: Some(Catalog {
-                sdk_version: "1".into(),
                 providers,
                 error: error.map(str::to_owned),
             }),
@@ -901,6 +943,51 @@ mod tests {
         );
         assert_eq!(picker.models[1].picker_label(), "Y (reasoning)");
         assert_eq!(picker.models[0].picker_label(), "X");
+    }
+
+    #[test]
+    fn a_thinking_level_the_model_lacks_is_lowered_to_one_it_lists() {
+        use ThinkingLevel::{High, Low, Medium, Minimal, Off};
+        let mut state = with_catalog(vec![provider("a", ProviderStatus::Available)], None);
+        state.choice = ModelChoice {
+            provider: Some("a".into()),
+            model: None,
+            thinking: Medium,
+        };
+        for (levels, used, index) in [
+            (vec![Off, Low, High], Low, 1),
+            (vec![Off, Medium], Medium, 1),
+            (vec![Off], Off, 0),
+            (vec![High], High, 0),
+            (vec![Minimal, Low], Low, 1),
+        ] {
+            state
+                .models
+                .insert("a".into(), vec![model("x", true, levels)]);
+            assert!(
+                matches!(state.readiness(), Readiness::Ready { thinking, .. } if thinking == used)
+            );
+            let ModelPicker::Choices(PickerChoices {
+                model_row:
+                    ModelRow::Ready {
+                        selected_thinking, ..
+                    },
+                choice,
+                ..
+            }) = state.model_picker()
+            else {
+                panic!("a ready model");
+            };
+            assert_eq!(
+                selected_thinking,
+                Some(index),
+                "the picker shows what is sent"
+            );
+            assert_eq!(
+                choice.thinking, Medium,
+                "another model can still use the choice"
+            );
+        }
     }
 
     #[test]

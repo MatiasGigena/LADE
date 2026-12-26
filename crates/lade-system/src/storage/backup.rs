@@ -1,13 +1,14 @@
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::io::{self, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OpenFlags};
-use sha2::{Digest as _, Sha256};
+use sha2::Digest as _;
 
-use crate::support::fs::ensure_private_dir;
-use crate::support::{hex, now_ms};
+use crate::fault;
+use crate::support::fs::{ensure_private_dir, ignore_missing};
+use crate::support::{hex, now_ms, sha256_reader};
 
 pub const BACKUP_DIR: &str = "backups";
 pub const JOURNAL: &str = "migrations.journal";
@@ -25,7 +26,7 @@ pub struct Backup {
 
 #[derive(Debug)]
 pub enum BackupError {
-    Io(&'static str, io::ErrorKind),
+    Io(&'static str, io::Error),
     Sql(String),
     Busy,
     NoBackup(i64),
@@ -36,7 +37,7 @@ pub enum BackupError {
 impl std::fmt::Display for BackupError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Io(what, kind) => write!(f, "{what}: {kind}"),
+            Self::Io(what, e) => write!(f, "{what}: {e}"),
             Self::Sql(e) => write!(f, "database error: {e}"),
             Self::Busy => f.write_str(
                 "a LADE service is using the state directory; stop it first \
@@ -66,7 +67,7 @@ impl From<rusqlite::Error> for BackupError {
 }
 
 fn io_err(what: &'static str) -> impl Fn(io::Error) -> BackupError {
-    move |e| BackupError::Io(what, e.kind())
+    move |e| BackupError::Io(what, e)
 }
 
 fn backup_dir(state: &Path) -> PathBuf {
@@ -99,20 +100,14 @@ fn append_journal(dir: &Path, fields: &[&str]) -> Result<(), BackupError> {
 }
 
 fn sha256_file(path: &Path) -> Result<String, BackupError> {
-    let mut file = File::open(path).map_err(io_err("read backup"))?;
-    let mut hasher = Sha256::new();
-    let mut buf = vec![0u8; 64 * 1024];
-    loop {
-        let n = file.read(&mut buf).map_err(io_err("read backup"))?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
+    let hasher = File::open(path)
+        .and_then(sha256_reader)
+        .map_err(io_err("read backup"))?;
     Ok(hex(&hasher.finalize()))
 }
 
-/// The pre-migration backups the migration journal lists and has not pruned.
+/// The pre-migration backups the migration journal lists and has not pruned, oldest first by their
+/// order in the journal, which holds when the clock moves back.
 ///
 /// # Errors
 ///
@@ -121,7 +116,7 @@ pub fn backups(state: &Path) -> Result<Vec<Backup>, BackupError> {
     let journal = match fs::read_to_string(backup_dir(state).join(JOURNAL)) {
         Ok(text) => text,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(BackupError::Io("read migration journal", e.kind())),
+        Err(e) => return Err(BackupError::Io("read migration journal", e)),
     };
     let mut list: Vec<Backup> = Vec::new();
     for line in journal.lines() {
@@ -152,7 +147,7 @@ pub(crate) fn before_migration(
     state: &Path,
     from: i64,
     to: i64,
-) -> Result<PathBuf, BackupError> {
+) -> Result<(), BackupError> {
     let dir = private_backup_dir(state)?;
     let name = format!("{DATABASE}.schema-{from}.{}.bak", now_ms());
     let path = dir.join(&name);
@@ -177,8 +172,6 @@ pub(crate) fn before_migration(
         let _ = fs::remove_file(&path);
         return Err(e);
     }
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))
-        .map_err(io_err("chmod backup"))?;
     sync_dir(&dir)?;
     let sha = sha256_file(&path)?;
     append_journal(
@@ -192,8 +185,7 @@ pub(crate) fn before_migration(
             lade_protocol::BUNDLE,
         ],
     )?;
-    prune(state, &dir)?;
-    Ok(path)
+    prune(state, &dir)
 }
 
 pub(crate) fn record_applied(state: &Path, from: i64, to: i64) -> Result<(), BackupError> {
@@ -202,15 +194,11 @@ pub(crate) fn record_applied(state: &Path, from: i64, to: i64) -> Result<(), Bac
 }
 
 fn prune(state: &Path, dir: &Path) -> Result<(), BackupError> {
-    let mut list = backups(state)?;
-    list.sort_by_key(|b| b.taken_ms);
+    let list = backups(state)?;
     let excess = list.len().saturating_sub(KEEP_BACKUPS);
     for old in &list[..excess] {
-        match fs::remove_file(dir.join(&old.file)) {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(BackupError::Io("remove old backup", e.kind())),
-        }
+        ignore_missing(fs::remove_file(dir.join(&old.file)))
+            .map_err(io_err("remove old backup"))?;
         append_journal(dir, &["pruned", &old.file])?;
     }
     Ok(())
@@ -261,15 +249,15 @@ pub struct Restored {
 ///
 /// # Errors
 ///
-/// Returns [`BackupError::Busy`] when a service holds the state lock, [`BackupError::NotNeeded`]
-/// when the database is not newer than `schema`, [`BackupError::NoBackup`] when no backup of
-/// `schema` matches its recorded digest, [`BackupError::Invalid`] when there is no database or the
-/// backup fails its integrity or schema check, and [`BackupError::Io`] or [`BackupError::Sql`] when
-/// a step of the swap fails.
+/// Returns [`BackupError::Busy`] when a service holds the state lock or another process is reading
+/// the database, [`BackupError::NotNeeded`] when the database is not newer than `schema`,
+/// [`BackupError::NoBackup`] when no backup of `schema` matches its recorded digest,
+/// [`BackupError::Invalid`] when there is no database or the backup fails its integrity or schema
+/// check, and [`BackupError::Io`] or [`BackupError::Sql`] when a step of the swap fails.
 pub fn restore(state: &Path, schema: i64) -> Result<Restored, BackupError> {
     let _lock = super::lock_state(state).map_err(|e| match e.kind() {
         io::ErrorKind::WouldBlock => BackupError::Busy,
-        kind => BackupError::Io("lock state directory", kind),
+        _ => BackupError::Io("lock state directory", e),
     })?;
     let db = state.join(DATABASE);
     let database_schema = database_schema(&db)?.ok_or(BackupError::Invalid(
@@ -282,13 +270,10 @@ pub fn restore(state: &Path, schema: i64) -> Result<Restored, BackupError> {
         });
     }
     let dir = private_backup_dir(state)?;
-    let mut candidates: Vec<Backup> = backups(state)?
+    let backup = backups(state)?
         .into_iter()
+        .rev()
         .filter(|b| b.from == schema)
-        .collect();
-    candidates.sort_by_key(|b| std::cmp::Reverse(b.taken_ms));
-    let backup = candidates
-        .into_iter()
         .find(|b| sha256_file(&dir.join(&b.file)).is_ok_and(|sha| sha == b.sha256))
         .ok_or(BackupError::NoBackup(schema))?;
     let source = dir.join(&backup.file);
@@ -306,7 +291,11 @@ pub fn restore(state: &Path, schema: i64) -> Result<Restored, BackupError> {
 
     {
         let conn = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+        let unfinished: bool =
+            conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
+        if unfinished {
+            return Err(BackupError::Busy);
+        }
     }
     let staged = state.join(format!("{DATABASE}.restore.tmp"));
     let _ = fs::remove_file(&staged);
@@ -322,28 +311,20 @@ pub fn restore(state: &Path, schema: i64) -> Result<Restored, BackupError> {
             .and_then(|_| to.sync_all())
             .map_err(io_err("stage restored database"))?;
     }
-    let kept = dir.join(format!(
-        "{DATABASE}.newer-schema-{database_schema}.{}",
-        now_ms()
-    ));
-    fs::rename(&db, &kept).map_err(io_err("keep the newer database"))?;
+    let kept_name = format!("{DATABASE}.newer-schema-{database_schema}.{}", now_ms());
+    let kept = dir.join(&kept_name);
+    // A link, not a rename: without `lade.db` the next start would create an empty one.
+    fs::hard_link(&db, &kept).map_err(io_err("keep the newer database"))?;
     for suffix in ["-wal", "-shm"] {
         let side = state.join(format!("{DATABASE}{suffix}"));
         let mut kept_side = kept.as_os_str().to_os_string();
         kept_side.push(suffix);
-        match fs::rename(&side, &kept_side) {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(BackupError::Io("keep the newer database", e.kind())),
-        }
+        ignore_missing(fs::rename(&side, &kept_side)).map_err(io_err("keep the newer database"))?;
     }
     sync_dir(&dir)?;
+    fault::point("restore.kept");
     fs::rename(&staged, &db).map_err(io_err("activate restored database"))?;
     sync_dir(state)?;
-    let kept_name = kept
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
     append_journal(
         &dir,
         &["restored", &schema.to_string(), &backup.file, &kept_name],

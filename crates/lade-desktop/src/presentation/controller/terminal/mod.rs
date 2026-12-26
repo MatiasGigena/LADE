@@ -3,7 +3,7 @@
 use super::intents::Intent;
 use crate::presentation::state::model::ObjectiveId;
 use crate::presentation::state::store::Change;
-use crate::presentation::terminal::{TerminalSession, TerminalStatus, input_chunks};
+use crate::presentation::terminal::{TerminalSession, TerminalStatus, input_chunks, paste_text};
 
 use super::Controller;
 
@@ -46,14 +46,37 @@ impl Controller {
 
     pub fn terminal_input(&self, text: &str) -> Result<(), String> {
         let (objective_id, terminal_id) = self.open_terminal_id()?;
+        self.send_input(&objective_id, &terminal_id, text);
+        Ok(())
+    }
+
+    /// Pastes into the terminal the paste started in. The clipboard answers later, when another
+    /// Objective may be selected.
+    pub fn paste_into_terminal(
+        &self,
+        objective_id: &ObjectiveId,
+        terminal_id: Option<&str>,
+        text: &str,
+    ) -> Result<(), String> {
+        let (terminal_id, bracketed) = self
+            .store
+            .state()
+            .terminal_for(objective_id)
+            .filter(|t| t.is_open() && t.terminal_id.as_deref() == terminal_id)
+            .and_then(|t| Some((t.terminal_id.clone()?, t.screen.bracketed_paste)))
+            .ok_or("No terminal is open")?;
+        self.send_input(objective_id, &terminal_id, &paste_text(text, bracketed)?);
+        Ok(())
+    }
+
+    fn send_input(&self, objective_id: &ObjectiveId, terminal_id: &str, text: &str) {
         for data in input_chunks(text) {
             self.emit(Intent::TerminalInput {
                 objective_id: objective_id.clone(),
-                terminal_id: terminal_id.clone(),
+                terminal_id: terminal_id.to_owned(),
                 data,
             });
         }
-        Ok(())
     }
 
     /// Follows the pane's size. A layout event, not a user action: without a terminal there is

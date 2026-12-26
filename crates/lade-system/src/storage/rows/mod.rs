@@ -11,7 +11,7 @@ mod objective;
 mod operation;
 mod review;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 mod workspace;
 
 use lade_core::Revision;
@@ -22,6 +22,7 @@ pub use activity::{
 };
 pub use capture::{
     CaptureRow, capture_retention_refs, insert_capture, latest_captures, load_capture,
+    record_capture_last,
 };
 pub use feedback::{
     delete_draft, insert_input, load_drafts, load_inputs, save_delivery, save_draft,
@@ -36,8 +37,8 @@ pub use operation::{
 };
 pub use review::{load_review, load_verification_tails, save_review, set_verification_tail};
 pub use workspace::{
-    WorkspaceRow, insert_workspace, load_settings, load_workspaces, save_settings,
-    workspace_by_path,
+    WorkspaceRow, insert_workspace, load_settings, load_workspaces, save_default_branch,
+    save_settings, workspace_by_path,
 };
 
 pub(super) type Sql<T> = rusqlite::Result<T>;
@@ -66,9 +67,7 @@ fn count(value: i64, what: &'static str) -> Sql<u64> {
 }
 
 fn rev(value: i64) -> Sql<Revision> {
-    u64::try_from(value)
-        .map(Revision::new)
-        .map_err(|_| corrupt("revision"))
+    count(value, "revision").map(Revision::new)
 }
 
 fn u(value: u64) -> i64 {

@@ -1,5 +1,7 @@
 //! Identifiers, timestamps, Git object ids, repository paths and model references.
 
+use lade_protocol::types::GitAlgorithm;
+
 macro_rules! id_type {
     ($($name:ident),* $(,)?) => {$(
         #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -31,7 +33,6 @@ id_type!(
     CaptureId,
     DraftId,
     InputId,
-    OperationId,
     VerificationId,
     ApprovalId,
     ActivityItemId,
@@ -40,12 +41,6 @@ id_type!(
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Timestamp(pub i64);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum GitAlgorithm {
-    Sha1,
-    Sha256,
-}
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct GitId {

@@ -60,14 +60,24 @@ pub enum Busy {
 }
 
 #[derive(Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about a worker that can hold at the same time"
+)]
 pub struct Runtime {
     pub control: Option<Box<dyn WorkerControl>>,
     pub launching: Option<u64>,
+    /// The worker is being terminated and its exit was not observed yet, so it may still write.
+    pub reaping: bool,
+    /// Why LADE stopped the current run for going over a limit; its exit is then a failure.
+    pub limit_reason: Option<String>,
     pub busy: Option<Busy>,
     pub waiting_freeze: Option<(ReqCtx, Instant)>,
     pub dispatching: bool,
     pub capture_running: bool,
     pub recapture: bool,
+    /// When the capture the Objective holds began; a result that began earlier is out of date.
+    pub capture_started: Option<Instant>,
 }
 
 #[cfg(test)]

@@ -2,12 +2,12 @@ use std::sync::Arc;
 
 use lade_core::domain::ids::{CandidateId, GitId, ObjectiveId};
 use lade_protocol::client::{
-    ActivityPage, ActivityPageQuery, Basis, ChangesListQuery, ClientBody, ClientEnvelope,
-    DiffGetQuery, ErrorCode, FileReadQuery, Rejection, Reply, ReplyData, Request, SafeAction,
-    SearchQuery, SearchResult, SearchResultKind, SearchResults, SearchScope, TargetRef,
+    ActivityPage, ActivityPageQuery, Basis, ChangesListQuery, DiffGetQuery, FileReadQuery,
+    Rejection, ReplyData, Request, SearchQuery, SearchResult, SearchResultKind, SearchResults,
+    SearchScope, TargetRef,
 };
-use lade_protocol::types::Counter;
-use lade_protocol::{Framing, encode, json_len};
+use lade_protocol::json_len;
+use lade_protocol::types::{Counter, truncate_utf8};
 
 use crate::adapters::artifacts::ArtifactStore;
 use crate::adapters::git::Repository;
@@ -331,7 +331,11 @@ impl Service {
                 move |repo, _, resolved| search_tree(&repo, &resolved.new, &q, &resolved.label),
             )
         } else {
-            let branch = ws.default_branch.clone().unwrap_or_else(|| "main".into());
+            self.refresh_default_branch(workspace);
+            let branch = self.workspaces[&workspace]
+                .default_branch
+                .clone()
+                .unwrap_or_else(|| "main".into());
             let Some(tree) = self.resolve_target(workspace, &branch) else {
                 return self.reject(ctx, not_found("default branch"));
             };
@@ -355,40 +359,24 @@ impl Service {
         ))?;
         let mut budget = MAX_ACTIVITY_BYTES;
         let mut items = Vec::new();
-        let mut rows = rows.into_iter().rev().peekable();
-        while let Some(mut row) = rows.next() {
+        for mut row in rows.into_iter().rev() {
             if let Some((text, truncated)) = self.live_text(&row.item_id) {
                 row.text = text.to_string();
                 row.truncated = truncated;
             }
-            let item = wire_activity(&row);
+            let mut item = wire_activity(&row);
+            // A page holds at least one item, so any item must fit a reply by itself.
+            while json_len(&item.text) > MAX_PAGE_JSON {
+                let half = item.text.len() / 2;
+                item.text = truncate_utf8(&item.text, half).0.to_string();
+                item.truncated = true;
+            }
             let cost = json_len(&item).saturating_add(1);
-            if cost > budget {
-                if items.is_empty() {
-                    let page = ActivityPage {
-                        items: vec![item],
-                        has_more: has_more || rows.peek().is_some(),
-                    };
-                    encode(
-                        &ClientEnvelope::new(ClientBody::Reply(Reply::ok(
-                            query.objective_id.clone(),
-                            ReplyData::ActivityPage(page.clone()),
-                        ))),
-                        Framing::Client,
-                    )
-                    .map_err(|_| {
-                        Rejection::new(
-                            ErrorCode::LimitReached,
-                            SafeAction::None,
-                            "This activity item exceeds the reply limit and cannot be shown.",
-                        )
-                    })?;
-                    return Ok(ReplyData::ActivityPage(page));
-                }
+            if cost > budget && !items.is_empty() {
                 has_more = true;
                 break;
             }
-            budget -= cost;
+            budget = budget.saturating_sub(cost);
             items.push(item);
         }
         items.reverse();

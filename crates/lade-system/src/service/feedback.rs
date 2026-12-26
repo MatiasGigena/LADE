@@ -5,22 +5,21 @@ use std::collections::HashMap;
 
 use lade_core::Revision;
 use lade_core::domain::feedback::{
-    Acceptance, BatchEntry, DraftState, SaveDraft, accept_feedback, accept_message, save_draft,
+    Acceptance, BatchEntry, Draft, DraftState, SaveDraft, accept_feedback, accept_message,
+    save_draft,
 };
 use lade_core::domain::ids::{DraftId, InputId, ObjectiveId, OperationId, SessionId};
-use lade_core::domain::inspection::{
-    ArtifactDigest as CoreDigest, CurrentContent, InspectedVersion, Reference,
-};
+use lade_core::domain::inspection::{InspectedVersion, Reference};
 use lade_protocol::client::{
     ClientBody, ClientEnvelope, Draft as WireDraft, DraftCursor, DraftDeleteCommand, DraftList,
-    DraftSaveCommand, DraftState as WireDraftState, DraftsListQuery, Empty, ErrorCode, Event,
-    EventFrame, FeedbackSubmitCommand, InputList, InputsListQuery, MessageSendCommand,
-    OperationState, OperationStatus, Outcome, Rejection, Reply, ReplyData, SafeAction,
+    DraftRetargetCommand, DraftSaveCommand, DraftState as WireDraftState, DraftsListQuery, Empty,
+    ErrorCode, Event, EventFrame, FeedbackSubmitCommand, InputList, InputsListQuery,
+    MessageSendCommand, OperationState, OperationStatus, Outcome, Rejection, Reply, ReplyData,
+    SafeAction,
 };
 use lade_protocol::types::{Counter, Id};
 use lade_protocol::{Framing, MAX_FRAME, encode, json_len};
 
-use crate::adapters::artifacts::ArtifactDigest;
 use crate::storage;
 
 use super::capture::CapturePurpose;
@@ -215,9 +214,8 @@ impl Service {
                 }
             }
         }
-        let digest = ArtifactDigest::parse(reference.artifact_digest().hex())
-            .map_err(|_| invalid("invalid artifact digest"))?;
-        if !self.artifacts.contains(&digest) {
+        let digest = reference.artifact_digest();
+        if !self.artifacts.contains(digest) {
             return Err(Rejection::new(
                 ErrorCode::NotFound,
                 SafeAction::None,
@@ -228,7 +226,7 @@ impl Service {
         let page = self
             .artifacts
             .read_page(
-                &digest,
+                digest,
                 range.start(),
                 usize::try_from(range.byte_len()).unwrap_or(usize::MAX),
             )
@@ -312,17 +310,59 @@ impl Service {
         Ok(data)
     }
 
+    fn owned_draft(&self, draft_id: DraftId) -> Result<(ObjectiveId, Draft), Rejection> {
+        self.objectives
+            .iter()
+            .find_map(|(oid, st)| st.draft(draft_id).map(|d| (*oid, d.clone())))
+            .ok_or_else(|| not_found("draft"))
+    }
+
+    /// Readdresses a draft to the session the developer confirmed, which must still be the
+    /// current one. Its reference is checked against a fresh capture at submission, as always.
+    pub(super) fn draft_retarget(
+        &mut self,
+        ctx: &mut ReqCtx,
+        cmd: &DraftRetargetCommand,
+    ) -> Result<ReplyData, Rejection> {
+        let draft_id = DraftId::new(parse_uuid(&cmd.draft_id)?);
+        let session = SessionId::new(parse_uuid(&cmd.destination_session_id)?);
+        let (oid, mut draft) = self.owned_draft(draft_id)?;
+        let st = self.obj(oid)?;
+        st.row
+            .objective
+            .execution()
+            .check_association(session, Revision::new(cmd.association_revision.value()))
+            .map_err(domain_rejection)?;
+        draft
+            .retarget(
+                Revision::new(cmd.expected_revision.value()),
+                session,
+                ts_now(),
+            )
+            .map_err(domain_rejection)?;
+        let wire = wire_draft(st, &draft);
+        let data = ReplyData::DraftRetarget(wire.clone());
+        self.commit(Some(ctx), Some(&data), |tx| {
+            storage::save_draft(tx, &draft, true)
+        })?;
+        if let Some(slot) = self
+            .objectives
+            .get_mut(&oid)
+            .and_then(|st| st.drafts.iter_mut().find(|d| d.id() == draft_id))
+        {
+            *slot = draft;
+        }
+        self.emit(Event::DraftChanged(wire));
+        Ok(data)
+    }
+
     pub(super) fn draft_delete(
         &mut self,
         ctx: &mut ReqCtx,
         cmd: &DraftDeleteCommand,
     ) -> Result<ReplyData, Rejection> {
         let draft_id = DraftId::new(parse_uuid(&cmd.draft_id)?);
-        let (oid, draft) = self
-            .objectives
-            .iter()
-            .find_map(|(oid, st)| st.draft(draft_id).map(|d| (*oid, d.clone())))
-            .ok_or_else(|| not_found("draft"))?;
+        let (oid, draft) = self.owned_draft(draft_id)?;
         draft
             .check_delete(Revision::new(cmd.expected_revision.value()))
             .map_err(domain_rejection)?;
@@ -372,7 +412,7 @@ impl Service {
         mut ctx: ReqCtx,
         mut st: ObjState,
         input: lade_core::domain::feedback::AcceptedInput,
-        submitted: &[lade_core::domain::feedback::Draft],
+        submitted: &[Draft],
         checked: bool,
     ) {
         let oid = st.row.objective.id();
@@ -498,25 +538,13 @@ impl Service {
                 drafts.push(st.draft(id).ok_or_else(|| not_found("draft"))?.clone());
                 revisions.push(Revision::new(entry.revision.value()));
             }
-            let digests: Vec<CoreDigest> = drafts
-                .iter()
-                .map(|d| d.record().reference.artifact_digest().clone())
-                .collect();
             let mut batch: Vec<BatchEntry<'_>> = drafts
                 .iter_mut()
                 .zip(revisions)
-                .zip(&digests)
-                .map(|((draft, revision), digest)| {
-                    let current = if stale.get(&draft.id()).copied().unwrap_or(true) {
-                        CurrentContent::Missing
-                    } else {
-                        CurrentContent::Present { digest, bytes: &[] }
-                    };
-                    BatchEntry {
-                        draft,
-                        revision,
-                        current,
-                    }
+                .map(|(draft, revision)| BatchEntry {
+                    stale: stale.get(&draft.id()).copied().unwrap_or(true),
+                    draft,
+                    revision,
                 })
                 .collect();
             let input = accept_feedback(

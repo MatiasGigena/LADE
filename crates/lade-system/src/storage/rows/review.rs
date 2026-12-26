@@ -172,7 +172,6 @@ pub fn load_review(conn: &Connection, objective: ObjectiveId) -> Sql<Review> {
         .query_map(params![id], |row| {
             Ok(Candidate {
                 id: CandidateId::new(uuid(&row.get::<_, String>(0)?)?),
-                objective_id: objective,
                 ordinal: row.get(1)?,
                 commit: git(&row.get::<_, String>(2)?)?,
                 tree: git(&row.get::<_, String>(3)?)?,

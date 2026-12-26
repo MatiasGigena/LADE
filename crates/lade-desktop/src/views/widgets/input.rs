@@ -12,8 +12,8 @@ use crate::presentation::text::bound::{
 };
 
 use super::{
-    announce, clear, error_line, label, set_accessible_description, set_accessible_label, space,
-    vbox,
+    MessageKind, announce, clear, inline_message, label, set_accessible_description,
+    set_accessible_label, space, vbox,
 };
 
 pub struct LimitedInput {
@@ -111,6 +111,7 @@ impl LimitedInput {
     }
 
     pub fn set_text(&self, text: &str) {
+        clear(&self.error);
         self.programmatic.set(true);
         self.view.buffer().set_text(text);
         self.programmatic.set(false);
@@ -127,7 +128,8 @@ impl LimitedInput {
     fn show_rejection(&self, attempted: usize) {
         let message = self.guard.borrow().rejection(&self.what, attempted);
         clear(&self.error);
-        self.error.append(&error_line(&message));
+        self.error
+            .append(&inline_message(MessageKind::Error, &message, None));
         announce(
             &self.view,
             &message,
@@ -181,7 +183,6 @@ pub fn bounded_text(view: &gtk::TextView, min: i32, max: i32) -> gtk::ScrolledWi
         .min_content_height(min)
         .max_content_height(max)
         .propagate_natural_height(true)
-        .overlay_scrolling(true)
         .child(view)
         .build();
     scroll.set_overflow(gtk::Overflow::Hidden);
@@ -220,7 +221,6 @@ pub fn text_field(
     max: i32,
 ) -> gtk::Box {
     let unit = vbox(space::TIGHT);
-    unit.add_css_class("text-field");
     unit.append(&label(label_text, &["field-label"]));
     set_accessible_label(view, label_text);
     unit.append(&placeholder_text(view, placeholder, min, max));

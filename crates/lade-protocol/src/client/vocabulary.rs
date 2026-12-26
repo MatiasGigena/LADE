@@ -1,31 +1,44 @@
 //! Closed wire vocabularies: error codes, safe actions, states, badges and action names.
 
-use super::RequestName;
 use serde::{Deserialize, Serialize};
 
-wire_enum!(ErrorCode {
-    Unauthorized,
-    StaleService,
-    StaleAssociation,
-    StaleExecution,
-    StaleReference,
-    StaleCandidate,
-    StaleTarget,
-    InvalidLifecycle,
-    UnsupportedContent,
-    VersionMismatch,
-    DurabilityFailure,
-    PermissionDenied,
-    LimitReached,
-    Interrupted,
-    UnknownOperation,
-    ReplayExpired,
-    DuplicateConflict,
-    NotFound,
-    InvalidRequest,
-    Conflict,
-    ExecutionUnavailable,
-});
+macro_rules! error_codes {
+    ($($variant:ident = $code:literal,)*) => {
+        /// Why a request was rejected; `as_str` is the wire code.
+        #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
+        pub enum ErrorCode { $(#[serde(rename = $code)] $variant),* }
+        impl ErrorCode {
+            #[cfg(test)]
+            pub(crate) const ALL: &'static [Self] = &[$(Self::$variant),*];
+            pub const fn as_str(self) -> &'static str {
+                match self { $(Self::$variant => $code),* }
+            }
+        }
+    };
+}
+error_codes! {
+    Unauthorized = "unauthorized",
+    StaleService = "stale_service",
+    StaleAssociation = "stale_association",
+    StaleExecution = "stale_execution",
+    StaleReference = "stale_reference",
+    StaleCandidate = "stale_candidate",
+    StaleTarget = "stale_target",
+    InvalidLifecycle = "invalid_lifecycle",
+    UnsupportedContent = "unsupported_content",
+    VersionMismatch = "version_mismatch",
+    DurabilityFailure = "durability_failure",
+    PermissionDenied = "permission_denied",
+    LimitReached = "limit_reached",
+    Interrupted = "interrupted",
+    UnknownOperation = "unknown_operation",
+    ReplayExpired = "replay_expired",
+    DuplicateConflict = "duplicate_conflict",
+    NotFound = "not_found",
+    InvalidRequest = "invalid_request",
+    Conflict = "conflict",
+    ExecutionUnavailable = "execution_unavailable",
+}
 wire_enum!(SafeAction {
     Refresh,
     InspectPrevious,
@@ -35,10 +48,8 @@ wire_enum!(SafeAction {
     None,
 });
 wire_enum!(OperationState {
-    Accepted,
     Pending,
     Completed,
-    Blocked,
     Uncertain,
     Unknown,
 });
@@ -133,7 +144,6 @@ wire_enum!(TerminalCloseReason {
     Closed,
     ReviewFreeze,
     Lifecycle,
-    Failed,
 });
 wire_enum!(StopReason { Exit, Logout });
 wire_enum!(NoticeLevel {
@@ -141,35 +151,23 @@ wire_enum!(NoticeLevel {
     Warning,
     Error,
 });
-
-macro_rules! notice_codes {
-    ($($variant:ident = $code:literal,)*) => {
-        /// What a `service.notice` reports; `as_str` is the wire code.
-        #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
-        pub enum NoticeCode { $(#[serde(rename = $code)] $variant),* }
-        impl NoticeCode {
-            #[cfg(test)]
-            pub(crate) const ALL: &'static [Self] = &[$(Self::$variant),*];
-            pub const fn as_str(self) -> &'static str {
-                match self { $(Self::$variant => $code),* }
-            }
-        }
-    };
-}
-notice_codes! {
-    LeaseHeld = "lease_held",
-    LinkOverflow = "link_overflow",
-    Recovery = "recovery",
-    ExecutionFailed = "execution_failed",
-    LimitReached = "limit_reached",
-    WorkerError = "worker_error",
-    WorkerProtocolViolation = "worker_protocol_violation",
-    SessionCommandTimeout = "session_command_timeout",
-    CandidateInvalidated = "candidate_invalidated",
-    StorageOk = "storage_ok",
-    StorageLow = "storage_low",
-    StorageCritical = "storage_critical",
-}
+wire_enum!(
+    /// What a `service.notice` reports.
+    NoticeCode {
+        LeaseHeld,
+        LinkOverflow,
+        Recovery,
+        ExecutionFailed,
+        LimitReached,
+        WorkerError,
+        WorkerProtocolViolation,
+        SessionCommandTimeout,
+        CandidateInvalidated,
+        StorageOk,
+        StorageLow,
+        StorageCritical,
+    }
+);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
 pub enum ActionName {
@@ -209,37 +207,15 @@ pub enum ActionName {
     #[serde(rename = "terminal.open")]
     TerminalOpen,
 }
-impl From<ActionName> for RequestName {
-    fn from(action: ActionName) -> Self {
-        match action {
-            ActionName::ObjectiveUpdateIntent => Self::ObjectiveUpdateIntent,
-            ActionName::ExecutionStart => Self::ExecutionStart,
-            ActionName::ExecutionCancel => Self::ExecutionCancel,
-            ActionName::ExecutionResume => Self::ExecutionResume,
-            ActionName::MessageSend => Self::MessageSend,
-            ActionName::FeedbackSubmit => Self::FeedbackSubmit,
-            ActionName::ReviewFreeze => Self::ReviewFreeze,
-            ActionName::ReviewReturn => Self::ReviewReturn,
-            ActionName::ReviewVerify => Self::ReviewVerify,
-            ActionName::ReviewApprove => Self::ReviewApprove,
-            ActionName::ReviewRefresh => Self::ReviewRefresh,
-            ActionName::ReviewIntegrate => Self::ReviewIntegrate,
-            ActionName::ObjectiveComplete => Self::ObjectiveComplete,
-            ActionName::ObjectiveDiscard => Self::ObjectiveDiscard,
-            ActionName::ObjectiveCleanup => Self::ObjectiveCleanup,
-            ActionName::ObjectiveDeleteHistory => Self::ObjectiveDeleteHistory,
-            ActionName::TerminalOpen => Self::TerminalOpen,
-        }
-    }
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::client::{
-        ContentNoticeKind, Provenance, ProviderAuth, ProviderStatus, ResourceKind, ResourceState,
+        ContentNoticeKind, Provenance, ProviderAuth, ProviderStatus, RequestName, ResourceKind,
+        ResourceState,
     };
-    use crate::schema::{Contract, client_enum, conforms};
+    use crate::schema::client_enum;
     use serde_json::Value;
 
     macro_rules! assert_closed {
@@ -289,27 +265,8 @@ mod tests {
     }
 
     #[test]
-    fn the_only_provenance_is_the_contract_constant() {
-        let [only] = Provenance::ALL else {
-            panic!("one provenance")
-        };
-        let wire = serde_json::to_value(only).expect("serialize");
-        assert!(conforms(
-            &wire,
-            Contract::Client,
-            "/$defs/VerificationSummary/properties/provenance"
-        ));
-        assert_eq!(wire, Value::from("service_observed"));
-    }
-
-    #[test]
-    fn notice_codes_spell_their_serialized_names() {
-        for code in NoticeCode::ALL {
-            assert_eq!(
-                serde_json::to_value(code).expect("serialize"),
-                Value::from(code.as_str())
-            );
-        }
+    fn service_observed_is_the_only_provenance() {
+        assert_eq!(Provenance::ALL, [Provenance::ServiceObserved]);
     }
 
     #[test]
@@ -320,23 +277,11 @@ mod tests {
         for wire in actions {
             let action: ActionName = serde_json::from_value(wire.clone()).expect("known action");
             assert_eq!(serde_json::to_value(action).expect("serialize"), wire);
-            let request = RequestName::from(action);
-            assert_eq!(Some(request.as_str()), wire.as_str());
-        }
-        assert!(serde_json::from_value::<ActionName>(Value::from("snapshot")).is_err());
-    }
-
-    #[test]
-    fn unknown_or_differently_cased_names_are_refused() {
-        for text in ["Unauthorized", "unknown", "", "stale-service"] {
             assert!(
-                serde_json::from_value::<ErrorCode>(Value::from(text)).is_err(),
-                "{text}"
+                wire.as_str().and_then(RequestName::parse).is_some(),
+                "{wire}"
             );
         }
-        assert_eq!(
-            serde_json::from_value::<Lifecycle>(Value::from("completed_no_changes")).ok(),
-            Some(Lifecycle::CompletedNoChanges)
-        );
+        assert!(serde_json::from_value::<ActionName>(Value::from("snapshot")).is_err());
     }
 }

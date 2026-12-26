@@ -3,16 +3,20 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use lade_core::domain::ids::{GitAlgorithm, GitId};
+use lade_core::domain::review::VerificationEnd;
 use lade_protocol::client::ErrorCode;
 
 use super::pool::Pool;
 use super::verify::{resolve_program, tail_text};
 use super::*;
+use crate::adapters::artifacts::ArtifactStore;
 use crate::adapters::git::{ChangeStatus, ChangedFile, RepoPath, Repository};
+use crate::adapters::sandbox::{SandboxTools, sandbox_available};
 use crate::adapters_support::{TempDir, commit_all, git as run_git, init_repo};
+use crate::support::fs::ensure_private_dir;
 
 fn repo(root: &TempDir) -> (PathBuf, Repository) {
     let path = init_repo(root.path(), "sha1");
@@ -69,6 +73,7 @@ fn verification_runs_have_their_own_pool_and_absent_pools_drop_work() {
         general: None,
         verify: Some(Pool::new(1).expect("pool")),
         reaper: None,
+        stop_checks: Arc::default(),
     };
     let general = tx.clone();
     pools.submit(
@@ -79,6 +84,63 @@ fn verification_runs_have_their_own_pool_and_absent_pools_drop_work() {
     pools.shutdown();
     assert_eq!(rx.try_iter().collect::<Vec<_>>(), ["verify"]);
     assert!(pools.verify.is_none(), "shutdown takes the pools");
+}
+
+#[test]
+fn shutdown_kills_the_running_check_and_starts_no_queued_one() {
+    let Some(tools) = SandboxTools::locate()
+        .ok()
+        .filter(|tools| sandbox_available(tools).is_ok())
+    else {
+        eprintln!("skipped: the verification sandbox is unavailable");
+        return;
+    };
+    let root = TempDir::new("jobs-stop");
+    let (path, repo) = repo(&root);
+    let state = root.path().join("state");
+    ensure_private_dir(&state).expect("state");
+    let artifacts =
+        Arc::new(ArtifactStore::open(&state.join("artifacts"), &state).expect("artifacts"));
+    let mut pools = Pools {
+        verify: Some(Pool::new(1).expect("pool")),
+        ..Pools::default()
+    };
+    let (tx, rx) = mpsc::channel();
+    for name in ["running", "queued"] {
+        let input = VerifyInput {
+            repo: repo.clone(),
+            artifacts: Arc::clone(&artifacts),
+            tools: Some(tools.clone()),
+            copy_dir: root.path().join(name),
+            branch: format!("lade/verify/{name}"),
+            tree: tree_of(&path, "HEAD"),
+            base_target: head(&repo),
+            argv: vec!["sleep".into(), "60".into()],
+            objective: "objective".into(),
+            marker: "LADE_JOBS_STOP".into(),
+            cgroups: None,
+            stop: Arc::clone(&pools.stop_checks),
+        };
+        let tx = tx.clone();
+        pools.submit(
+            true,
+            Box::new(move || tx.send(verify(&input).end).expect("send")),
+        );
+    }
+    let started = Instant::now();
+    while !root.path().join("running").exists() {
+        assert!(started.elapsed() < Duration::from_secs(20), "never started");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    pools.shutdown();
+    assert!(
+        started.elapsed() < Duration::from_secs(30),
+        "shutdown waited for a check"
+    );
+    assert_eq!(
+        rx.try_iter().collect::<Vec<_>>(),
+        [VerificationEnd::Interrupted, VerificationEnd::Interrupted]
+    );
 }
 
 #[test]
@@ -251,10 +313,264 @@ fn cleanup_keeps_unsaved_work_unless_forced_then_removes_worktree_and_branch() {
     cleanup(&repo, Some(&clean), Some("lade/clean"), &scratch, false)
         .expect("a worktree matching its branch needs no confirmation");
     assert!(!clean.exists());
+    let deleted = worktree(&path, "lade/deleted");
+    let users = worktree(&path, "users");
+    for dir in [&deleted, &users] {
+        fs::remove_dir_all(dir).expect("delete by hand");
+    }
+    cleanup(&repo, Some(&deleted), Some("lade/deleted"), &scratch, false).expect("already gone");
+    let listed = run_git(&path, &["worktree", "list", "--porcelain"]);
+    assert!(!listed.contains("deleted"), "{listed}");
+    assert!(listed.contains("users"), "only its own record: {listed}");
     let stray = root.path().join("not-a-worktree");
     fs::create_dir(&stray).expect("stray");
     cleanup(&repo, Some(&stray), None, &scratch, false).expect("a stray directory is removed");
     assert!(!stray.exists());
+}
+
+#[test]
+fn cleanup_keeps_the_files_of_a_worktree_git_no_longer_knows_unless_forced() {
+    let root = TempDir::new("jobs-cleanup-lost");
+    let (path, repo) = repo(&root);
+    let scratch = root.path().join("scratch");
+    fs::create_dir(&scratch).expect("scratch");
+    let wt = worktree(&path, "lade/lost");
+    fs::write(wt.join("unsaved.txt"), "work\n").expect("write");
+    fs::remove_dir_all(path.join(".git/worktrees")).expect("lose the record");
+    let kept = cleanup(&repo, Some(&wt), Some("lade/lost"), &scratch, false)
+        .expect_err("its files may be unsaved work");
+    assert_eq!(kept.code, ErrorCode::Conflict);
+    assert!(wt.join("unsaved.txt").exists());
+    cleanup(&repo, Some(&wt), Some("lade/lost"), &scratch, true).expect("forced");
+    assert!(!wt.exists());
+    cleanup(&repo, Some(&wt), Some("lade/lost"), &scratch, false).expect("already gone");
+}
+
+#[test]
+fn a_nested_repository_no_capture_records_blocks_completion_and_unconfirmed_cleanup() {
+    let root = TempDir::new("jobs-nested");
+    let (path, repo) = repo(&root);
+    let scratch = root.path().join("scratch");
+    fs::create_dir(&scratch).expect("scratch");
+    let wt = worktree(&path, "lade/nested");
+    let nested = wt.join("nested");
+    fs::create_dir(&nested).expect("nested");
+    run_git(&nested, &["init", "-q"]);
+    fs::write(nested.join("notes.txt"), "work\n").expect("write");
+
+    let refused = change_set_empty(&repo, Some(&wt), &scratch, "main", &head(&repo))
+        .expect_err("the nested repository is not in the change set");
+    assert_eq!(refused.code, ErrorCode::Conflict);
+    assert!(refused.detail.contains("nested"), "{}", refused.detail);
+
+    let kept = cleanup(&repo, Some(&wt), Some("lade/nested"), &scratch, false)
+        .expect_err("the nested repository is unsaved work");
+    assert_eq!(kept.code, ErrorCode::Conflict);
+    assert!(nested.join("notes.txt").exists());
+    cleanup(&repo, Some(&wt), Some("lade/nested"), &scratch, true).expect("forced");
+    assert!(!wt.exists());
+}
+
+/// A repository whose target tracks the submodule `lib`, and the Objective worktree
+/// `lade/nested` with `lib` checked out, as `git submodule update` leaves it.
+fn submodule_worktree(root: &TempDir) -> (Repository, PathBuf, PathBuf) {
+    let (path, repo) = repo(root);
+    let upstream = init_repo(&root.path().join("scratch"), "sha1");
+    let file = ["-c", "protocol.file.allow=always", "submodule", "--quiet"];
+    let upstream = upstream.to_str().expect("utf-8");
+    run_git(&path, &[&file[..], &["add", upstream, "lib"]].concat());
+    commit_all(&path, "submodule");
+    let wt = worktree(&path, "lade/nested");
+    run_git(&wt, &[&file[..], &["update", "--init"]].concat());
+    let lib = wt.join("lib");
+    run_git(&lib, &["config", "user.name", "Test"]);
+    run_git(&lib, &["config", "user.email", "test@example.invalid"]);
+    (repo, wt, lib)
+}
+
+#[test]
+fn a_submodule_whose_commits_are_on_its_remote_needs_no_confirmation() {
+    let root = TempDir::new("jobs-submodule-clean");
+    let scratch = root.path().join("scratch");
+    fs::create_dir(&scratch).expect("scratch");
+    let (repo, wt, _) = submodule_worktree(&root);
+    assert!(change_set_empty(&repo, Some(&wt), &scratch, "main", &head(&repo)).expect("clean"));
+    cleanup(&repo, Some(&wt), Some("lade/nested"), &scratch, false).expect("nothing to lose");
+    assert!(!wt.exists());
+}
+
+#[test]
+fn cleanup_keeps_a_submodule_with_work_of_its_own_unless_forced() {
+    type Work = fn(&Path);
+    let cases: [(&str, bool, Work); 7] = [
+        ("modified", false, |lib| {
+            fs::write(lib.join("README"), "changed\n").expect("write");
+        }),
+        ("hidden", false, |lib| {
+            fs::write(lib.join("README"), "changed\n").expect("write");
+            run_git(lib, &["update-index", "--assume-unchanged", "README"]);
+        }),
+        ("untracked", false, |lib| {
+            fs::write(lib.join("new.txt"), "new\n").expect("write");
+        }),
+        ("stash", true, |lib| {
+            fs::write(lib.join("README"), "changed\n").expect("write");
+            run_git(lib, &["stash", "-q"]);
+        }),
+        ("branch", true, |lib| {
+            run_git(lib, &["checkout", "-q", "-b", "topic"]);
+            fs::write(lib.join("new.txt"), "new\n").expect("write");
+            commit_all(lib, "topic");
+            run_git(lib, &["checkout", "-q", "main"]);
+        }),
+        ("no longer checked out", true, |lib| {
+            fs::write(lib.join("README"), "changed\n").expect("write");
+            run_git(lib, &["stash", "-q"]);
+            fs::remove_dir_all(lib).expect("remove");
+            fs::create_dir(lib).expect("empty");
+        }),
+        ("files without a repository", false, |lib| {
+            fs::remove_file(lib.join(".git")).expect("remove");
+        }),
+    ];
+    for (name, completes, work) in cases {
+        let root = TempDir::new("jobs-submodule");
+        let scratch = root.path().join("scratch");
+        fs::create_dir(&scratch).expect("scratch");
+        let (repo, wt, lib) = submodule_worktree(&root);
+        work(&lib);
+        let complete = change_set_empty(&repo, Some(&wt), &scratch, "main", &head(&repo));
+        match complete {
+            Ok(empty) => assert!(empty && completes, "{name}"),
+            Err(refused) => {
+                assert!(!completes, "{name}: {refused:?}");
+                assert_eq!(refused.code, ErrorCode::Conflict, "{name}");
+                assert!(refused.detail.ends_with(": lib"), "{}", refused.detail);
+            }
+        }
+        let kept = cleanup(&repo, Some(&wt), Some("lade/nested"), &scratch, false)
+            .expect_err("work of the submodule");
+        assert_eq!(kept.code, ErrorCode::Conflict, "{name}");
+        assert!(kept.detail.contains("nested repository"), "{}", kept.detail);
+        assert!(wt.exists(), "{name}");
+        cleanup(&repo, Some(&wt), Some("lade/nested"), &scratch, true).expect("forced");
+        assert!(!wt.exists(), "{name}");
+    }
+}
+
+#[test]
+fn cleanup_keeps_a_committed_nested_repository_until_its_commits_are_on_a_remote() {
+    let root = TempDir::new("jobs-nested-commits");
+    let (path, repo) = repo(&root);
+    let scratch = root.path().join("scratch");
+    fs::create_dir(&scratch).expect("scratch");
+    let wt = worktree(&path, "lade/nested");
+    fs::write(wt.join(".gitignore"), "/deps/\n").expect("write");
+    fs::create_dir(wt.join("deps")).expect("deps");
+    let ignored = init_repo(&wt.join("deps"), "sha1");
+    let recorded = init_repo(&wt, "sha1");
+    commit_all(&wt, "the branch records only the commit of one of them");
+    for (nested, name) in [(&recorded, "recorded"), (&ignored, "ignored")] {
+        let kept = cleanup(&repo, Some(&wt), Some("lade/nested"), &scratch, false)
+            .expect_err("the commits exist nowhere else");
+        assert_eq!(kept.code, ErrorCode::Conflict);
+        assert!(nested.join("README").exists());
+        let remote = root.path().join(name);
+        run_git(
+            &path,
+            &["init", "-q", "--bare", remote.to_str().expect("utf-8")],
+        );
+        run_git(
+            nested,
+            &["remote", "add", "origin", remote.to_str().expect("utf-8")],
+        );
+        run_git(nested, &["push", "-q", "origin", "main"]);
+    }
+    cleanup(&repo, Some(&wt), Some("lade/nested"), &scratch, false).expect("all pushed");
+    assert!(!wt.exists());
+}
+
+#[test]
+fn cleanup_keeps_a_bare_repository_that_the_capture_does_not_record() {
+    let root = TempDir::new("jobs-nested-bare");
+    let (path, repo) = repo(&root);
+    let scratch = root.path().join("scratch");
+    fs::create_dir(&scratch).expect("scratch");
+    let wt = worktree(&path, "lade/nested");
+    let nested = init_repo(&wt, "sha1");
+    run_git(&wt, &["init", "-q", "--bare", "remote"]);
+    run_git(&nested, &["remote", "add", "origin", "../remote"]);
+    run_git(&nested, &["push", "-q", "origin", "main"]);
+    fs::write(wt.join(".gitignore"), "/remote/\n").expect("write");
+    commit_all(&wt, "ignore the remote");
+    let kept = cleanup(&repo, Some(&wt), Some("lade/nested"), &scratch, false)
+        .expect_err("the only remote goes too");
+    assert!(kept.detail.ends_with(": remote"), "{}", kept.detail);
+
+    fs::remove_file(wt.join(".gitignore")).expect("remove");
+    commit_all(&wt, "record the files of the remote");
+    cleanup(&repo, Some(&wt), Some("lade/nested"), &scratch, false).expect("the branch has them");
+    assert!(!wt.exists());
+}
+
+#[test]
+fn cleanup_keeps_the_submodule_commits_of_a_worktree_deleted_by_hand_unless_forced() {
+    let root = TempDir::new("jobs-submodule-deleted");
+    let scratch = root.path().join("scratch");
+    fs::create_dir(&scratch).expect("scratch");
+    let (repo, wt, lib) = submodule_worktree(&root);
+    let git_dir = repo.common_dir().join("worktrees/nested/modules/lib");
+    fs::write(lib.join("new.txt"), "new\n").expect("write");
+    commit_all(&lib, "unpushed");
+    fs::remove_dir_all(&wt).expect("delete by hand");
+    let kept = cleanup(&repo, Some(&wt), Some("lade/nested"), &scratch, false)
+        .expect_err("the commit is only in the record of the worktree");
+    assert_eq!(kept.code, ErrorCode::Conflict);
+    assert!(git_dir.exists());
+    cleanup(&repo, Some(&wt), Some("lade/nested"), &scratch, true).expect("forced");
+    assert!(!git_dir.exists());
+}
+
+#[test]
+fn cleanup_checks_only_the_files_of_a_submodule_kept_by_the_main_repository() {
+    let root = TempDir::new("jobs-nested-kept");
+    let (path, repo) = repo(&root);
+    let scratch = root.path().join("scratch");
+    fs::create_dir(&scratch).expect("scratch");
+    let wt = worktree(&path, "lade/nested");
+    let lib = init_repo(&wt, "sha1");
+    let modules = path.join(".git/modules");
+    fs::create_dir(&modules).expect("modules");
+    let kept = modules.join("lib");
+    run_git(
+        &lib,
+        &[
+            "init",
+            "-q",
+            "--separate-git-dir",
+            kept.to_str().expect("utf-8"),
+        ],
+    );
+    commit_all(&wt, "submodule");
+    fs::write(lib.join("new.txt"), "new\n").expect("write");
+    cleanup(&repo, Some(&wt), Some("lade/nested"), &scratch, false).expect_err("a new file");
+    fs::remove_file(lib.join("new.txt")).expect("remove");
+    cleanup(&repo, Some(&wt), Some("lade/nested"), &scratch, false).expect("the commits stay");
+    assert!(kept.join("HEAD").exists());
+
+    let other = worktree(&path, "lade/other");
+    fs::write(other.join(".gitignore"), "/link/\n").expect("write");
+    commit_all(&other, "ignore the link");
+    let elsewhere = init_repo(&scratch, "sha1");
+    let link = other.join("link");
+    fs::create_dir(&link).expect("link");
+    let gitfile = format!("gitdir: {}/.git\n", elsewhere.display());
+    fs::write(link.join(".git"), gitfile).expect("gitfile");
+    fs::write(link.join("README"), "hello\n").expect("write");
+    cleanup(&repo, Some(&other), Some("lade/other"), &scratch, false)
+        .expect_err("a Git directory in an unknown place");
+    fs::remove_dir_all(&link).expect("remove");
+    cleanup(&repo, Some(&other), Some("lade/other"), &scratch, false).expect("nothing else");
 }
 
 #[test]

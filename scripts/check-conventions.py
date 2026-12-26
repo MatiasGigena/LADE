@@ -29,6 +29,10 @@ STYLE = f'{DESKTOP}/assets/style.css'
 MIN_FONT_PX = 12
 BOX_GAP = re.compile(r'\b(?:[hv]box|set_spacing)\(\s*(\d+)\s*\)|\bBox::new\([^,()]+,\s*(\d+)\s*\)')
 TRANSPORT = 'crates/lade-system/src/transport/mod.rs'
+LADED = 'crates/lade-system/src/bin/laded.rs'
+USER_GUIDE = 'docs/user-guide.md'
+# The rules reading these skip a missing file, which only the self-test's partial trees may lack.
+REQUIRED = (LADED, f'{KEYMAP}mod.rs', USER_GUIDE, STYLE, TRANSPORT)
 QUEUE_DOCS = ('docs/implementation/protocol-v1.md', 'docs/implementation/service.md')
 
 
@@ -65,8 +69,7 @@ def module_names(root):
     sources = [p for p in (root/'crates').glob('*/src/**/*.rs')] + list((root/'packages/pi-worker/src').rglob('*.ts'))
     for path in sorted(sources):
         rel = path.relative_to(root)
-        names = [path.stem] + [part for part in rel.parent.parts]
-        if any(BANNED_MODULE.match(name) for name in names):
+        if any(BANNED_MODULE.match(name) for name in (path.stem, *rel.parent.parts)):
             errors.append(f'grab-bag or "compat" module name (name it after what it owns): {rel.as_posix()}')
     return errors
 
@@ -96,14 +99,14 @@ def doc_test_references(root):
     errors = []
     for doc in sorted([*root.glob('*.md'), *(root/'docs').rglob('*.md')]):
         for file, name in TEST_REF.findall(doc.read_text()):
-            if file in functions and name not in functions[file]:
+            if name not in functions.get(file, ()):
                 errors.append(f'{doc.relative_to(root).as_posix()} cites {file}::{name}, which does not exist')
     return errors
 
 
 def cli_synopsis(root):
     """Every command form in laded's USAGE appears, whitespace-normalised, in service.md's synopsis."""
-    source = root/'crates/lade-system/src/bin/laded.rs'
+    source = root/LADED
     doc = root/'docs/implementation/service.md'
     if not source.exists():
         return []
@@ -117,7 +120,7 @@ def cli_synopsis(root):
 
 def user_guide_shortcuts(root):
     """Every default in DEFAULT_APP_KEYBINDINGS is named, as the app labels it, in the user guide."""
-    table, guide = root/KEYMAP/'mod.rs', root/'docs/user-guide.md'
+    table, guide = root/KEYMAP/'mod.rs', root/USER_GUIDE
     if not table.exists() or not guide.exists():
         return []
     text = ' '.join(guide.read_text().split())
@@ -191,7 +194,7 @@ def heading_anchors(path):
 def doc_links(root):
     """Relative Markdown links point at files that exist and headings that exist."""
     errors = []
-    skip = {'node_modules', 'target', '.git', 'vendor', '.tools', 'evals'}
+    skip = {'node_modules', 'target', 'dist', '.git', 'vendor', '.tools', 'evals'}
     for doc in sorted(p for p in root.rglob('*.md') if not skip & set(p.relative_to(root).parts)):
         for link in re.findall(r'\]\(([^)\s]+)\)', re.sub(r'```.*?```', '', doc.read_text(), flags=re.S)):
             if re.match(r'[a-z]+:', link):
@@ -235,6 +238,7 @@ def self_test():
         ('SQL in service', {'crates/lade-system/src/service/jobs.rs': 'conn.execute("DELETE FROM x", [])'}, 1),
         ('SQL in storage', {'crates/lade-system/src/storage/rows.rs': 'conn.execute("DELETE FROM x", [])'}, 0),
         ('stale doc test name', {'docs/a.md': 'Evidence: `gw.rs::gone_test`.', 'crates/lade-core/tests/gw.rs': 'fn kept() {}'}, 1),
+        ('stale doc test file', {'docs/a.md': 'Evidence: `gone.rs::kept`.'}, 1),
         ('synopsis missing a command', {'crates/lade-system/src/bin/laded.rs':
          'const USAGE: &str = "usage: laded serve [--x]\n       laded --version";',
          'docs/implementation/service.md': '```sh\nladed serve\n     [--x]   # run\n```'}, 1),
@@ -281,7 +285,9 @@ if __name__ == '__main__':
     if '--self-test' in sys.argv:
         self_test()
     else:
-        found = run(Path(__file__).resolve().parent.parent)
+        root = Path(__file__).resolve().parent.parent
+        found = [f'checked file is missing (update its path in {Path(__file__).name}): {path}'
+                 for path in REQUIRED if not (root/path).exists()] or run(root)
         if found:
             raise SystemExit('\n'.join(found))
         print('conventions ok')

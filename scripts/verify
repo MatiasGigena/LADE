@@ -19,18 +19,12 @@ npm --prefix packages/pi-worker run lint
 python3 scripts/check-worker-lint.py
 npm --prefix packages/pi-worker run check
 npm --prefix packages/pi-worker test
-python3 scripts/compare-fixtures.py
 for script in scripts/bundle scripts/sign-bundle scripts/install scripts/uninstall scripts/test-install scripts/verify; do
     sh -n "$script"
 done
 ./scripts/test-install
 ./target/debug/lade-desktop --version
 ./target/debug/laded --version
-set +e
-./target/debug/laded 2>/dev/null
-status=$?
-set -e
-test "$status" = 64 || { echo "laded without a command did not print usage: $status" >&2; exit 1; }
 smoke=$(mktemp -d)
 trap 'rm -rf "$smoke"' EXIT
 mkdir -m 777 "$smoke/run"

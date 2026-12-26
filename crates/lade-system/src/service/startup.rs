@@ -18,6 +18,7 @@ use crate::supervision::launcher::{MAX_SOCKET_PATH, RESERVED_GENERATION};
 use crate::supervision::{
     GATEWAY_SOCKET_DIR, SupervisorEvent, WorkerLauncher, gateway_socket_path, socket_path_fits,
 };
+use crate::support::env_dir;
 use crate::support::fs::ensure_private_dir;
 use crate::transport::{self, Listener, TransportError};
 
@@ -39,11 +40,6 @@ pub struct ServiceConfig {
 impl ServiceConfig {
     #[must_use]
     pub fn from_environment(state: Option<PathBuf>, runtime: Option<PathBuf>) -> Option<Self> {
-        let env_dir = |name: &str| {
-            std::env::var_os(name)
-                .map(PathBuf::from)
-                .filter(|p| p.is_absolute())
-        };
         let state_dir = state.or_else(|| {
             env_dir("XDG_STATE_HOME")
                 .or_else(|| env_dir("HOME").map(|h| h.join(".local/state")))
@@ -237,12 +233,12 @@ pub fn start(
     let paths = service_paths(config)?;
     let lock = storage::lock_state(&paths.state).map_err(|e| match e.kind() {
         io::ErrorKind::WouldBlock => StartError::AlreadyRunning,
-        kind => StartError::StateDir(format!("lock: {kind}")),
+        _ => StartError::StateDir(format!("lock: {e}")),
     })?;
     transport::ensure_not_running(&config.runtime_dir).map_err(StartError::Transport)?;
     let store = Store::open(&paths.state.join("lade.db")).map_err(StartError::Store)?;
     let artifacts = ArtifactStore::open(&paths.state.join("artifacts"), &paths.tmp)
-        .map_err(|e| StartError::StateDir(format!("artifacts: {}", e.code())))?;
+        .map_err(|e| StartError::StateDir(format!("artifacts: {e}")))?;
     let (queue_tx, queue_rx) = mpsc::sync_channel::<Msg>(8192);
     let (supervisor_tx, supervisor_rx) = mpsc::sync_channel::<SupervisorEvent>(1024);
     let pools = jobs::Pools::start().map_err(|e| StartError::Thread("job pool", e))?;
@@ -264,7 +260,7 @@ pub fn start(
         transport::write_capability(&config.runtime_dir).map_err(StartError::Transport)?;
     let listener = transport::bind_socket(&config.runtime_dir).map_err(StartError::Transport)?;
     let socket = config.runtime_dir.join(CONTROL_SOCKET_NAME);
-    let listener = transport::serve(listener, socket.clone(), capability, queue_tx.clone())
+    let listener = transport::serve(listener, capability, queue_tx.clone())
         .map_err(|e| StartError::Thread("accept", e))?;
 
     let forward = queue_tx.clone();

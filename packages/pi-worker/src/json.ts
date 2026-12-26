@@ -16,7 +16,7 @@ export type JsonValue = null | boolean | number | string | JsonValue[] | JsonObj
  * Rejection codes of the bounded parser, the frame codecs and the conformance corpus (`contracts/v1/fixtures.json`);
  * the same wire codes as the Rust `lade_protocol::WireError`.
  */
-export type WireCode = "closed" | "truncated_frame" | "frame_size" | "invalid_utf8" | "invalid_json" | "duplicate_key" | "invalid_schema" | "version_mismatch" | "limit_reached" | "stale_execution" | "chunk_order" | "chunk_length" | "chunk_checksum" | "duplicate_conflict";
+export type WireCode = "closed" | "truncated_frame" | "frame_size" | "invalid_utf8" | "invalid_json" | "duplicate_key" | "invalid_schema" | "version_mismatch" | "limit_reached";
 
 export class WireError extends Error {
   readonly name = "WireError";
@@ -24,16 +24,11 @@ export class WireError extends Error {
   constructor(code: WireCode) { super(code); this.code = code; }
 }
 
-/** Orders strings by UTF-16 code unit: the order of `Array.prototype.sort` without a comparator. */
-export function compareCodeUnits(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
 const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 const WHITESPACE = /[\x20\t\r\n]/;
 
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u;
+const LONE_SURROGATE = /\p{Cs}/u;
 
 const INTEGER = /^-?(?:0|[1-9][0-9]*)/;
 

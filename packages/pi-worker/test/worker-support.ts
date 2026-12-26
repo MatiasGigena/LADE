@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { boundedJson, compareCodeUnits } from "../src/json.ts";
+import { boundedJson } from "../src/json.ts";
 import type { JsonObject, JsonValue } from "../src/json.ts";
 import { FIXTURE_SWITCH } from "../src/worker/fixture.ts";
 import { piEnvironment } from "../src/worker/paths.ts";
@@ -25,7 +25,7 @@ export interface Sandbox { root: string; home: string; sessionDir: string; cwd: 
 export function sandbox(): Sandbox {
   const root = mkdtempSync(join(tmpdir(), "lade-worker-"));
   const box = { root, home: join(root, "home"), sessionDir: join(root, "session"), cwd: join(root, "worktree") };
-  mkdirSync(box.home); mkdirSync(box.cwd);
+  mkdirSync(box.home); mkdirSync(box.sessionDir); mkdirSync(box.cwd);
 
   return box;
 }
@@ -88,7 +88,7 @@ export class Worker {
       for (let end = this.pending.indexOf("\n"); end >= 0; end = this.pending.indexOf("\n")) {
         const frame = record(boundedJson(Buffer.from(this.pending.slice(0, end))));
         this.pending = this.pending.slice(end + 1);
-        assert.deepEqual(Object.keys(frame).sort(compareCodeUnits), ["body", "bundle", "protocol"]);
+        assert.deepEqual(Object.keys(frame).sort(), ["body", "bundle", "protocol"]);
         assert.equal(frame.protocol, VERSION);
         assert.equal(frame.bundle, BUNDLE);
         this.frames.push(record(frame.body));
@@ -156,5 +156,19 @@ export class Worker {
     }
 
     return [...latest.values()];
+  }
+}
+
+/** Runs against a fresh sandbox and worker, then kills the worker and removes the sandbox; `env` adds to the worker environment. */
+export async function withWorker(run: (worker: Worker, box: Sandbox) => Promise<void>, env?: (box: Sandbox) => Record<string, string>): Promise<void> {
+  const box = sandbox();
+  const worker = new Worker(box, env?.(box));
+
+  try {
+    await run(worker, box);
+  } finally {
+    worker.child.kill("SIGKILL");
+    await worker.exited;
+    cleanup(box);
   }
 }

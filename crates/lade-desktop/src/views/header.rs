@@ -178,7 +178,6 @@ fn nav_tabs() -> (
     gtk::ToggleButton,
 ) {
     let strip = widgets::pane_tabs("Main view", &["Workbench", "Activity", "Terminal"]);
-    strip.root.add_css_class("nav");
     let [workbench_tab, activity_tab, terminal_tab] = [0, 1, 2].map(|i| strip.tabs[i].clone());
     workbench_tab.set_active(true);
     (strip.root, workbench_tab, activity_tab, terminal_tab)
@@ -197,7 +196,6 @@ fn results_popover(search: &gtk::Box) -> (gtk::Popover, gtk::Label, gtk::ListBox
     let popover_status = label("", &["meta"]);
     popover_box.append(&popover_status);
     let results = gtk::ListBox::new();
-    results.add_css_class("plain-list");
     results.set_selection_mode(gtk::SelectionMode::None);
     set_accessible_label(&results, "Search results");
     let results_scroll = gtk::ScrolledWindow::builder()
@@ -214,7 +212,6 @@ fn results_popover(search: &gtk::Box) -> (gtk::Popover, gtk::Label, gtk::ListBox
 /// The user's initials and name, as the profile box and the name label.
 fn profile() -> (gtk::Box, gtk::Label) {
     let profile = hbox(space::ITEM);
-    profile.add_css_class("profile");
     profile.set_valign(gtk::Align::Center);
     let real_name = gtk::glib::real_name().to_string_lossy().into_owned();
     let display_name = if real_name.trim().is_empty() || real_name == "Unknown" {
@@ -243,11 +240,17 @@ fn profile() -> (gtk::Box, gtk::Label) {
 
 /// The connection status line, shown only while something needs attention.
 fn connection_status() -> gtk::Label {
-    let status = label("", &["connection", "meta"]);
+    let status = label("", &["meta"]);
     status.set_wrap(false);
     status.set_ellipsize(gtk::pango::EllipsizeMode::End);
     status.set_valign(gtk::Align::Center);
     status
+}
+
+fn size_search_entry(entry: &gtk::SearchEntry, narrow: bool) {
+    let (min, max) = if narrow { (8, 18) } else { (12, 24) };
+    entry.set_width_chars(min);
+    entry.set_max_width_chars(max);
 }
 
 /// The header's menu, as its button and its Keyboard shortcuts and Exit items.
@@ -292,14 +295,12 @@ impl Header {
         search.add_css_class("search");
         search.set_valign(gtk::Align::Center);
         let scope = gtk::DropDown::from_strings(&SCOPES.map(format::scope_label));
-        scope.add_css_class("search-scope");
         scope.set_tooltip_text(Some("Search scope"));
         set_accessible_label(&scope, "Search scope");
         let search_entry = gtk::SearchEntry::builder()
             .placeholder_text(search_placeholder(SCOPES[0]))
-            .width_chars(12)
-            .max_width_chars(24)
             .build();
+        size_search_entry(&search_entry, false);
         search_entry.set_hexpand(false);
         set_accessible_label(&search_entry, "Global search");
         search.append(&search_entry);
@@ -384,8 +385,9 @@ impl Header {
         }
         let this = Rc::downgrade(self);
         self.search_entry.connect_activate(move |entry| {
-            if let Some(this) = this.upgrade() {
-                this.controller.search(this.selected_scope(), &entry.text());
+            if let Some(this) = this.upgrade()
+                && this.controller.search(this.selected_scope(), &entry.text())
+            {
                 this.popover.popup();
             }
         });
@@ -490,10 +492,7 @@ impl Header {
         if self.narrow.replace(narrow) == narrow {
             return;
         }
-        self.search_entry
-            .set_width_chars(if narrow { 8 } else { 12 });
-        self.search_entry
-            .set_max_width_chars(if narrow { 18 } else { 34 });
+        size_search_entry(&self.search_entry, narrow);
         if let Some(child) = self.popover.child() {
             child.set_size_request(if narrow { 280 } else { 380 }, -1);
         }
@@ -580,9 +579,7 @@ impl Header {
 
     fn refresh_search(&self) {
         let state = self.controller.store.state();
-        while let Some(row) = self.results.row_at_index(0) {
-            self.results.remove(&row);
-        }
+        self.results.remove_all();
         let mut shown = Vec::new();
         let status = match &state.search {
             Load::NotLoaded => String::new(),

@@ -7,26 +7,11 @@
 
 mod adapters_support;
 
-use std::ffi::OsString;
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 
-use adapters_support::TempDir;
+use adapters_support::{TempDir, env, private_file};
 use lade_system::supervision::credentials::{CredentialError, CredentialSource, provider_env_vars};
-
-fn env(pairs: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
-    pairs
-        .iter()
-        .map(|(k, v)| (OsString::from(k), OsString::from(v)))
-        .collect()
-}
-
-fn private_file(tmp: &TempDir, text: &str, mode: u32) -> std::path::PathBuf {
-    let path = tmp.path().join("credentials.env");
-    fs::write(&path, text).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
-    path
-}
 
 #[test]
 fn only_selected_provider_variables_are_released() {

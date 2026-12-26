@@ -3,7 +3,8 @@
 `laded` is the authoritative System Layer process: it owns product identities, the product store, Objective
 lifecycles, Git mutations, worker supervision and client admission. It implements the domain rules in `lade-core`, the wire contract in [protocol-v1.md](protocol-v1.md), the adapters in
 `lade-system::adapters` and the launcher contract in `lade-system::supervision` (see [execution-safety.md](execution-safety.md)).
-Source: `crates/lade-system/src/{bin/laded.rs,service,storage,transport}`.
+Source: `crates/lade-system/src/{bin/laded.rs,service,storage,transport}`. Known gaps are listed in
+[limitations.md](limitations.md#service-durability-and-recovery).
 
 ```sh
 laded --version
@@ -20,10 +21,10 @@ Objectives; the effective values are printed at startup (`laded: limits …`).
 
 Defaults: state `$XDG_STATE_HOME/lade` (`~/.local/state/lade`), runtime `$XDG_RUNTIME_DIR/lade` (fallback
 `$STATE/run`). Both must be absolute. Exit statuses: `0` version, `64` usage, `78` refused to start (unsafe directory,
-unopenable/corrupt/newer store, pre-migration backup failed, another instance holds the state directory), `70`
-internal; `store restore`: `75` while a service holds the state directory, `1` refused (no intact backup of that
+unopenable/corrupt/newer store, pre-migration backup failed, another instance holds the state directory);
+`store restore`: `75` while a service holds the state directory, `1` refused (no intact backup of that
 schema, or the database is not newer); `diagnostics export`: `73` the output exists (never overwritten), `74` I/O; `credentials`: `65` the key could not be
-read or is not one non-empty line of at most 64 KiB, `69` the Secret Service is unavailable (the message names the
+read or is not one non-empty line of at most 64 KiB (under 4,095 bytes at a terminal), `130` the prompt was cancelled with Ctrl-C, `69` the Secret Service is unavailable (the message names the
 `credentials.env` fallback). The process sets umask
 `077`. It runs until the controlling client asks it to stop (`service.stop`, explicit Exit or logout: exit status
 `0`, see [Lifetime](#lifetime-close-exit-logout)) or until killed; `SIGTERM` is not trapped (no `unsafe` signal
@@ -53,9 +54,10 @@ directory (not a symbolic link) owned by the service's effective user with no gr
 existing directory that fails the check is reported, never repaired.
 
 Unix socket paths hold at most 107 bytes. Gateway sockets therefore live under the runtime directory with short
-names, so any state directory length works; at startup `laded` refuses (exit 78, before creating anything) a runtime
-directory whose `control.sock` or widest gateway socket path (generation up to 9,999,999) would not fit, naming the
-path and asking for a shorter `--runtime-dir`.
+names, so any state directory length works; at startup `laded` refuses (exit 78) a runtime directory whose
+`control.sock` or widest gateway socket path (generation up to 9,999,999) would not fit, naming the path and asking for
+a shorter `--runtime-dir`. It refuses before it opens the store or a socket, but the state directory with `run/` and
+`logs/`, and the runtime directory with `g/`, may already exist by then.
 
 Git-side state lives in the Workspace repository: Objective branches `lade/<short-id>` (suffix `-2`… on collision),
 retention refs `refs/lade/retain/{capture-<id>,candidate-<id>,candidate-<id>-tree}` that pin every inspected capture
@@ -82,9 +84,30 @@ repository's `.gitignore`/`info/exclude` and the **user's own** global excludes 
 `~/.gitconfig` / `$XDG_CONFIG_HOME/git/config` or the default `$XDG_CONFIG_HOME/git/ignore`), but never a
 `core.excludesFile` from the repository configuration (it could hide new files from review). An untracked nested
 repository without a checked-out commit (which Git cannot record) is excluded and reported (≤ 64 per capture) instead
-of failing the capture; one with a commit is recorded as a gitlink. Branch names that are not UTF-8 are listed in a
-lossless escaped form (`\xHH` per invalid byte; Git forbids `\` in ref names) and refused as integration targets
-(`unsupported_content`).
+of failing the capture; one with a commit is recorded as a gitlink. The gitlinks of the checked-out commit are left
+out of `git add` and updated with `git update-index`, because `git add` runs `git status` inside a checked-out
+submodule, where the filters of that repository's own configuration, which the agent can write, would run. Branch
+names that are not UTF-8 are listed in a lossless escaped form (`\xHH` per invalid byte; Git forbids `\` in ref names)
+and refused as integration targets (`unsupported_content`).
+
+#### Nested repositories
+
+A capture records a nested repository or submodule only as a commit id, and `git worktree remove` deletes it, with the
+Git directories of the worktree's submodules (`worktrees/<id>/modules`). Before an unconfirmed `objective.cleanup`,
+`check_nested_saved` therefore checks every directory in the worktree with a `.git` entry, ignored ones included:
+
+- its files equal its `HEAD`, shown by a capture of that repository, which index flags cannot mislead;
+- a remote-tracking ref reaches every commit its refs, `HEAD`, stash and reflogs name. LADE does not contact the
+  remote. A tag no remote-tracking ref reaches counts as work, because Git does not record where a tag came from.
+  This check is left out for a Git directory below the main repository's `modules`, which stays.
+
+A submodule that is no longer checked out but whose Git directory remains needs only the second check, also when the
+worktree's directory was deleted by hand. So does a bare repository in the worktree whose files the capture leaves
+out, such as an ignored one that serves as the remote of another. Whatever cannot be checked needs the confirmation:
+a repository without a commit, one with linked worktrees, a Git directory outside the worktree and the main
+repository's `modules`, files in the directory of a submodule that is not checked out, an unreadable directory, or a
+failed command. The agent can write the configuration of these repositories, so they are read only while it is
+stopped and through the same builder, which scans and overrides that configuration.
 
 ## Storage
 
@@ -104,7 +127,7 @@ Schema v1 tables:
 | Table | Holds |
 | --- | --- |
 | `settings` | the wire `Settings` JSON (default model, verification commands) |
-| `workspaces` | id, canonical top-level path (bytes), name, default branch |
+| `workspaces` | id, canonical top-level path (bytes), name, default branch (the one checked out when the repository was first opened; once that branch is gone, a snapshot, a reopen or a search replaces it with the one checked out then) |
 | `objectives` | every `ObjectiveRecord` field (intent, revisions, target, start commit, lifecycle, execution state/generation/session association/model, cleaned_up, timestamps) plus the real Git branch, worktree path, the integration-conflict fact and (v3) whether its Git history was deleted |
 | `sessions` | each session association (session id, association revision, model, last generation, pi session id/file) |
 | `captures` | capture id → tree id, target commit, change counts, retention ref |
@@ -124,22 +147,24 @@ only, never prompt, source or secret bodies (see [Diagnostics](#diagnostics)).
 Before migrating an **existing** database (a fresh one has nothing to lose), `Store::open` writes a consistent copy
 with `VACUUM INTO` to `$STATE/backups/lade.db.schema-<from>.<unix ms>.bak` (created 0600 first; the directory is a
 private 0700 directory of the service user, fsynced), records `backup <from> <to> <file> <sha256> <bundle>` in
-`$STATE/backups/migrations.journal`, prunes all but the newest 3 backups (journaling `pruned`), and only then runs the
+`$STATE/backups/migrations.journal`, prunes all but the last 3 journaled backups (journaling `pruned`), and only then runs the
 migrations; `applied <from> <to>` is journaled after they commit. If the backup cannot be written (disk full,
 permissions) the service refuses to start (exit 78) **without migrating**. An interrupted migration rolls back its
 own transaction; the backup stays.
 
 `laded store restore --schema N` is the rollback half: under the service's state lock (refused with exit 75 while a
-service runs) it picks the newest journaled backup of schema `N` whose digest still matches, checks it
-(`quick_check`, schema `N`), folds the WAL of the current database (`wal_checkpoint(TRUNCATE)`), moves the current
-database to `$STATE/backups/lade.db.newer-schema-<n>.<ms>` (kept, never pruned — it is the only copy of what happened
-after the upgrade), stages the backup as a 0600 copy, renames it into place, fsyncs and journals `restored`.
+service runs) it picks the last journaled backup of schema `N` whose digest still matches, checks it
+(`quick_check`, schema `N`), folds the WAL of the current database (`wal_checkpoint(TRUNCATE)`), stages the backup as a
+0600 copy, links the current database as `$STATE/backups/lade.db.newer-schema-<n>.<ms>` (kept, never pruned — it is the
+only copy of what happened after the upgrade), renames the staged copy over `lade.db`, fsyncs and journals `restored`.
+An interrupted restore therefore leaves either the current or the restored database in place, and can be repeated.
 `scripts/install --rollback` uses it (with the newer bundle's `laded`) when the database schema is newer than the
 `schema=` recorded in the previous bundle's `VERSION`; see the [user guide](../user-guide.md#1-install). Tests:
 `storage::tests` (forward migration backs up, restore, the old schema starts again, bounded backups, tampered/missing
 backup and running service refused; also over the real migrations 1 → 3) and `tests/laded_cli.rs` (a schema-1 store
 migrated 1 → 3 by the real `laded serve`, restored with `laded store restore --schema 1`, then opened by a
-schema-1 store — `Store::open_as_schema`, a test stand-in for the previous release — and migrated forward again).
+schema-1 store — `Store::open_as_schema`, a test stand-in for the previous release — and migrated forward again; a
+restore killed before it activates the backup).
 
 ### What is durable
 
@@ -168,8 +193,8 @@ lease is held — sends one `service.notice {level: error, code: "lease_held"}` 
 link. The lease frees when its link closes; the next client re-queries `snapshot`.
 
 After admission, frames are decoded with `decode_client_frame`: a schema-invalid request with a readable
-`request_id` is answered `invalid_request` and the link stays; any other decode failure, a second `hello`, `auth`
-or `chunk.*` closes it. Each link has a reader thread and a writer thread fed by a bounded queue (256 frames /
+`request_id` is answered `invalid_request` and the link stays; any other decode failure, a second `hello`
+or `auth` closes it. Each link has a reader thread and a writer thread fed by a bounded queue (256 frames /
 8 MiB). The service never blocks on a client: on overflow the queue is discarded, a `service.notice
 {code: "link_overflow"}` is sent and the link closes; the client resyncs from `snapshot`. A frame write that
 makes no progress for 10 s (`WRITE_STALL_TIMEOUT`, a client that stopped reading) ends the link too, so a stalled
@@ -202,10 +227,10 @@ continue). Short Git reads (target resolution for details, `workspace.open`, bra
 
 The lanes keep concurrent Objectives from starving each other (IMP-013): verifications (up to 900 s each) never
 occupy the threads that capture, freeze, launch or integrate, and revocation — terminating a worker, killing a
-terminal after lease loss, a freeze or a lifecycle change — never waits behind other work. Jobs a request starts
-are held until the request's operation is journaled `pending` and only then submitted, so a crash can never leave
-effects of an operation the journal does not know (the integration intent and its pending operation are one
-transaction).
+terminal after lease loss, a freeze or a lifecycle change — never waits behind other work. A mutating request's
+operation is journaled `pending` before the request is handled, so a crash can never leave effects of an operation the
+journal does not know; if that write fails, the request is rejected `durability_failure` and nothing runs (only
+`service.stop` still stops the service).
 
 ## Requests
 
@@ -215,10 +240,12 @@ Queries: `snapshot` (≤ 64 workspaces with ≤ 64 branches each, ≤ 400 most r
 clipped to 512 chars, settings, current sequence); `objective.get` (detail with a freshly resolved target commit,
 the latest ≤ 64 candidates/verifications and `available_actions`); `activity.page` (items before `seq`, newest last,
 normally ≤ 768 KiB of serialized activity records per page, including escaped tool names and live streamed
-text; a single larger record is returned if its complete reply fits the hard wire limits, otherwise it is
-refused explicitly instead of returning an empty continuation); `changes.list` (working: a fresh capture; candidate:
+text; a single larger record is returned alone, and a text that could not fit any reply frame is cut and marked
+`truncated`); `changes.list` (working: a fresh capture; candidate:
 candidate tree vs its base target commit; since: tree vs tree; changed files whose `filter` attribute names a driver
-carry `filtered`, and `notices` name nested repositories left out of the capture and filtered/LFS content);
+carry `filtered`, and `notices` name nested repositories left out of the capture and filtered/LFS content; at most
+1,024 files that fit the frame are listed, `truncated` says when some are not, and `total_files`, `total_added` and
+`total_removed` always cover all of them);
 `file.read` and `diff.get` (working uses the latest capture, or captures first; whole file bytes ≤ 64 MiB are
 retained in the artifact store and their digest returned; UTF-8 pages are cut at character boundaries and kept under
 the frame budget, binary content is reported as binary; a file above 64 MiB and up to the hard bound of 1 GiB is
@@ -247,17 +274,13 @@ command and output-tail previews share the remaining encoded byte/node budget; s
 argv previews set `truncated`, while stored execution argv and output are unchanged. The same preview
 bound applies to individual verification replies, events and recovered outcomes.
 
-`drafts.list` and `inputs.list` take `limit` (1–200) and an optional `after` cursor. Every page is
-bounded by the complete encoded reply, including its envelope and next cursor; `next_after` is
-returned only when another record remains. Drafts use the ascending immutable pair
-`(created_at, draft_id)`, so equal timestamps and a deleted cursor anchor do not skip the remaining
-drafts. Inputs use their durable acceptance sequence in ascending order. Clients follow the chain
-to retrieve the whole history; there is no 512-record retrieval ceiling or truncation of record text.
-An existing record that cannot fit even by itself is refused explicitly rather than omitted.
+`drafts.list` and `inputs.list` return bounded pages that a client follows to the end of the history; the cursors, order
+and bounds are in [protocol-v1.md](protocol-v1.md#draft-and-input-pages).
 
 Commands (all journaled; a duplicate `operation_id` with the same canonical digest returns the recorded reply without
-re-executing, a different digest is `duplicate_conflict`, a duplicate while pending is `conflict`/`query_operation`;
-a reused `request_id` with different content is `duplicate_conflict`):
+re-executing, a different digest is `duplicate_conflict`, a duplicate while pending is `conflict`/`query_operation`,
+a duplicate of an `uncertain` operation without a recorded outcome is `conflict`/`refresh`; a reused `request_id` with
+different content is `duplicate_conflict`):
 
 - `workspace.open`: `Repository::open` (top level, non-bare, supported Git); idempotent per canonical path.
 - `objective.create`: target branch must exist; start = target tip or an explicit commit of the repository.
@@ -274,8 +297,11 @@ a reused `request_id` with different content is `duplicate_conflict`):
   (new session / new generation) is committed first; then the
   pool provisions the worktree (`worktree_add` of the Objective branch at the start commit under
   `$STATE/worktrees/<id>`; never the shared checkout) and calls the launcher with `worker.start`. Launch failure →
-  execution `failed` with the reason, notice and a system activity item. Resume re-queues input blocked only by the
-  stopped execution (`blocked: execution_unavailable`) of the same association — never uncertain input.
+  execution `failed` with the reason, notice and a system activity item. A launcher that could not be built when
+  the service started (bubblewrap, `prlimit` or Node missing) is built again at each request until it can be, so
+  installing them needs no restart. Resume re-queues input blocked only by the
+  stopped execution (`blocked: execution_unavailable`) or by a freshness check that failed before dispatch
+  (`blocked: unchecked_reference`, cause in the service log) of the same association — never uncertain input.
 - Checks and terminals use the service's own sandbox probe, run once while the service starts. A passing probe is
   kept; a failing one is logged with its cause (once per distinct cause) and retried off the service thread every
   storage check (5 s). Until it passes, `review.verify` and `terminal.open` are refused with `execution_unavailable`
@@ -289,41 +315,51 @@ a reused `request_id` with different content is `duplicate_conflict`):
   recovered `operation.get` outcome. This includes the larger future submitted shape and maximum revision/event
   counters. An unrepresentable draft is rejected `limit_reached` before changing the saved draft; its previous
   durable text remains available. The bound comes from the existing 1 MiB wire frame, not an aggregate draft quota.
+- `draft.retarget`: readdresses an unsent draft (core CAS, a new saved revision) to the session the developer
+  confirmed, which must be the current one (`stale_association` otherwise). A fork, clone or import leaves the
+  drafts of the replaced session addressed to it; nothing readdresses them implicitly. The saved revisions keep
+  text and reference but not the previous session.
 - `feedback.submit`: association/lifecycle/revisions checked, then a fresh capture recomputes the stale rule for
   every item against current content (new side: working tree; old side: target commit). Any stale item rejects the
   whole batch `stale_reference` listing the stale draft ids; otherwise acceptance, submitted drafts and outcome are
   one transaction, then dispatch.
 - `review.freeze`: stops a live execution first (abort + terminate, waits up to 30 s for the observed exit, else
   `interrupted`), captures the worktree, `commit_tree` with parent = start commit, merges onto a moved target
-  (`merge_tree`; conflict refuses), refuses an empty Change Set (`invalid_lifecycle`, "No changes to freeze —
-  complete without changes instead"; checked against the latest capture before stopping the execution, and again
-  on the exact content), stores a manifest artifact, CAS-moves the Objective
+  (`merge_tree`; conflict refuses), refuses an empty Change Set (`invalid_lifecycle`,
+  "There are no changes to freeze. Complete without changes instead."; checked against the latest capture before
+  stopping the execution, and again on the exact content), stores a manifest artifact, CAS-moves the Objective
   branch, re-points the worktree's `HEAD` at it and refreshes the worktree's own index (`read-tree` +
   `update-index --refresh`, best effort, so `git status` inside the worktree is clean), adds retention refs, re-captures and **invalidates** the candidate if the content changed meanwhile.
 - `review.verify`: requires a working sandbox (`execution_unavailable` otherwise); records `running`, then on the pool
   creates a verification commit of the candidate tree, `worktree add` on a temporary branch into
   `$STATE/verify/<id>`, runs the argv (`argv[0]` resolved in `/usr/bin`, `/bin`) through `verification_spec` +
   `run_bounded` (900 s, 4 MiB tail), stores the output as an artifact, removes the copy and branch, and records the
-  result (`verification.changed`).
+  result (`verification.changed`). A result that cannot be saved is kept and saved again every second.
 - `review.approve`: core rules against the target commit resolved fresh.
 - `review.return`: core return for revision (approval invalidated, candidate historical).
 - `review.refresh`: `merge_tree(current target, candidate commit)` → new candidate (re-verify, re-approve) or conflict
   (returned for revision, `stale_target` rejection, `integration_conflict` badge).
 - `review.integrate`: core `check_integration` against the fresh target (a moved target invalidates the approval
   durably and rejects `stale_target`); the intent (expected target, tree, message, commit time) is journaled; then
-  `integrate_squash` (in a checked-out target first a dry run `read-tree -m -u -n` of the checkout step: untracked
-  files where the candidate adds files refuse with `conflict` naming them, before any ref moves; then CAS ref update
+  `integrate_squash` (in a checked-out target untracked files, ignored ones included, where the candidate adds files
+  refuse with `conflict` naming them, then a dry run `read-tree -m -u -n` checks the checkout step, both before any ref
+  moves; then CAS ref update
   + `read-tree -m -u`; dirty/busy targets refuse with `conflict` and stay untouched; if the real step still fails —
-  the worktree changed after the dry run — the ref is CAS-reverted); success → Integrated, approval consumed, journal
+  the worktree changed after the dry run — the ref is CAS-reverted, and if that fails too the journal entry stays
+  open for the next start to reconcile); success → Integrated, approval consumed, journal
   `done`. **Same-target
   serialization (IMP-013):** one integration per (Workspace, target branch) runs at a time; a request for a target
   that is being integrated waits (its Objective is `busy`, its operation `pending`) and is then checked against the
   target the first one moved — normally `stale_target` with the approval invalidated, so a stale frozen review is
   never integrated and the developer refreshes and re-approves. Integrations into other targets or repositories do
   not wait. The Git CAS (`update-ref` with the expected old value) remains the final guard.
-- `objective.complete`: requires an empty Change Set (captured on the pool); `objective.discard`: core discard.
+- `objective.complete`: requires an empty Change Set (captured on the pool), no nested repository left out of
+  that capture, and no submodule with uncommitted files, which the capture cannot show; `objective.discard`: core
+  discard.
 - `objective.cleanup`: core cleanup rules; removes the worktree (without confirmation only when its content equals
-  the branch commit) and CAS-deletes the branch; records, retention refs, artifacts and session files stay.
+  the branch commit and the [nested repositories](#nested-repositories) hold no work of their own; a non-empty
+  directory Git no longer registers as a worktree always needs it), or only its Git record when its directory was
+  deleted by hand, and CAS-deletes the branch; records, retention refs, artifacts and session files stay.
 - `objective.delete_history`: only for a cleaned-up Objective whose history was not deleted yet, and only with
   `confirm_history_loss: true` (`invalid_request` otherwise; the client sends it only from a confirmation dialog with
   an explicit acknowledgement). On the pool it CAS-deletes every capture retention ref recorded for the Objective,
@@ -353,7 +389,9 @@ developer-facing sentences that name the next step (sentence case, ending with a
 
 Events carry a monotonically increasing `sequence` per service epoch: `objective.changed` + `objective.detail` after
 every Objective change, `activity.appended` per item, `activity.delta` coalesced per 100 ms tick, `draft.changed`,
-`input.changed`, `worktree.changed` per new capture, `verification.changed`, `service.notice`.
+`input.changed`, `worktree.changed` per new capture (again after a `changes.list` reply that a newer capture
+overtook), `verification.changed`, `service.notice`. Overlapping captures of one Objective are ordered by when they
+began: one that finishes late is recorded, but does not replace a newer one.
 
 ## Supervision, dispatch and attention
 
@@ -369,42 +407,34 @@ authority; feedback items are re-checked against a fresh capture unless they wer
 `dispatched` state is committed before the frame is written; a write failure marks the input `uncertain`. Uncertain
 input is never resent automatically.
 
-Attention uses `lade_core::derive_attention` with facts the service tracks (uncertain delivery, stale unsent drafts,
+Attention uses `lade_core::domain::objectives::derive_attention` with facts the service tracks (uncertain delivery, stale unsent drafts,
 failed checks, integration conflict, cached target movement, non-empty latest capture); wire badges add
 `verification_missing`, `unsent_drafts` and `limit_reached` (first, for an execution that failed
 because an enforced limit was reached; its failure reason starts with `limit_reached:`).
 
 ## Resource limits (IMP-006)
 
-Every value is a constant in `crates/lade-system/src/adapters/sandbox/limits.rs` (the §7 proposals; approving or
+Every value is a constant in `crates/lade-system/src/adapters/sandbox/limits.rs` (proposed defaults; approving or
 changing them is the maintainer's decision). Enforcement per sandbox is described in
-[execution-safety.md](execution-safety.md#limits-7); the service adds two things:
+[execution-safety.md](execution-safety.md#limits); the service adds two things:
 
-- **Writable-storage monitor (§7, 2 GiB).** Every 5 s (`STORAGE_CHECK_INTERVAL`) one pool job measures, for each live
+- **Writable-storage monitor (2 GiB).** Every 5 s (`STORAGE_CHECK_INTERVAL`) one pool job measures, for each live
   execution, the allocated blocks of its worktree plus its session directory (symbolic links not followed, hard links
   counted per name). Above `ServiceConfig::storage_limit_bytes` (default `WRITABLE_STORAGE_BYTES` = 2 GiB) the
-  service records the execution as `failed` with the reason `limit_reached: writable storage <used> exceeds the
-  <limit> limit (worktree and session directory)`, terminates the worker, sends `service.notice {level: error, code:
-  limit_reached}` and appends a system activity item; the summary carries the `limit_reached` badge. Nothing is
+  service stops the worker as for a cancel, sends `service.notice {level: error, code: limit_reached}` and appends a
+  system activity item; the observed exit records the execution as `failed` with the reason `limit_reached: writable
+  storage <used> exceeds the <limit> limit (worktree and session directory)`, and the summary carries the
+  `limit_reached` badge. Resume and a waiting freeze go on only after that exit. Nothing is
   restarted and the limit is never raised: the developer frees space (for example in a terminal, which stays open and
   whose writes count too) and resumes explicitly; a resume that is still over the limit is stopped again at the next
   check. This is a **monitor, not a quota**: writes between two checks succeed, and the disk itself is not reserved.
 - **cgroup v2 placement.** At start `laded` (the binary, not `service::start`) calls
-  `adapters::sandbox::cgroup::detect`. When the unit's cgroup is delegated (`Delegate=memory pids cpu` in
-  `packaging/systemd/lade.service`; delegation is stated either by a `trusted.delegate`/`user.delegate` extended
-  attribute, which only the system manager sets, or by the systemd user manager reporting `Delegate=yes` for the unit
-  whose `ControlGroup=` is this cgroup; the cgroup is owned by the service user, its interface files writable, the
-  three controllers available; see [execution safety](execution-safety.md#cgroup-v2-placement)), `laded` moves
-  itself (and anything else in the cgroup) into `<unit cgroup>/service`, enables the controllers, proves with a probe
-  cgroup that `pids.max` refuses a fork, removes sandbox cgroups a previous instance left, and passes the subtree
-  to the launcher, the terminals and verification runs: each Objective gets `<unit cgroup>/sandboxes/<objective>`
-  with `OBJECTIVE_CGROUP_LIMITS` (`memory.max` 4 GiB, `pids.max` 512, `cpu.max` unlimited), shared by its worker,
-  terminals and verification runs in one leaf each (`worker-<generation>`, `terminal-<id>`, `verify-<id>`). A
-  sandbox is moved into its leaf while its launch gate is still closed; when it ends the leaf is killed
-  (`cgroup.kill`) and removed. Without delegation (cgroup v1/hybrid, not started by the unit, a non-delegated cgroup,
-  missing controllers, a failed probe, `LADE_CGROUPS=off`) `laded` logs `cgroup limits unavailable (<reason>); sandboxes use the
-  prlimit limits only` and continues; it never writes into a cgroup it was not delegated. A memory OOM kill inside a
-  sandbox is logged (`sandbox memory limit reached`) and surfaces as the worker's unexpected exit.
+  `adapters::sandbox::cgroup::detect` and passes the delegated subtree to the launcher, the terminals and
+  verification runs. Each sandbox of an Objective gets its own leaf (`worker-<generation>`, `terminal-<id>`,
+  `verify-<id>`) under the Objective's shared limits. Delegation, placement and the fallback to the prlimit limits are
+  described in [execution safety](execution-safety.md#cgroup-v2-placement); `LADE_CGROUPS=off` also selects the
+  fallback. A memory OOM kill inside a sandbox is logged (`sandbox memory limit reached`) and surfaces as the worker's
+  unexpected exit.
 
 ## Contained terminals (IMP-012)
 
@@ -417,7 +447,7 @@ the worker's `prlimit` quotas.
   whose worktree exists (`invalid_lifecycle` with action `none`, "Start the agent once to create this Objective's worktree." otherwise; after Cleanup it says so) and whose lifecycle
   is `defined`/`active` (read-write) or `frozen`/`approved` (**read-only**: the worktree is bound read-only). Any
   other lifecycle is `invalid_lifecycle`. Without a working sandbox: `execution_unavailable` — there is no
-  unsandboxed terminal. At most 4 terminals per Objective and `--max-terminals` (default 16) across all Objectives (`limit_reached`, naming both counts; before IMP-013 the total was wrongly counted per Objective). The sandbox starts on
+  unsandboxed terminal. At most 4 terminals per Objective and `--max-terminals` (default 16) across all Objectives (`limit_reached`, naming both counts). The sandbox starts on
   the pool; on completion the service revalidates the lease, the lifecycle and writer exclusion and kills a terminal
   whose scope changed meanwhile (`conflict`).
 - **Review writer exclusion.** `review.freeze` kills every writable terminal of the Objective — waiting for its
@@ -450,7 +480,7 @@ freeze exclusion, read-only review terminal, lease loss, bounded flood rate, `se
 | Event | Service | Agents (workers) | Terminals |
 | --- | --- | --- | --- |
 | Window closed / client ends | keeps running; the lease is freed | keep running (authorized background work) | killed with the lease |
-| Explicit Exit in the window (`service.stop {reason: exit}`) | answers, stops, exits `0` (`Restart=on-failure` does not restart it) | sandboxes killed; recorded as interrupted on the next start, never resumed | killed |
+| Explicit Exit in the window (`service.stop {reason: exit}`) | answers, kills running checks, drops queued ones (both recorded as interrupted on the next start), exits `0` (`Restart=on-failure` does not restart it) | sandboxes killed; recorded as interrupted on the next start, never resumed | killed |
 | Session logout, client running (`query-end` → `service.stop {reason: logout}`) | as Exit | as Exit | as Exit |
 | Session logout, no client / under systemd | the user manager stops `lade.service` (`SIGTERM`, then `KillMode=control-group` ends every descendant) | killed with the control group; interrupted on the next start | killed |
 | `laded` started by hand (no systemd) and the session ends without a client | keeps running until killed (not trapped) | keep running | none (no lease) |
@@ -474,31 +504,36 @@ Redaction (release-boundary policy: credentials, prompts, source and tool-output
 not infallible): `NAME=value`, `"name": "value"` and `name: value` where the name contains `KEY`, `TOKEN`,
 `SECRET`, `PASSW`, `AUTH`, `CREDENTIAL`, `COOKIE` or `CAPABILITY`; the value after `Bearer`/`Basic`; URL user-info;
 well-known token prefixes (`sk-`, `ghp_`, `github_pat_`, `xox?-`, `AKIA`, `AIza`, `eyJ` …); and opaque strings of
-32+ characters mixing upper case, lower case and digits become `<redacted>`; the home directory becomes `~`; control
+32+ characters mixing upper case, lower case and digits (base64 padding included) become `<redacted>`. Each
+`,`, `;`, `&`, `?` or brace separated field of a word is looked at, and the word is redacted from its first secret
+on. The home directory becomes `~`; control
 characters become spaces. Ids, hex digests and error codes are kept. The service itself never writes prompts,
 source, tool or terminal output to stderr.
 
 `laded diagnostics export OUT` writes a new 0600 plain-text file (never overwrites; `73`): a header (bundle,
 protocol, supported/database schema, kernel release, what is included and excluded), then each log file and the
 migration journal, every line redacted again. It never includes the database, artifacts, worktrees, session files,
-credentials or the environment. Review it before sharing it. The desktop client has no menu yet, so there is no
-"Export diagnostics" action in the window; the command is the export path. The unit sets `LimitCORE=0`, so no core
+credentials or the environment. Review it before sharing it. The desktop client has no
+"Export diagnostics" action; the command is the export path. The unit sets `LimitCORE=0`, so no core
 dump of `laded` or a worker (whose memory can hold the released key) reaches `systemd-coredump`.
 
 ## Restart recovery
 
 Before the socket exists: (1) operations left `pending` are recorded `uncertain` with an `interrupted` outcome
 (never re-executed); (2) integration intents are reconciled by recomputing the exact squash commit (same tree,
-parent, message, identity and time) and comparing it with the actual target ref — present → Integrated
-(`reconciled_done`), otherwise `reconciled_aborted`; (3) per Objective `lade_core::application::recover_after_restart`:
+parent, message, identity and time) and looking for it at the tip or in the history of the actual target ref — present → Integrated
+(`reconciled_done`; the checkout is finished only while it is the tip), otherwise `reconciled_aborted`; while the
+repository is unavailable the intent stays open and is checked again on the next start, where a landed squash still
+integrates the Objective although its approval expired, unless it was returned for revision or discarded since (the
+first client sees a `service.notice {code: recovery}` for a postponed check or an Objective left as it is); (3) per Objective `lade_core::domain::recovery::recover_after_restart`:
 live executions → `cancelled` + `interrupted`, unconsumed approvals invalidated (`service_restart`), running
 verifications interrupted, `dispatched` inputs → `uncertain`; nothing resumes; (4) best-effort sweep: the launcher's
 `sweep_stale($STATE/run)` (every `prlimit`/`bwrap` process carrying this run directory's sandbox marker, recorded or
-not, then pidfile-identified sandboxes, gateway sockets), any remaining `bwrap`/`prlimit` process of this uid whose
-arguments reference the state directory, leftover verification copies and `lade/verify/*` branches, and
-`$STATE/tmp`. With delegated cgroups `laded` has already killed and removed leftover sandbox cgroups. IMP-013 additions: a reconciled-done integration whose crash fell between the ref move and
+not, then pidfile-identified sandboxes), the gateway sockets in `$RUNTIME/g`, any remaining `bwrap`/`prlimit`
+process of this uid whose arguments reference the state directory, leftover verification copies and
+`lade/verify/*` branches, and `$STATE/tmp`. With delegated cgroups `laded` has already killed and removed leftover sandbox cgroups. IMP-013 additions: a reconciled-done integration whose crash fell between the ref move and
 `read-tree` gets its checkout finished (`Repository::finish_integration_checkout`: `read-tree -m -u <expected>
-<commit>` in the single idle checkout; it keeps an already-updated index and refuses to overwrite local edits —
+<commit>` in the single idle checkout; it keeps an already-updated index and refuses to overwrite local edits and untracked files —
 then the first client sees a `service.notice {code: recovery}` naming the target); and a worktree that
 provisioning created but did not record (crash before `launch_done`) is adopted by the next launch when it is a
 registered worktree on the Objective's `lade/<id>` branch still at the start commit (no agent ran in it).
@@ -519,14 +554,14 @@ continues. Every point below is **tested**:
 | `freeze.branch_moved` | Objective branch at an unrecorded candidate commit | operation `uncertain`, Objective `active` without candidate; freezing again succeeds (CAS from the moved branch) |
 | `freeze.recorded` | candidate + outcome committed, no reply | operation `completed` with the candidate; Objective `frozen` |
 | `verify.copy` | verification copy and `lade/verify/*` branch, check not run | verification `interrupted`; copy and branch swept |
-| `integrate.intent` | intent + pending operation journaled, target untouched | `reconciled_aborted`; operation `uncertain`; approval expired; target unchanged |
+| `integrate.intent` | operation `pending`, intent journaled, target untouched | `reconciled_aborted`; operation `uncertain`; approval expired; target unchanged |
 | `integrate.ref_moved` | target ref moved, checked-out files behind | `reconciled_done`; checkout finished at start (clean `git status`, files present) |
 | `integrate.applied` | Git done, outcome not recorded | `reconciled_done`, Objective `integrated`; the lost reply stays `uncertain` |
 | `cleanup.removed` | worktree and branch gone, record not cleaned | cleanup runs again and completes (idempotent); records and retention refs stay |
 
 Not injected (covered by design or out of reach): a crash inside a SQLite transaction (atomic by SQLite), inside
-pi's own session writes (pi does not fsync; see limitations), during a session fork/import rebinding, and the
-first-message gap of pi.
+pi's own session writes (pi does not fsync; see limitations), before pi writes the first user message, and during a
+session fork/import rebinding.
 
 `service_crash.rs::killing_the_service_ends_four_executions_and_their_terminals` kills `laded` (`SIGKILL`) while
 four sandboxed workers run and each Objective has a terminal with a `setsid nohup` daemon: no sandbox process
@@ -551,8 +586,8 @@ The free-space reserve complements, and does not replace, the per-execution writ
 worktree + session directory against `WRITABLE_STORAGE_BYTES`, the agent stopped with `limit_reached`): that one
 bounds one Objective's growth, this one protects the filesystem shared by every Objective and the store. Four is a
 measurement point, not a cap: the default admits 16 workers and the tests run five and six. Free space
-(`statvfs` `f_bavail × f_frsize` of `$STATE`) is checked at start and every second. Under pressure, decisions,
-drafts, accepted input (delivery `blocked` until Resume), captures, freezes, approvals, integrations and the
+(`statvfs` `f_bavail × f_frsize` of `$STATE`) is checked at start and every second; when it cannot be
+read, the last level stays. Under pressure, decisions, drafts, accepted input (delivery `blocked` until Resume), captures, freezes, approvals, integrations and the
 activity history keep being recorded inside the reserve; nothing is deleted to make room and running executions
 are not stopped. Bounded spools: link queues (8 MiB), worker queues (8 MiB), terminal rings (1 MiB × terminals),
 and activity items (192 KiB each) are unchanged; streamed activity text is still flushed
@@ -579,13 +614,14 @@ release builds; the systemd unit never sets it). `laded` then logs `warning: off
 and `LauncherConfig::test_fixture_provider`, and passes the switch into the sandbox of the model catalogue and of each
 worker launch, which register the provider only with it. Without the switch, at every layer:
 
-- the worker and the catalogue do not register the provider, and the service drops it from `models.list` (also the
-  fallback catalogue used when the SDK catalogue cannot run, which is then empty with its error);
+- the worker and the catalogue do not register the provider, and the service drops it from `models.list`;
 - `execution.start`, `execution.resume` and `session.configure` naming it — for example from a stale stored
   default model or an Objective started by a test build — are refused with `execution_unavailable` and the detail
   `lade-fixture is an offline test provider; it is available only when laded runs with
   LADE_TEST_FIXTURE_PROVIDER=1 (test harnesses only)`; a launch reaching the sandboxed launcher (restart recovery)
   fails with the same reason.
+
+When the SDK catalogue cannot run, `models.list` is empty with its error, with or without the switch.
 
 With the switch the provider is an ordinary catalogue entry (no special badge or label in the client). The Rust
 integration tests (`tests/service_support`), the worker tests, `tests/load.rs` and `scripts/e2e-gui`,
@@ -594,53 +630,9 @@ integration tests (`tests/service_support`), the worker tests, `tests/load.rs` a
 
 ## Tests
 
-`crates/lade-system/tests/service_{admission,operations,flow,actions,terminal,storage,inspect}.rs` run the real socket, real SQLite and disposable Git
-repositories: handshake/file modes, wrong capability and pre-auth frames, second client refused and reconnect,
-invalid request keeps the link, admission rotates on restart; duplicate operations and `operation.get`; objective and
-journal survive restart; restart interrupts a live execution and makes unacknowledged dispatch uncertain; corrupt
-store refuses to start; draft CAS and whole-batch stale blocking; the full loop with the real worker (the real
-bubblewrap launcher when it works, else the unsandboxed test launcher; `lade-fixture` model): message → working changes → draft → feedback → revision → freeze → sandboxed
-verification (or override without bubblewrap) → approve → integrate into a clean checked-out `main` → cleanup; dirty
-target refused and untouched; moved target → `stale_target`, approval invalidated, refresh, re-approve, integrate;
-the real sandboxed launcher when bubblewrap works; the writable-storage monitor with a 256 KiB budget
-(`service_storage.rs`: `failed` with `limit_reached`, badge, error notice, no automatic restart). `service_inspect.rs`: nested-repository and filtered-content
-notices (working and candidate bases); exact content-search byte ranges against the retained bytes; chunked reading of
-a > 64 MiB file (whole-file digest, exact continuation, character-boundary refusal, fresh and stale feedback on a
-chunk); an untracked collision refused before the target ref moves (reflog unchanged), then integrated once moved
-away; `objective.delete_history` refused before cleanup and without confirmation, then deleting every retention ref,
-durable across a restart.
-
-IMP-013: `tests/service_concurrency.rs` — four real (sandboxed) workers started and driven at once on two
-repositories: each worktree holds only its own Objective's files, an absolute-path write into another
-Objective's worktree fails inside the sandbox, a terminal of one Objective cannot see another's worktree or any
-session directory, one `lade/*` branch per Objective in its own repository, candidate retention refs never in
-the other repository; two integrations into the same `main` sent together → exactly one integrates, the other
-is `stale_target` with its approval invalidated (and a third approval bound to the old target too), while an
-integration into the second repository does not wait; refresh → re-approve → integrate leaves `main` with all
-three changes and a clean checkout. Aggregate worker quota (five live, the sixth refused with the visible
-reason, a cancel frees a slot), aggregate terminal total across Objectives, storage warning and reserve with the
-refusals and the records that keep working, a client crash with four terminals (their `setsid` daemons die,
-four agents keep running), the slow client above. `tests/service_crash.rs` — the crash-window matrix and the
-service kill. `tests/load.rs` (ignored; `scripts/load`) — the canonical load, launch and soak procedures; reports
-go to the ignored `evidence-local/imp-013/` directory by default.
-
-## Known gaps
-
-- Diagnostics bounds (4 × 1 MiB, 2,048-byte lines) and the redaction rules are proposals pending the maintainer's approval;
-  a secret in an unusual shape can pass redaction. Lines written to stderr while the log file is unavailable
-  (state directory not yet created) reach only the journal.
-
-- The working-basis Change Set compares against the current target commit; if the target moved after the start
-  commit, target-side changes appear as reverted until a candidate is frozen (candidates merge onto the target).
-- The lease refusal is a `service.notice` event (the protocol has no request to reply to).
-- `SIGTERM` is not handled gracefully; recovery on the next start is the contract. Graceful stops go through
-  `service.stop` (Exit, logout with a running client).
-- A terminal needs an existing worktree: an Objective that never ran its agent has none (no provisioning from
-  `terminal.open`).
-- Files above 1 GiB cannot be inspected (`unsupported_content`); a chunk of a large text file that is not UTF-8
-  is refused rather than shown with a gap.
-- Search byte ranges are omitted for matched files above 16 MiB (line and column remain), and case-insensitive
-  matching folds ASCII only (Git runs with `LC_ALL=C`).
-- Filtered/LFS content is detected and labelled but not supported: raw working-tree bytes are compared and would
-  be committed unfiltered; integrating into a checked-out target whose filtered files differ from their raw blobs
-  is refused as dirty.
+`crates/lade-system/tests/service_*.rs` run the service on a real socket with real SQLite and disposable Git
+repositories. The tests with a real worker use the `lade-fixture` model, in the real bubblewrap launcher when it works on
+the host and else in the unsandboxed test launcher. Tests of the sandbox itself, of terminals and of the crash windows
+(`service_crash.rs`, which runs the `laded` binary) are skipped without bubblewrap (see
+[build.md](build.md#executables)). `tests/load.rs` (ignored; run by `scripts/load`) holds the canonical load, launch
+and soak procedures. The evidence per requirement is in [acceptance-status.md](acceptance-status.md).

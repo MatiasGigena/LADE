@@ -11,13 +11,15 @@ use serde_json::Value;
 pub const MAX_DETAIL_CHARS: usize = 512;
 pub const MAX_STALE_DRAFTS: usize = 256;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Rejection {
     pub code: ErrorCode,
     pub action: SafeAction,
     /// Human-readable reason; never a code or an identifier list.
     pub detail: String,
     /// For `stale_reference` from a feedback batch: the drafts whose anchors no longer match.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stale_drafts: Vec<Id>,
 }
 impl Rejection {
@@ -41,28 +43,15 @@ impl Rejection {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 enum RawResult {
-    Ok {
-        data: Value,
-    },
-    Rejected {
-        code: ErrorCode,
-        action: SafeAction,
-        detail: String,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        stale_drafts: Vec<Id>,
-    },
+    Ok { data: Value },
+    Rejected(Rejection),
 }
 fn raw_result(data: Result<&ReplyData, &Rejection>) -> Result<RawResult, WireError> {
     Ok(match data {
         Ok(data) => RawResult::Ok {
-            data: data.data_value()?,
+            data: data.payload_value()?,
         },
-        Err(r) => RawResult::Rejected {
-            code: r.code,
-            action: r.action,
-            detail: r.detail.clone(),
-            stale_drafts: r.stale_drafts.clone(),
-        },
+        Err(rejection) => RawResult::Rejected(rejection.clone()),
     })
 }
 fn typed_result(
@@ -71,17 +60,7 @@ fn typed_result(
 ) -> Result<Result<ReplyData, Rejection>, WireError> {
     Ok(match raw {
         RawResult::Ok { data } => Ok(ReplyData::from_parts(name, data)?),
-        RawResult::Rejected {
-            code,
-            action,
-            detail,
-            stale_drafts,
-        } => Err(Rejection {
-            code,
-            action,
-            detail,
-            stale_drafts,
-        }),
+        RawResult::Rejected(rejection) => Err(rejection),
     })
 }
 
@@ -132,20 +111,6 @@ impl Reply {
             result: ReplyResult::Rejected { name, rejection },
         }
     }
-    #[must_use]
-    pub fn outcome(&self) -> Option<Outcome> {
-        match &self.result {
-            ReplyResult::Ok(data) if data.name().is_mutating() => Some(Outcome::Ok(data.clone())),
-            ReplyResult::Rejected {
-                name: Some(name),
-                rejection,
-            } if name.is_mutating() => Some(Outcome::Rejected {
-                name: *name,
-                rejection: rejection.clone(),
-            }),
-            _ => None,
-        }
-    }
 }
 impl TryFrom<RawReply> for Reply {
     type Error = WireError;
@@ -158,22 +123,9 @@ impl TryFrom<RawReply> for Reply {
                     rejection,
                 },
             },
-            (
-                None,
-                RawResult::Rejected {
-                    code,
-                    action,
-                    detail,
-                    stale_drafts,
-                },
-            ) => ReplyResult::Rejected {
+            (None, RawResult::Rejected(rejection)) => ReplyResult::Rejected {
                 name: None,
-                rejection: Rejection {
-                    code,
-                    action,
-                    detail,
-                    stale_drafts,
-                },
+                rejection,
             },
             (None, RawResult::Ok { .. }) => return Err(WireError::InvalidSchema),
         };
@@ -262,7 +214,7 @@ impl Serialize for Outcome {
 mod tests {
     use super::*;
     use crate::client::fixtures::{id, round_trip};
-    use crate::client::{ClientBody, Empty, OperationState, OperationStatus};
+    use crate::client::{ClientBody, Empty};
     use serde_json::json;
 
     fn rejection() -> Rejection {
@@ -291,18 +243,6 @@ mod tests {
     }
 
     #[test]
-    fn an_ok_reply_names_its_request_and_types_its_data() {
-        let reply = Reply::ok(id(1), ReplyData::DraftDelete(Empty {}));
-        assert_eq!(reply.result.name(), Some(RequestName::DraftDelete));
-        let json = reply_json(&reply);
-        assert_eq!(json["name"], json!("draft.delete"));
-        assert_eq!(json["result"], json!({"status": "ok", "data": {}}));
-        let mut wrong = json.clone();
-        wrong["result"]["data"] = json!({"unexpected": true});
-        assert!(serde_json::from_value::<ClientBody>(wrong).is_err());
-    }
-
-    #[test]
     fn a_rejection_may_omit_the_name_but_data_may_not() {
         let reply = Reply::rejected(id(1), None, rejection());
         let json = reply_json(&reply);
@@ -323,38 +263,6 @@ mod tests {
             reply_json(&stale)["result"]["stale_drafts"],
             json!([id(2).as_str()])
         );
-    }
-
-    #[test]
-    fn only_mutating_requests_record_an_outcome() {
-        let read = Reply::ok(
-            id(1),
-            ReplyData::OperationGet(OperationStatus {
-                state: OperationState::Unknown,
-                outcome: None,
-            }),
-        );
-        assert_eq!(read.outcome(), None);
-        assert_eq!(
-            Reply::rejected(id(1), Some(RequestName::Snapshot), rejection()).outcome(),
-            None
-        );
-        assert_eq!(Reply::rejected(id(1), None, rejection()).outcome(), None);
-        let deleted = Reply::ok(id(1), ReplyData::DraftDelete(Empty {}));
-        assert_eq!(
-            deleted.outcome(),
-            Some(Outcome::Ok(Box::new(ReplyData::DraftDelete(Empty {}))))
-        );
-        let refused = Reply::rejected(id(1), Some(RequestName::DraftDelete), rejection());
-        let outcome = refused.outcome().expect("mutating");
-        assert_eq!(
-            outcome,
-            Outcome::Rejected {
-                name: RequestName::DraftDelete,
-                rejection: rejection()
-            }
-        );
-        round_trip(&outcome, "Outcome");
     }
 
     #[test]

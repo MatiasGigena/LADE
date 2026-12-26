@@ -22,10 +22,22 @@ use super::{Inspector, group_separator, section};
 impl Inspector {
     pub(super) fn render_overview(self: &Rc<Self>) {
         widgets::clear(&self.overview);
-        let selected = self.controller.store.state().ui.selected.is_some();
+        let (selected, failure) = {
+            let state = self.controller.store.state();
+            (
+                state.ui.selected.is_some(),
+                state.selected_failure().map(str::to_owned),
+            )
+        };
         self.tabs.root.set_visible(selected);
         let Some(detail) = self.detail() else {
-            if selected {
+            if let Some(failure) = failure {
+                let controller = self.controller.clone();
+                self.overview
+                    .append(&widgets::failed_load(&failure, move || {
+                        controller.retry_objective();
+                    }));
+            } else if selected {
                 self.overview
                     .append(&label("Loading Objective…", &["meta"]));
             }
@@ -40,7 +52,6 @@ impl Inspector {
     /// The next step for the Objective, with the errors, refusals and notes that bear on it.
     fn render_next_area(self: &Rc<Self>, detail: &ObjectiveDetail) -> Option<PanelAction> {
         let next_area = vbox(space::ITEM);
-        next_area.add_css_class("next-action");
         if let Some(approval) = &detail.approval {
             next_area.append(&label(format::approval_label(approval.state), &["meta"]));
         }
@@ -109,7 +120,7 @@ impl Inspector {
             }
             let this = Rc::downgrade(self);
             self.overview.append(&widgets::disclosure(
-                objective_actions::MORE_ACTIONS_TITLE,
+                "More actions",
                 self.more_open.get(),
                 &list,
                 move |open| {
@@ -121,7 +132,6 @@ impl Inspector {
         }
     }
 
-    /// The Objective's intent and the command that edits it.
     fn render_intent(self: &Rc<Self>, detail: &ObjectiveDetail) {
         let intent = section("Intent");
         for (key, value) in [
@@ -143,8 +153,10 @@ impl Inspector {
             &detail.availability(ActionName::ObjectiveUpdateIntent),
             false,
             move |b| {
-                if let Some(this) = this.upgrade() {
-                    dialogs::edit_intent(b, &this.controller);
+                if let Some(this) = this.upgrade()
+                    && let Some(detail) = this.detail()
+                {
+                    dialogs::edit_intent(b, &this.controller, detail);
                 }
             },
         ));
@@ -154,7 +166,6 @@ impl Inspector {
         self.overview.append(&intent);
     }
 
-    /// The Objective's details rows in their disclosure.
     fn render_details(self: &Rc<Self>, detail: &ObjectiveDetail) {
         let rows = vbox(space::ITEM);
         for row in objective::details_rows(detail) {
@@ -166,7 +177,7 @@ impl Inspector {
         }
         let this = Rc::downgrade(self);
         self.overview.append(&widgets::disclosure(
-            objective::DETAILS_TITLE,
+            "Details",
             self.details_open.get(),
             &rows,
             move |open| {
@@ -195,8 +206,7 @@ impl Inspector {
                 }))
             }
             _ => action.note.clone(),
-        }
-        .filter(|_| enabled);
+        };
         let row = if prominent {
             let classes: &[&str] = match action.tone {
                 Tone::Primary if note.is_none() => &["primary"],
@@ -225,13 +235,13 @@ impl Inspector {
                 "The current candidate becomes historical and any approval or override is invalidated before the agent may change the work again.",
                 "Return for revision",
                 false,
-                move || controller.return_for_revision(),
+                move || controller.return_for_revision(&detail),
             ),
             ActionName::ReviewApprove => {
                 if controller.approval_needs_override() {
-                    dialogs::approve_with_override(button, &controller);
+                    dialogs::approve_with_override(button, &controller, detail);
                 } else {
-                    self.report(controller.approve(None));
+                    self.report(controller.approve(&detail, None));
                 }
             }
             ActionName::ReviewIntegrate => {
@@ -244,7 +254,7 @@ impl Inspector {
                     ),
                     "Integrate",
                     false,
-                    move || controller.integrate(),
+                    move || controller.integrate(&detail),
                 );
             }
             ActionName::ObjectiveComplete => dialogs::confirm(
@@ -253,7 +263,7 @@ impl Inspector {
                 "The Objective is completed with no repository change.",
                 "Complete",
                 false,
-                move || controller.complete(),
+                move || controller.complete(&detail),
             ),
             ActionName::ObjectiveDiscard => {
                 let title = detail.summary.title.clone();
@@ -265,16 +275,16 @@ impl Inspector {
                     ),
                     "Discard",
                     true,
-                    move || controller.discard(),
+                    move || controller.discard(&detail),
                 );
             }
             ActionName::ObjectiveCleanup => {
-                dialogs::cleanup(button, &controller, &detail.branch, detail.unsent_drafts);
+                dialogs::cleanup(button, &controller, detail);
             }
             ActionName::ObjectiveDeleteHistory => {
-                dialogs::delete_history(button, &controller, &detail.summary.title);
+                dialogs::delete_history(button, &controller, detail);
             }
-            ActionName::ObjectiveUpdateIntent => dialogs::edit_intent(button, &controller),
+            ActionName::ObjectiveUpdateIntent => dialogs::edit_intent(button, &controller, detail),
             ActionName::ExecutionStart
             | ActionName::ExecutionCancel
             | ActionName::ExecutionResume

@@ -2,7 +2,7 @@
 //! they carry.
 
 use crate::WireError;
-use serde::{Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 macro_rules! wire_enum {
@@ -44,14 +44,14 @@ mod vocabulary;
 
 pub use commands::{
     ActivityPageQuery, CandidateCommand, ChangesListQuery, DiffGetQuery, DraftCursor,
-    DraftDeleteCommand, DraftSaveCommand, DraftsListQuery, ExecutionStartCommand,
-    FeedbackSubmitCommand, FileReadQuery, InputsListQuery, MessageSendCommand,
-    ObjectiveCleanupCommand, ObjectiveCreateCommand, ObjectiveDeleteHistoryCommand,
-    ObjectiveSelector, ObjectiveUpdateIntentCommand, OperationGetQuery, ReviewApproveCommand,
-    ReviewIntegrateCommand, ReviewVerifyCommand, SearchQuery, ServiceStopCommand,
-    SettingsUpdateCommand, WorkspaceOpenCommand,
+    DraftDeleteCommand, DraftRetargetCommand, DraftSaveCommand, DraftsListQuery,
+    ExecutionStartCommand, FeedbackSubmitCommand, FileReadQuery, InputsListQuery,
+    MessageSendCommand, ObjectiveCleanupCommand, ObjectiveCreateCommand,
+    ObjectiveDeleteHistoryCommand, ObjectiveSelector, ObjectiveUpdateIntentCommand,
+    OperationGetQuery, ReviewApproveCommand, ReviewIntegrateCommand, ReviewVerifyCommand,
+    SearchQuery, ServiceStopCommand, SettingsUpdateCommand, WorkspaceOpenCommand,
 };
-pub use envelope::{ClientBody, ClientEnvelope, Direction, Scope};
+pub use envelope::{ClientBody, ClientEnvelope};
 pub use event::{ActivityAppended, ActivityDelta, EventFrame, ServiceNotice, WorktreeChanged};
 pub use feedback::{Draft, DraftRevision, InputSummary};
 pub use inspection::{
@@ -94,21 +94,30 @@ fn from_value<T: DeserializeOwned>(value: Value) -> Result<T, WireError> {
     serde_json::from_value(value).map_err(|_| WireError::InvalidSchema)
 }
 
-/// Serializes a closed name catalogue as its wire string and refuses names outside it.
-macro_rules! wire_name {
-    ($name:ident) => {
-        impl Serialize for $name {
-            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-                serializer.serialize_str(self.as_str())
+/// The typed payloads of a name catalogue: one variant per name.
+macro_rules! payloads {
+    ($name:ident, $names:ident { $($variant:ident($payload:ty)),* }) => {
+        #[derive(Clone, Debug, PartialEq)]
+        pub enum $name { $($variant($payload)),* }
+        impl $name {
+            pub const fn name(&self) -> $names {
+                match self { $(Self::$variant(_) => $names::$variant),* }
             }
-        }
-        impl<'de> serde::Deserialize<'de> for $name {
-            fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-            where
-                D: serde::Deserializer<'de>,
-            {
-                let name = <String as serde::Deserialize>::deserialize(deserializer)?;
-                Self::parse(&name).ok_or_else(|| serde::de::Error::custom("invalid_schema"))
+            /// The payload as JSON.
+            ///
+            /// # Errors
+            ///
+            /// `WireError::InvalidSchema` when the payload cannot be represented as JSON.
+            pub fn payload_value(&self) -> Result<Value, WireError> {
+                match self { $(Self::$variant(p) => to_value(p)),* }
+            }
+            /// Rebuilds the typed payload for `name` from its JSON value.
+            ///
+            /// # Errors
+            ///
+            /// `WireError::InvalidSchema` when the payload does not match the type `name` calls for.
+            pub fn from_parts(name: $names, payload: Value) -> Result<Self, WireError> {
+                match name { $($names::$variant => from_value(payload).map(Self::$variant)),* }
             }
         }
     };
@@ -128,8 +137,8 @@ pub enum RequestClass {
 
 macro_rules! requests {
     ($($variant:ident = $wire:literal, $class:ident, $payload:ty => $data:ty;)*) => {
-        #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
-        pub enum RequestName { $($variant),* }
+        #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd, Serialize, Deserialize)]
+        pub enum RequestName { $(#[serde(rename = $wire)] $variant),* }
         impl RequestName {
             pub const ALL: &'static [RequestName] = &[$(RequestName::$variant),*];
             pub const fn as_str(self) -> &'static str {
@@ -148,54 +157,8 @@ macro_rules! requests {
             }
         }
 
-        #[derive(Clone, Debug, PartialEq)]
-        pub enum Request { $($variant($payload)),* }
-        impl Request {
-            pub const fn name(&self) -> RequestName {
-                match self { $(Request::$variant(_) => RequestName::$variant),* }
-            }
-            /// The request's payload as JSON.
-            ///
-            /// # Errors
-            ///
-            /// `WireError::InvalidSchema` when the payload cannot be represented as JSON.
-            pub fn payload_value(&self) -> Result<Value, WireError> {
-                match self { $(Request::$variant(p) => to_value(p)),* }
-            }
-            /// Rebuilds the typed request named `name` from its JSON payload.
-            ///
-            /// # Errors
-            ///
-            /// `WireError::InvalidSchema` when the payload does not match the request's payload
-            /// type.
-            pub fn from_parts(name: RequestName, payload: Value) -> Result<Self, WireError> {
-                match name { $(RequestName::$variant => from_value(payload).map(Request::$variant)),* }
-            }
-        }
-
-        #[derive(Clone, Debug, PartialEq)]
-        pub enum ReplyData { $($variant($data)),* }
-        impl ReplyData {
-            pub const fn name(&self) -> RequestName {
-                match self { $(ReplyData::$variant(_) => RequestName::$variant),* }
-            }
-            /// The reply data as JSON.
-            ///
-            /// # Errors
-            ///
-            /// `WireError::InvalidSchema` when the data cannot be represented as JSON.
-            pub fn data_value(&self) -> Result<Value, WireError> {
-                match self { $(ReplyData::$variant(d) => to_value(d)),* }
-            }
-            /// Rebuilds the typed reply data for `name` from its JSON value.
-            ///
-            /// # Errors
-            ///
-            /// `WireError::InvalidSchema` when the data does not match the request's reply type.
-            pub fn from_parts(name: RequestName, data: Value) -> Result<Self, WireError> {
-                match name { $(RequestName::$variant => from_value(data).map(ReplyData::$variant)),* }
-            }
-        }
+        payloads!(Request, RequestName { $($variant($payload)),* });
+        payloads!(ReplyData, RequestName { $($variant($data)),* });
     };
 }
 
@@ -218,6 +181,7 @@ requests! {
     ExecutionResume = "execution.resume", Command, ObjectiveSelector => Box<ObjectiveDetail>;
     MessageSend = "message.send", Command, MessageSendCommand => InputSummary;
     DraftSave = "draft.save", Command, DraftSaveCommand => Draft;
+    DraftRetarget = "draft.retarget", Command, DraftRetargetCommand => Draft;
     DraftDelete = "draft.delete", Command, DraftDeleteCommand => Empty;
     FeedbackSubmit = "feedback.submit", Command, FeedbackSubmitCommand => InputSummary;
     ReviewFreeze = "review.freeze", Command, ObjectiveSelector => CandidateSummary;
@@ -250,44 +214,17 @@ requests! {
     ServiceStop = "service.stop", Command, ServiceStopCommand => Empty;
     ObjectiveDeleteHistory = "objective.delete_history", Command, ObjectiveDeleteHistoryCommand => Box<ObjectiveDetail>;
 }
-wire_name!(RequestName);
 
 macro_rules! events {
     ($($variant:ident = $wire:literal, $payload:ty;)*) => {
-        #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-        pub enum EventName { $($variant),* }
+        #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
+        pub enum EventName { $(#[serde(rename = $wire)] $variant),* }
         impl EventName {
-            pub const ALL: &'static [EventName] = &[$(EventName::$variant),*];
             pub const fn as_str(self) -> &'static str {
                 match self { $(EventName::$variant => $wire),* }
             }
-            pub fn parse(name: &str) -> Option<Self> {
-                match name { $($wire => Some(EventName::$variant),)* _ => None }
-            }
         }
-        #[derive(Clone, Debug, PartialEq)]
-        pub enum Event { $($variant($payload)),* }
-        impl Event {
-            pub const fn name(&self) -> EventName {
-                match self { $(Event::$variant(_) => EventName::$variant),* }
-            }
-            /// The event's payload as JSON.
-            ///
-            /// # Errors
-            ///
-            /// `WireError::InvalidSchema` when the payload cannot be represented as JSON.
-            pub fn payload_value(&self) -> Result<Value, WireError> {
-                match self { $(Event::$variant(p) => to_value(p)),* }
-            }
-            /// Rebuilds the typed event named `name` from its JSON payload.
-            ///
-            /// # Errors
-            ///
-            /// `WireError::InvalidSchema` when the payload does not match the event's payload type.
-            pub fn from_parts(name: EventName, payload: Value) -> Result<Self, WireError> {
-                match name { $(EventName::$variant => from_value(payload).map(Event::$variant)),* }
-            }
-        }
+        payloads!(Event, EventName { $($variant($payload)),* });
     };
 }
 
@@ -308,4 +245,3 @@ events! {
     TerminalOutput = "terminal.output", TerminalOutput;
     TerminalClosed = "terminal.closed", TerminalClosed;
 }
-wire_name!(EventName);

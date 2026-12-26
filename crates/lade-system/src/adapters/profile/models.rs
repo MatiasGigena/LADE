@@ -12,6 +12,12 @@ use crate::adapters::providers::{built_in_provider, is_non_public};
 
 use super::{CUSTOM_VAR_PREFIX, MAX_MODELS_JSON};
 
+const MODEL_OVERRIDES: [&str; 3] = [
+    "modelOverrides",
+    "imageModelOverrides",
+    "classifierModelOverrides",
+];
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CustomProvider {
     pub id: String,
@@ -21,17 +27,23 @@ pub struct CustomProvider {
     pub vars: Vec<String>,
 }
 
+#[must_use]
+pub fn custom_var(name: &str) -> bool {
+    name.strip_prefix(CUSTOM_VAR_PREFIX).is_some_and(|rest| {
+        !rest.is_empty()
+            && name.len() <= 128
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+    })
+}
+
 pub(super) fn variable(value: &str) -> Option<&str> {
     let name = value
         .strip_prefix("${")
         .and_then(|v| v.strip_suffix('}'))
         .or_else(|| value.strip_prefix('$'))?;
-    let valid = name.starts_with(CUSTOM_VAR_PREFIX)
-        && name.len() <= 128
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_');
-    valid.then_some(name)
+    custom_var(name).then_some(name)
 }
 
 pub(super) fn endpoint(url: &str) -> Result<(bool, String, u16), String> {
@@ -166,7 +178,16 @@ pub fn custom_providers(bytes: &[u8]) -> Result<Vec<CustomProvider>, String> {
                     .ok_or(format!("provider {id}: apiKey must be text"))?,
             )?;
         }
-        if let Some(headers) = config.get("headers") {
+        let models = config.get("models").and_then(Value::as_array);
+        let overrides = MODEL_OVERRIDES
+            .iter()
+            .filter_map(|field| config.get(*field)?.as_object());
+        let model_headers = models
+            .into_iter()
+            .flatten()
+            .chain(overrides.flat_map(|models| models.values()))
+            .filter_map(|model| model.get("headers"));
+        for headers in config.get("headers").into_iter().chain(model_headers) {
             let headers = headers
                 .as_object()
                 .ok_or(format!("provider {id}: headers must be an object"))?;

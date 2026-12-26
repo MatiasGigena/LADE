@@ -1,18 +1,11 @@
 use super::models::{endpoint, variable};
 use super::*;
-use crate::support::random_fill;
-
-fn temp(tag: &str) -> PathBuf {
-    let mut bytes = [0u8; 8];
-    random_fill(&mut bytes).unwrap();
-    let dir = std::env::temp_dir().join(format!("lade-profile-{tag}-{}", hex(&bytes)));
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
+use crate::adapters_support::TempDir;
 
 #[test]
 fn extension_hashes_match_the_worker_algorithm() {
-    let dir = temp("hash");
+    let tmp = TempDir::new("hash");
+    let dir = tmp.path();
     let ext = dir.join("ext");
     fs::create_dir_all(ext.join("lib")).unwrap();
     fs::write(ext.join("index.js"), "export default function () {}\n").unwrap();
@@ -27,12 +20,12 @@ fn extension_hashes_match_the_worker_algorithm() {
     );
     std::os::unix::fs::symlink("index.js", ext.join("link.js")).unwrap();
     assert!(extension_hash(&ext).unwrap_err().contains("symbolic link"));
-    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn snapshots_contain_only_approved_unchanged_extensions() {
-    let dir = temp("snapshot");
+    let tmp = TempDir::new("snapshot");
+    let dir = tmp.path();
     let profile = dir.join("profile");
     fs::create_dir_all(profile.join("extensions")).unwrap();
     fs::create_dir_all(profile.join("skills/demo")).unwrap();
@@ -60,7 +53,6 @@ fn snapshots_contain_only_approved_unchanged_extensions() {
     fs::write(profile.join("extensions/a.js"), "changed").unwrap();
     let loaded = materialize(&profile, &dest, |name, sha| name == "a.js" && sha == a).unwrap();
     assert!(loaded.is_empty());
-    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -69,6 +61,7 @@ fn variables_need_the_custom_prefix() {
     assert_eq!(variable("${LADE_PROVIDER_KEY}"), Some("LADE_PROVIDER_KEY"));
     assert_eq!(variable("$OPENAI_API_KEY"), None);
     assert_eq!(variable("$LADE_PROVIDER_key"), None);
+    assert_eq!(variable("$LADE_PROVIDER_"), None);
 }
 
 #[test]
@@ -132,4 +125,92 @@ fn custom_providers_follow_the_trust_rules() {
         let error = custom_providers(bad.as_bytes()).unwrap_err();
         assert!(error.contains(why), "{bad}: {error}");
     }
+}
+
+#[test]
+fn per_model_headers_follow_the_provider_header_rules() {
+    for place in [
+        r#""models":[{"id":"ok"},{"id":"m","headers":{"k":"VALUE"}}]"#,
+        r#""modelOverrides":{"m":{"headers":{"k":"VALUE"}}}"#,
+        r#""imageModelOverrides":{"m":{"headers":{"k":"VALUE"}}}"#,
+        r#""classifierModelOverrides":{"m":{"headers":{"k":"VALUE"}}}"#,
+    ] {
+        let parse = |value| {
+            let provider = place.replace("VALUE", value);
+            custom_providers(
+                format!(r#"{{"providers":{{"p":{{"baseUrl":"https://h",{provider}}}}}}}"#)
+                    .as_bytes(),
+            )
+        };
+        assert!(parse("!cmd").unwrap_err().contains("shell"), "{place}");
+        assert!(
+            parse("$OPENAI_API_KEY").unwrap_err().contains("variable"),
+            "{place}"
+        );
+        assert_eq!(
+            parse("$LADE_PROVIDER_TEAM").unwrap()[0].vars,
+            ["LADE_PROVIDER_TEAM"],
+            "{place}"
+        );
+    }
+}
+
+#[test]
+fn a_failed_import_entry_leaves_nothing_behind_and_uses_no_budget() {
+    let tmp = TempDir::new("import");
+    let dir = tmp.path();
+    let (source, profile) = (dir.join("pi"), dir.join("profile"));
+    fs::create_dir_all(source.join("skills/big")).unwrap();
+    fs::create_dir_all(source.join("skills/small")).unwrap();
+    fs::write(source.join("skills/big/SKILL.md"), "big").unwrap();
+    let blob = fs::File::create(source.join("skills/big/blob")).unwrap();
+    blob.set_len(MAX_COPY_BYTES).unwrap();
+    fs::write(source.join("skills/small/SKILL.md"), "small").unwrap();
+
+    let report = import(&source, &profile).unwrap();
+    assert_eq!(report.copied, ["skills/small"]);
+    assert_eq!(report.skipped, ["skills/big: profile too large"]);
+    assert!(!profile.join("skills/big").exists());
+
+    blob.set_len(1).unwrap();
+    let report = import(&source, &profile).unwrap();
+    assert_eq!(report.copied, ["skills/big"]);
+}
+
+#[test]
+fn an_import_skips_too_deep_entries_and_names_what_it_left_out_of_the_others() {
+    let tmp = TempDir::new("import-whole");
+    let dir = tmp.path();
+    let (source, profile) = (dir.join("pi"), dir.join("profile"));
+    let nested = |levels: usize| (0..levels).fold(PathBuf::new(), |path, _| path.join("d"));
+    for (name, levels) in [("deepest", MAX_DEPTH), ("too-deep", MAX_DEPTH + 1)] {
+        let last = source.join("skills").join(name).join(nested(levels));
+        fs::create_dir_all(&last).unwrap();
+        fs::write(last.join("file"), "x").unwrap();
+    }
+    let bin = source.join("extensions/tool/node_modules/.bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(source.join("extensions/tool/index.js"), "x").unwrap();
+    std::os::unix::fs::symlink("../a/cli.js", bin.join("a")).unwrap();
+    std::os::unix::fs::symlink("../b/cli.js", bin.join("b")).unwrap();
+
+    let report = import(&source, &profile).unwrap();
+    assert_eq!(report.copied, ["skills/deepest", "extensions/tool"]);
+    assert_eq!(
+        report.skipped,
+        [
+            "skills/too-deep: nested too deeply",
+            "extensions/tool: copied without 2 symbolic links or special files, \
+             such as node_modules/.bin/a",
+        ]
+    );
+    assert!(!profile.join("skills/too-deep").exists());
+
+    let snapshot = dir.join("snapshot");
+    materialize(&profile, &snapshot, |_, _| false).unwrap();
+    let last = Path::new("skills/deepest").join(nested(MAX_DEPTH));
+    assert!(
+        snapshot.join(last).join("file").is_file(),
+        "an imported skill reaches the session whole"
+    );
 }

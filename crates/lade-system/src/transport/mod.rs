@@ -4,7 +4,7 @@ use std::io::{self, Write};
 use std::net::Shutdown;
 use std::os::unix::fs::{FileTypeExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
@@ -13,8 +13,9 @@ use std::time::Duration;
 
 use lade_protocol::client::{ClientBody, ClientEnvelope, RequestFrame};
 use lade_protocol::types::{CONTROL_CAPABILITY_NAME, CONTROL_SOCKET_NAME, Id};
-use lade_protocol::{FrameReader, Framing, decode_client_frame, encode};
+use lade_protocol::{FrameReader, FrameWriter, Framing, decode_client_frame};
 
+use crate::support::accept::accept_client;
 use crate::support::fs::service_uid;
 use crate::support::{constant_time_eq, hex, random_fill};
 
@@ -70,7 +71,6 @@ pub fn write_capability(dir: &Path) -> Result<String, TransportError> {
     file.write_all(capability.as_bytes())
         .and_then(|()| file.sync_all())
         .map_err(io_err("write capability"))?;
-    drop(file);
     fs::rename(&tmp, dir.join(CONTROL_CAPABILITY_NAME)).map_err(io_err("publish capability"))?;
     fs::File::open(dir)
         .and_then(|d| d.sync_all())
@@ -134,7 +134,6 @@ struct OutState {
     frames: VecDeque<Vec<u8>>,
     bytes: usize,
     closing: bool,
-    dead: bool,
 }
 
 #[derive(Clone)]
@@ -167,7 +166,7 @@ impl Outbound {
     pub fn push(&self, frame: Vec<u8>) -> Result<(), Overflow> {
         let (lock, wake) = &*self.shared;
         let mut state = lock.lock().unwrap_or_else(PoisonError::into_inner);
-        if state.closing || state.dead {
+        if state.closing {
             return Ok(());
         }
         if state.frames.len() >= MAX_OUTBOUND_FRAMES
@@ -194,9 +193,7 @@ impl Outbound {
     }
 
     pub fn close(&self) {
-        let (lock, wake) = &*self.shared;
-        lock.lock().unwrap_or_else(PoisonError::into_inner).closing = true;
-        wake.notify_one();
+        self.close_with(None);
     }
 
     fn next(&self) -> Option<Vec<u8>> {
@@ -207,7 +204,7 @@ impl Outbound {
                 state.bytes -= frame.len();
                 return Some(frame);
             }
-            if state.closing || state.dead {
+            if state.closing {
                 return None;
             }
             state = wake.wait(state).unwrap_or_else(PoisonError::into_inner);
@@ -226,7 +223,7 @@ impl Outbound {
     fn mark_dead(&self) {
         let (lock, _) = &*self.shared;
         let mut state = lock.lock().unwrap_or_else(PoisonError::into_inner);
-        state.dead = true;
+        state.closing = true;
         state.frames.clear();
         state.bytes = 0;
     }
@@ -253,8 +250,7 @@ impl Writers {
 
 pub struct Listener {
     stop: Arc<AtomicBool>,
-    socket: PathBuf,
-    thread: Option<JoinHandle<()>>,
+    accept: Option<(Arc<UnixListener>, JoinHandle<()>)>,
     writers: Arc<Writers>,
 }
 
@@ -262,11 +258,12 @@ impl Listener {
     /// Stops accepting connections. Links already admitted keep running.
     pub fn stop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        let Some(thread) = self.thread.take() else {
+        let Some((listener, accept)) = self.accept.take() else {
             return;
         };
-        let _ = UnixStream::connect(&self.socket);
-        let _ = thread.join();
+        // Wakes the accept thread even when the socket file is gone or no descriptor is left.
+        let _ = rustix::net::shutdown(&*listener, rustix::net::Shutdown::Both);
+        let _ = accept.join();
     }
 
     /// Waits, at most `timeout`, until every link writer has flushed its closed queue, so the
@@ -292,21 +289,29 @@ impl Listener {
 /// Returns the operating system's error when the accept thread cannot be spawned.
 pub fn serve<T: From<Inbound> + Send + 'static>(
     listener: UnixListener,
-    socket: PathBuf,
     capability: String,
     tx: SyncSender<T>,
 ) -> io::Result<Listener> {
+    let listener = Arc::new(listener);
+    let accept_listener = Arc::clone(&listener);
     let stop = Arc::new(AtomicBool::new(false));
     let stop_flag = Arc::clone(&stop);
     let writers = Arc::new(Writers::default());
     let link_writers = Arc::clone(&writers);
-    let thread = thread::Builder::new()
+    let accept = thread::Builder::new()
         .name("laded-accept".into())
-        .spawn(move || accept_loop(&listener, &capability, &stop_flag, &tx, &link_writers))?;
+        .spawn(move || {
+            accept_loop(
+                &accept_listener,
+                &capability,
+                &stop_flag,
+                &tx,
+                &link_writers,
+            );
+        })?;
     Ok(Listener {
         stop,
-        socket,
-        thread: Some(thread),
+        accept: Some((listener, accept)),
         writers,
     })
 }
@@ -321,11 +326,7 @@ fn accept_loop<T: From<Inbound> + Send + 'static>(
     static NEXT_CONN: AtomicU64 = AtomicU64::new(1);
     let pending = Arc::new(AtomicUsize::new(0));
     let uid = service_uid();
-    for stream in listener.incoming() {
-        if stop.load(Ordering::SeqCst) {
-            break;
-        }
-        let Ok(stream) = stream else { continue };
+    while let Some(stream) = accept_client(listener, stop, "laded") {
         let peer_ok = rustix::net::sockopt::socket_peercred(&stream)
             .is_ok_and(|cred| cred.uid.as_raw() == uid);
         if !peer_ok {
@@ -339,20 +340,16 @@ fn accept_loop<T: From<Inbound> + Send + 'static>(
         let conn = NEXT_CONN.fetch_add(1, Ordering::Relaxed);
         let capability = capability.to_owned();
         let tx = tx.clone();
-        let pending = Arc::clone(&pending);
+        let link_pending = Arc::clone(&pending);
         let writers = Arc::clone(writers);
         let spawned = thread::Builder::new()
             .name(format!("laded-conn-{conn}"))
-            .spawn(move || run_link(conn, &stream, &capability, &tx, &pending, &writers));
+            .spawn(move || run_link(conn, &stream, &capability, &tx, &link_pending, &writers));
         if spawned.is_err() {
+            pending.fetch_sub(1, Ordering::SeqCst);
             eprintln!("laded: could not start link thread");
         }
     }
-}
-
-fn write_now(stream: &mut UnixStream, body: ClientBody) -> bool {
-    encode(&ClientEnvelope::new(body), Framing::Client)
-        .is_ok_and(|bytes| stream.write_all(&bytes).is_ok())
 }
 
 fn run_link<T: From<Inbound>>(
@@ -427,14 +424,13 @@ fn run_link<T: From<Inbound>>(
 fn handshake(stream: &UnixStream, capability: &str) -> Option<FrameReader<UnixStream>> {
     stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT)).ok()?;
     let mut reader = FrameReader::new(stream.try_clone().ok()?, Framing::Client);
-    let mut write = stream.try_clone().ok()?;
     let first = reader.read_frame().ok()??;
     if !matches!(decode_client_frame(&first).ok()?.body, ClientBody::Hello) {
         return None;
     }
-    if !write_now(&mut write, ClientBody::Hello) {
-        return None;
-    }
+    FrameWriter::new(stream, Framing::Client)
+        .write(&ClientEnvelope::new(ClientBody::Hello))
+        .ok()?;
     let second = reader.read_frame().ok()??;
     let ClientBody::Auth { capability: proof } = decode_client_frame(&second).ok()?.body else {
         return None;
@@ -453,7 +449,6 @@ fn write_loop(mut stream: UnixStream, out: &Outbound) {
             break;
         }
     }
-    let _ = stream.flush();
     let _ = stream.shutdown(Shutdown::Both);
 }
 

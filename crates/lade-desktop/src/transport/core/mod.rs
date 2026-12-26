@@ -15,7 +15,7 @@ use super::requests::{self, Context, Effects};
 use crate::presentation::controller::intents::Intent;
 use crate::presentation::state::model::{
     ConnectionState, Draft, DraftId, InputId, InputSummary, NoticeLevel, NoticeScope, ObjectiveId,
-    ReportCode, ServiceNotice,
+    Refusal, ReportCode, ServiceNotice,
 };
 use crate::presentation::state::store::StoreUpdate;
 
@@ -24,7 +24,7 @@ mod pages;
 mod paging;
 mod recovery;
 
-pub use events::event_updates;
+pub use events::event_update;
 use pages::Pages;
 
 const MAX_DEFERRED_QUERIES: usize = 64;
@@ -71,8 +71,23 @@ fn notice(level: NoticeLevel, code: ReportCode, message: String) -> ServiceNotic
     }
 }
 
-/// Reports an intent that produced no request; a draft save also marks the draft as failed.
+/// Reports an intent that produced no request; a draft save also marks the draft as failed, and
+/// the dialog that saves the verification commands is told instead of a notice.
 fn not_sent(intent: &Intent, code: ReportCode, reason: &str, draft_message: String) -> Step {
+    let message = format!("{} was not sent: {reason}.", intent.label());
+    if let Intent::SaveVerificationCommands { commands } = intent {
+        return Step {
+            updates: vec![StoreUpdate::VerificationCommandsRefused {
+                commands: commands.clone(),
+                refusal: Refusal {
+                    code,
+                    message,
+                    details: String::new(),
+                },
+            }],
+            frames: Vec::new(),
+        };
+    }
     let mut updates = Vec::new();
     if let Intent::SaveDraft { draft_id, .. } = intent {
         updates.push(StoreUpdate::DraftSaveFailed {
@@ -83,7 +98,7 @@ fn not_sent(intent: &Intent, code: ReportCode, reason: &str, draft_message: Stri
     updates.push(StoreUpdate::Notice(notice(
         NoticeLevel::Warning,
         code,
-        format!("{} was not sent: {reason}.", intent.label()),
+        message,
     )));
     Step {
         updates,
@@ -91,6 +106,10 @@ fn not_sent(intent: &Intent, code: ReportCode, reason: &str, draft_message: Stri
     }
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent fact about the link or a request under way"
+)]
 pub struct Core {
     new_id: Box<dyn FnMut() -> Id + Send>,
     connected: bool,
@@ -101,6 +120,9 @@ pub struct Core {
     pending: HashMap<Id, Pending>,
     uncertain: Vec<Operation>,
     rechecks: Vec<Operation>,
+    /// Whether this connection asked the service to stop and was not refused.
+    stopping: bool,
+    /// The Objective on screen, reloaded after a reconnect or a sequence gap.
     focused: Option<ObjectiveId>,
     activity_loaded: HashSet<ObjectiveId>,
     drafts_reconciled: HashSet<ObjectiveId>,
@@ -123,6 +145,7 @@ impl Core {
             pending: HashMap::new(),
             uncertain: Vec::new(),
             rechecks: Vec::new(),
+            stopping: false,
             focused: None,
             activity_loaded: HashSet::new(),
             drafts_reconciled: HashSet::new(),
@@ -134,17 +157,12 @@ impl Core {
         }
     }
 
-    #[cfg(test)]
-    pub fn is_connected(&self) -> bool {
-        self.connected
+    /// Whether losing the connection now means the service stopped as asked.
+    pub fn is_stopping(&self) -> bool {
+        self.stopping
     }
 
-    #[cfg(test)]
-    pub fn uncertain(&self) -> &[Operation] {
-        &self.uncertain
-    }
-
-    /// Frames a read-only request. Queries never carry an operation id; `submit` routes every
+    /// Frames a read-only request. Queries never carry an operation id; `send` routes every
     /// mutating request through [`Self::send_command`] instead.
     fn query_frame(&mut self, request: Request) -> RequestFrame {
         debug_assert!(!request.name().is_mutating(), "queries are read-only");
@@ -179,6 +197,9 @@ impl Core {
             operation_id: Some(operation.id.clone()),
             request: operation.request.clone(),
         };
+        if matches!(operation.context, Context::Stop) {
+            self.stopping = true;
+        }
         self.pending
             .insert(frame.request_id.clone(), Pending::Command(operation));
         frame
@@ -197,7 +218,16 @@ impl Core {
         ))
     }
 
+    /// Sends an intent of the window. It loads an Objective only when the user selects it, so
+    /// that load moves the focus; the core's own refreshes go through [`Self::send`] and do not.
     pub fn submit(&mut self, intent: Intent) -> Step {
+        if let Intent::LoadObjective { objective_id } = &intent {
+            self.focused = Some(objective_id.clone());
+        }
+        self.send(intent)
+    }
+
+    fn send(&mut self, intent: Intent) -> Step {
         let (request, context) = match requests::request(&intent) {
             Ok(Some(mapped)) => mapped,
             Ok(None) => return Step::default(),
@@ -223,7 +253,7 @@ impl Core {
             && !self.drafts_reconciled.contains(objective_id)
         {
             if !self.draft_pages.contains_key(objective_id) {
-                step.extend(self.submit(Intent::LoadDrafts {
+                step.extend(self.send(Intent::LoadDrafts {
                     objective_id: objective_id.clone(),
                 }));
             }
@@ -238,6 +268,12 @@ impl Core {
     /// queries wait for the next connection.
     fn submit_disconnected(&mut self, intent: &Intent, class: RequestClass) -> Step {
         const REASON: &str = "the window is not connected to the service";
+        if let Intent::SaveDraft { objective_id, .. } = intent {
+            // Its editor lost the save with the connection and sends nothing before a reload.
+            self.remember_query(&Intent::LoadDrafts {
+                objective_id: objective_id.clone(),
+            });
+        }
         match (class, intent.terminal_objective()) {
             (RequestClass::Query, _) => {
                 self.remember_query(intent);
@@ -265,15 +301,12 @@ impl Core {
         {
             return Step::default();
         }
-        match &intent {
-            Intent::LoadObjective { objective_id } => self.focused = Some(objective_id.clone()),
-            Intent::LoadActivity {
-                objective_id,
-                before: None,
-            } => {
-                self.activity_loaded.insert(objective_id.clone());
-            }
-            _ => {}
+        if let Intent::LoadActivity {
+            objective_id,
+            before: None,
+        } = &intent
+        {
+            self.activity_loaded.insert(objective_id.clone());
         }
         let frame = self.query(Some(intent), request, context.clone());
         match context {
@@ -309,18 +342,21 @@ impl Core {
         let reconnect = self.ever_connected;
         self.connected = true;
         self.ever_connected = true;
+        self.stopping = false;
         self.epoch = Some(service_epoch);
         self.drafts_reconciled.clear();
-        self.snapshot_in_flight = false;
         step.updates
             .push(StoreUpdate::Connection(ConnectionState::Connected));
         step.frames.extend(self.snapshot());
         if let Some(path) = self.open_on_connect.take() {
-            step.extend(self.submit(Intent::OpenWorkspace { path }));
+            step.extend(self.send(Intent::OpenWorkspace { path }));
         }
         let mut queries: Vec<Intent> = std::mem::take(&mut self.deferred_queries);
         if reconnect {
             queries.extend(self.focused_queries());
+            step.updates.push(StoreUpdate::EventsMissed {
+                reloading: self.focused.clone(),
+            });
             if let Some(o) = &self.focused {
                 step.updates.push(StoreUpdate::WorktreeChanged {
                     objective_id: o.clone(),
@@ -331,7 +367,7 @@ impl Core {
         for intent in queries {
             if !seen.contains(&intent) {
                 seen.push(intent.clone());
-                step.extend(self.submit(intent));
+                step.extend(self.send(intent));
             }
         }
         for operation in std::mem::take(&mut self.uncertain) {
@@ -392,7 +428,7 @@ impl Core {
                     intent: Some(intent),
                     ..
                 } => {
-                    if !intent.is_terminal() {
+                    if intent.terminal_objective().is_none() {
                         self.remember_query(&intent);
                     }
                 }
@@ -435,8 +471,10 @@ impl Core {
                 (requests::reply_effects(context, &data), None)
             }
             ReplyResult::Rejected { rejection, .. } => {
-                if matches!(context, Context::Snapshot) {
-                    self.snapshot_in_flight = false;
+                match context {
+                    Context::Snapshot => self.snapshot_in_flight = false,
+                    Context::Stop => self.stopping = false,
+                    _ => {}
                 }
                 (
                     requests::rejection_effects(context, &rejection),
@@ -475,12 +513,17 @@ impl Core {
     }
 
     fn apply_effects(&mut self, effects: Effects) -> Step {
+        for update in &effects.updates {
+            if let StoreUpdate::Select(objective_id) = update {
+                self.focused = Some(objective_id.clone());
+            }
+        }
         let mut step = Step {
             updates: effects.updates,
             frames: Vec::new(),
         };
         for intent in effects.follow_ups {
-            step.extend(self.submit(intent));
+            step.extend(self.send(intent));
         }
         step
     }
@@ -489,7 +532,9 @@ impl Core {
     /// record this reply changed.
     fn observe_reply(&mut self, context: &Context, data: &ReplyData) {
         match data {
-            ReplyData::DraftSave(draft) => self.draft_changed(convert::draft(draft)),
+            ReplyData::DraftSave(draft) | ReplyData::DraftRetarget(draft) => {
+                self.draft_changed(convert::draft(draft))
+            }
             ReplyData::DraftDelete(_) => {
                 if let Context::DraftDelete { draft_id, .. } = context {
                     for pages in self.draft_pages.values_mut() {
@@ -526,36 +571,24 @@ impl Core {
     }
 
     pub fn unsendable(&mut self, request_id: &Id, rejection: &Rejection) -> Step {
-        let context = match self.pending.remove(request_id) {
-            Some(Pending::Query {
+        let Some(pending) = self.pending.remove(request_id) else {
+            return Step::default();
+        };
+        let rejected = ReplyResult::Rejected {
+            name: None,
+            rejection: rejection.clone(),
+        };
+        let context = match pending {
+            Pending::Query {
                 context: Context::Drafts(o),
                 ..
-            }) => {
-                return self.draft_page(
-                    o,
-                    request_id,
-                    ReplyResult::Rejected {
-                        name: None,
-                        rejection: rejection.clone(),
-                    },
-                );
-            }
-            Some(Pending::Query {
+            } => return self.draft_page(o, request_id, rejected),
+            Pending::Query {
                 context: Context::Inputs(o),
                 ..
-            }) => {
-                return self.input_page(
-                    o,
-                    request_id,
-                    ReplyResult::Rejected {
-                        name: None,
-                        rejection: rejection.clone(),
-                    },
-                );
-            }
-            Some(Pending::Query { context, .. }) => context,
-            Some(Pending::Command(operation) | Pending::Recover(operation)) => operation.context,
-            None => return Step::default(),
+            } => return self.input_page(o, request_id, rejected),
+            Pending::Query { context, .. } => context,
+            Pending::Command(operation) | Pending::Recover(operation) => operation.context,
         };
         Step {
             updates: requests::rejection_effects(&context, rejection).updates,
@@ -588,7 +621,7 @@ impl Core {
             *last = sequence;
         }
         self.observe_event(&frame.event);
-        step.updates.extend(event_updates(frame.event));
+        step.updates.push(event_update(frame.event));
         if resync {
             step.extend(self.resync());
         }
@@ -596,7 +629,12 @@ impl Core {
     }
 
     fn resync(&mut self) -> Step {
-        let mut step = Step::default();
+        let mut step = Step {
+            updates: vec![StoreUpdate::EventsMissed {
+                reloading: self.focused.clone(),
+            }],
+            frames: Vec::new(),
+        };
         let mut queries = self.focused_queries();
         for (objective_id, pages) in self.draft_pages.drain() {
             self.pending.remove(&pages.request_id);
@@ -608,7 +646,7 @@ impl Core {
         }
         step.frames.extend(self.snapshot());
         for intent in queries {
-            step.extend(self.submit(intent));
+            step.extend(self.send(intent));
         }
         if let Some(o) = &self.focused {
             step.updates.push(StoreUpdate::WorktreeChanged {
@@ -616,16 +654,6 @@ impl Core {
             });
         }
         step
-    }
-
-    #[cfg(test)]
-    pub fn last_sequence(&self) -> Option<u64> {
-        self.last_sequence
-    }
-
-    #[cfg(test)]
-    pub fn pending_count(&self) -> usize {
-        self.pending.len()
     }
 }
 

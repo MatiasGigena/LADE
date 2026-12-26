@@ -8,7 +8,7 @@ use lade_protocol::client::{
 
 use super::{Core, MAX_RECHECKS, Operation, Pending, Step, notice};
 use crate::presentation::controller::intents::Intent;
-use crate::presentation::state::model::{NoticeLevel, ReportCode};
+use crate::presentation::state::model::{NoticeLevel, Refusal, ReportCode};
 use crate::presentation::state::store::StoreUpdate;
 use crate::transport::requests::{self, Context};
 
@@ -44,10 +44,10 @@ impl Core {
             ReplyResult::Rejected { rejection, .. } => (
                 OperationState::Unknown,
                 None,
-                Some(requests::rejection_message(
-                    &format!("check the outcome of “{label}”"),
-                    &rejection,
-                )),
+                Some(
+                    requests::refusal(&format!("check the outcome of “{label}”"), &rejection)
+                        .message,
+                ),
             ),
         };
         match outcome {
@@ -72,14 +72,36 @@ impl Core {
             None => {}
         }
         let mut step = Step::default();
+        let saved_commands = match &operation.context {
+            Context::VerificationCommands(commands) => Some(commands.clone()),
+            _ => None,
+        };
         let (level, code, message) = self.unresolved(operation, state, note, &mut step);
+        if let Some(commands) = saved_commands
+            && code != ReportCode::CheckingOutcome
+        {
+            // A completed save is already in the snapshot loaded on reconnecting.
+            step.updates.push(if code == ReportCode::Recovered {
+                StoreUpdate::VerificationCommandsSaved(commands)
+            } else {
+                StoreUpdate::VerificationCommandsRefused {
+                    commands,
+                    refusal: Refusal {
+                        code,
+                        message,
+                        details: String::new(),
+                    },
+                }
+            });
+            return step;
+        }
         let note = notice(level, code, message);
         if let Some(o) = &objective {
             step.updates.push(StoreUpdate::CommandStatus {
                 objective_id: o.clone(),
                 status: Some(note.clone()),
             });
-            step.extend(self.submit(Intent::LoadObjective {
+            step.extend(self.send(Intent::LoadObjective {
                 objective_id: o.clone(),
             }));
         }
@@ -100,9 +122,7 @@ impl Core {
     ) -> (NoticeLevel, ReportCode, String) {
         let label = operation.context.label();
         match state {
-            OperationState::Accepted | OperationState::Pending
-                if operation.checks < MAX_RECHECKS =>
-            {
+            OperationState::Pending if operation.checks < MAX_RECHECKS => {
                 operation.checks += 1;
                 self.rechecks.push(operation);
                 (
@@ -111,15 +131,10 @@ impl Core {
                     format!("Checking outcome of “{label}”… the service is still working on it."),
                 )
             }
-            OperationState::Accepted | OperationState::Pending | OperationState::Uncertain => (
+            OperationState::Pending | OperationState::Uncertain => (
                 NoticeLevel::Warning,
                 ReportCode::Uncertain,
                 format!("The outcome of “{label}” is uncertain. Refresh before repeating it."),
-            ),
-            OperationState::Blocked => (
-                NoticeLevel::Warning,
-                ReportCode::Blocked,
-                format!("“{label}” is blocked by the service."),
             ),
             OperationState::Completed => (
                 NoticeLevel::Info,
@@ -136,6 +151,12 @@ impl Core {
                         draft_id: draft_id.clone(),
                         message: "the save did not reach the service".into(),
                     });
+                    // Until its drafts are reloaded the editor sends nothing, not even a Retry.
+                    if let Some(objective_id) = operation.context.objective_id() {
+                        step.extend(self.send(Intent::LoadDrafts {
+                            objective_id: objective_id.clone(),
+                        }));
+                    }
                 }
                 (
                     NoticeLevel::Warning,

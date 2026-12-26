@@ -62,9 +62,6 @@ pub fn runtime_dir(
     if let Some(dir) = explicit {
         return Some(dir.to_path_buf());
     }
-    if let Some(dir) = absolute("LADE_RUNTIME_DIR") {
-        return Some(dir);
-    }
     if let Some(dir) = absolute("XDG_RUNTIME_DIR") {
         return Some(dir.join("lade"));
     }
@@ -113,13 +110,10 @@ pub enum ConnectError {
     Protocol(String),
 }
 
-fn own_uid() -> Option<u32> {
-    fs::metadata("/proc/self").ok().map(|m| m.uid())
-}
-
 pub fn read_capability(dir: &Path) -> Result<Capability, ConnectError> {
-    let uid =
-        own_uid().ok_or_else(|| ConnectError::Unsafe("cannot determine the user id".into()))?;
+    let uid = fs::metadata("/proc/self")
+        .map_err(|_| ConnectError::Unsafe("cannot determine the user id".into()))?
+        .uid();
     let unsafe_dir = || {
         ConnectError::Unsafe(format!(
             "the runtime directory {} is not private to you (expected 0700, owned by you)",
@@ -313,7 +307,6 @@ struct Driver<S: UpdateSink> {
     link: Option<ActiveLink>,
     generation: u64,
     phase: Phase,
-    stopping: bool,
 }
 
 pub fn spawn_driver<S: UpdateSink>(
@@ -334,7 +327,6 @@ pub fn spawn_driver<S: UpdateSink>(
                 link: None,
                 generation: 0,
                 phase: Phase::connecting(false, Duration::ZERO),
-                stopping: false,
             };
             driver.run(&rx);
         })
@@ -360,9 +352,6 @@ impl<S: UpdateSink> Driver<S> {
                     true
                 }
                 Ok(Input::Intent(intent)) => {
-                    if matches!(intent, Intent::StopService { .. }) && self.link.is_some() {
-                        self.stopping = true;
-                    }
                     let step = self.core.submit(intent);
                     self.deliver(step)
                 }
@@ -552,7 +541,7 @@ impl<S: UpdateSink> Driver<S> {
             let _ = link.stream.shutdown(Shutdown::Both);
         }
         self.core.on_link_lost();
-        if self.stopping {
+        if self.core.is_stopping() {
             self.phase = Phase::Waiting;
             return self.status(ConnectionState::Disconnected {
                 reason: "The service was stopped.".into(),

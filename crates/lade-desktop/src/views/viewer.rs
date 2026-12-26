@@ -15,7 +15,9 @@ use super::widgets::{
     set_accessible_label, space, vbox,
 };
 use crate::presentation::controller::Controller;
-use crate::presentation::state::model::{FileContent, FileDiff, FileEncoding, Load, Side};
+use crate::presentation::state::model::{
+    FileContent, FileDiff, FileEncoding, Load, PageError, Side,
+};
 use crate::presentation::state::store::{Change, ViewerContent, ViewerKey, ViewerMode};
 use crate::presentation::text::format;
 use crate::presentation::text::map::{self, TextPos, ViewLine, ViewLineKind};
@@ -23,6 +25,7 @@ use crate::presentation::text::syntax::{self, Highlight};
 
 const CODE_SCHEME: &str = include_str!("../assets/code-scheme.xml");
 const SELECTION_HINT: &str = "Select text to add feedback.";
+const FILE_CHANGED: &str = "This file changed since it was opened. Refresh to load it again.";
 const CODE_SCHEME_ID: &str = "lade-code";
 
 fn code_scheme() -> Option<sourceview5::StyleScheme> {
@@ -61,7 +64,9 @@ pub struct Viewer {
     new_numbers: sourceview5::GutterRendererText,
     signs: sourceview5::GutterRendererText,
     lines: Rc<RefCell<Vec<ViewLine>>>,
-    updating: Rc<Cell<bool>>,
+    /// What the text in the buffer was rendered from.
+    shown: RefCell<Option<ViewerKey>>,
+    updating: Cell<bool>,
     on_add_feedback: RefCell<Option<Rc<dyn Fn()>>>,
     highlight: Cell<Highlight>,
 }
@@ -87,10 +92,8 @@ fn number_renderer(
     renderer
 }
 
-const STYLE: &str = include_str!("../assets/style.css");
-
 fn token(name: &str) -> &'static str {
-    STYLE
+    super::CSS
         .lines()
         .find_map(|line| {
             line.strip_prefix("@define-color ")?
@@ -163,21 +166,34 @@ fn code_view(buffer: &sourceview5::Buffer) -> sourceview5::View {
     view.set_editable(false);
     view.set_cursor_visible(true);
     view.set_monospace(true);
-    view.set_show_line_numbers(false);
-    view.set_highlight_current_line(false);
     view.set_tab_width(4);
     view.set_pixels_above_lines(3);
     view.set_pixels_below_lines(3);
     view.set_left_margin(8);
-    view.set_wrap_mode(gtk::WrapMode::None);
     view.add_css_class("code-view");
     view
+}
+
+/// Where a byte range of the file on `side` is in the buffer that shows `lines`.
+fn byte_range(
+    buffer: &sourceview5::Buffer,
+    lines: &[ViewLine],
+    side: Side,
+    (start, end): (u64, u64),
+) -> Option<(gtk::TextIter, gtk::TextIter)> {
+    let iter = |byte| {
+        let pos = map::position_at(lines, side, byte)?;
+        buffer.iter_at_line_offset(
+            i32::try_from(pos.line).ok()?,
+            i32::try_from(pos.char_offset).ok()?,
+        )
+    };
+    Some((iter(start)?, iter(end)?))
 }
 
 impl Viewer {
     pub fn new(controller: &Rc<Controller>) -> Rc<Self> {
         let root = vbox(0);
-        root.add_css_class("viewer");
 
         let toolbar = hbox(space::GROUP);
         toolbar.add_css_class("viewer-toolbar");
@@ -225,7 +241,6 @@ impl Viewer {
             .min_content_height(180)
             .overlay_scrolling(false)
             .build();
-        scroll.add_css_class("code-scroll");
         let message = vbox(space::GROUP);
         message.add_css_class("viewer-message");
         message.set_valign(gtk::Align::Start);
@@ -260,7 +275,8 @@ impl Viewer {
             new_numbers,
             signs,
             lines,
-            updating: Rc::new(Cell::new(false)),
+            shown: RefCell::new(None),
+            updating: Cell::new(false),
             on_add_feedback: RefCell::new(None),
             highlight: Cell::new(Highlight::NoLanguage),
         });
@@ -361,7 +377,7 @@ impl Viewer {
         self.stack.set_visible_child_name("message");
     }
 
-    fn set_lines(&self, lines: Vec<ViewLine>, mode: ViewerMode, side: Side, path: &str) {
+    fn set_lines(&self, lines: Vec<ViewLine>, key: &ViewerKey) {
         self.updating.set(true);
         let text = lines
             .iter()
@@ -369,7 +385,7 @@ impl Viewer {
             .collect::<Vec<_>>()
             .join("\n");
         let language = sourceview5::LanguageManager::default()
-            .guess_language(Some(syntax::file_name(path)), None);
+            .guess_language(Some(syntax::file_name(&key.path.display)), None);
         let highlight = Highlight::decide(language.is_some(), text.len(), lines.len());
         self.highlight.set(highlight);
         self.buffer.set_highlight_syntax(false);
@@ -400,10 +416,11 @@ impl Viewer {
             self.buffer.apply_tag_by_name(tag, &start, &end);
         }
         *self.lines.borrow_mut() = lines;
+        *self.shown.borrow_mut() = Some(key.clone());
         self.buffer.place_cursor(&self.buffer.start_iter());
-        let diff = mode == ViewerMode::Diff;
-        self.old_numbers.set_visible(diff || side == Side::Old);
-        self.new_numbers.set_visible(diff || side == Side::New);
+        let diff = key.mode == ViewerMode::Diff;
+        self.old_numbers.set_visible(diff || key.side == Side::Old);
+        self.new_numbers.set_visible(diff || key.side == Side::New);
         self.signs.set_visible(diff);
         self.view.queue_draw();
         self.updating.set(false);
@@ -458,7 +475,6 @@ impl Viewer {
 
     fn render_no_file(&self) {
         self.path_label.set_text("");
-        self.root.set_sensitive(true);
         self.toolbar.set_visible(false);
         self.selection_label.set_visible(false);
         widgets::clear(&self.message);
@@ -483,13 +499,11 @@ impl Viewer {
     fn render_failed(&self, message: &str) {
         widgets::clear(&self.message);
         self.message.set_valign(gtk::Align::Start);
-        self.message
-            .append(&inline_message(MessageKind::Error, message, None));
-        self.stack.set_visible_child_name("message");
-        let retry = widgets::button("Retry", &[]);
         let controller = self.controller.clone();
-        retry.connect_clicked(move |_| controller.refresh_changes());
-        self.message.append(&retry);
+        self.message.append(&widgets::failed_load(message, move || {
+            controller.refresh_changes();
+        }));
+        self.stack.set_visible_child_name("message");
     }
 
     fn render_diff(&self, key: &ViewerKey, diff: &FileDiff) {
@@ -507,12 +521,7 @@ impl Viewer {
             );
             return;
         }
-        self.set_lines(
-            map::diff_lines(diff),
-            ViewerMode::Diff,
-            Side::New,
-            &key.path.display,
-        );
+        self.set_lines(map::diff_lines(diff), key);
         self.show_highlight_note();
         if diff.truncated {
             let note = inline_message(
@@ -541,13 +550,14 @@ impl Viewer {
             .stack
             .child_by_name("text")
             .and_downcast::<gtk::ScrolledWindow>();
-        let position = scroll.as_ref().map(|s| s.vadjustment().value());
-        self.set_lines(
-            map::file_lines(content),
-            ViewerMode::FullFile,
-            content.side,
-            &key.path.display,
-        );
+        // Only a reload or another page of the same file keeps the reader's place.
+        let same_file = self.shown.borrow().as_ref() == Some(key);
+        let position = scroll
+            .as_ref()
+            .filter(|_| same_file)
+            .map_or(0.0, |s| s.vadjustment().value());
+        self.set_lines(map::file_lines(content), key);
+        self.restore_selection(content);
         if !content.eof {
             let shown = label(
                 &format!(
@@ -561,38 +571,65 @@ impl Viewer {
             self.footer.append(&shown);
         }
         self.show_highlight_note();
+        if let Some(error) = &content.next_page_error {
+            let (kind, text) = match error {
+                PageError::Failed(message) => (MessageKind::Error, message.as_str()),
+                PageError::FileChanged => (MessageKind::Warning, FILE_CHANGED),
+            };
+            let error = inline_message(kind, text, None);
+            error.set_hexpand(true);
+            self.footer.append(&error);
+        }
         if !content.eof {
-            let more = widgets::button("Load more", &[]);
+            let changed = content.next_page_error == Some(PageError::FileChanged);
+            let more = widgets::button(if changed { "Refresh" } else { "Load more" }, &[]);
             widgets::set_focus_key(&more, "viewer:load-more");
             let controller = self.controller.clone();
-            more.connect_clicked(move |_| controller.load_more());
+            more.connect_clicked(move |_| {
+                if changed {
+                    controller.refresh_changes();
+                } else {
+                    controller.load_more();
+                }
+            });
             self.footer.append(&more);
             self.footer.set_visible(true);
         }
-        if let (Some(position), Some(scroll)) = (position, scroll) {
+        if let Some(scroll) = scroll {
             glib::idle_add_local_once(move || scroll.vadjustment().set_value(position));
         }
         self.schedule_reveal(key, content);
     }
 
+    /// Highlights the stored selection again, which replacing the text removed.
+    fn restore_selection(&self, content: &FileContent) {
+        let state = self.controller.store.state();
+        let Some(Ok(reference)) = state.selected_ui().and_then(|u| u.selection.as_ref()) else {
+            return;
+        };
+        if reference.artifact_digest != content.artifact_digest {
+            return;
+        }
+        let range = (reference.byte_start, reference.byte_end);
+        if let Some((from, to)) =
+            byte_range(&self.buffer, &self.lines.borrow(), content.side, range)
+        {
+            self.updating.set(true);
+            self.buffer.select_range(&to, &from);
+            self.updating.set(false);
+        }
+    }
+
     /// Selects and scrolls to the byte range the controller asked to reveal in this file, once
     /// the new lines are laid out.
     fn schedule_reveal(&self, key: &ViewerKey, content: &FileContent) {
-        let Some((start, end)) = self.controller.take_reveal(key, content.loaded_bytes) else {
+        let Some(range) = self.controller.take_reveal(key, content.loaded_bytes) else {
             return;
         };
         let (view, buffer, lines) = (self.view.clone(), self.buffer.clone(), self.lines.clone());
         let side = content.side;
         glib::idle_add_local_once(move || {
-            let lines = lines.borrow();
-            let iter = |byte| {
-                let pos = map::position_at(&lines, side, byte)?;
-                buffer.iter_at_line_offset(
-                    i32::try_from(pos.line).ok()?,
-                    i32::try_from(pos.char_offset).ok()?,
-                )
-            };
-            if let (Some(from), Some(to)) = (iter(start), iter(end)) {
+            if let Some((from, to)) = byte_range(&buffer, &lines.borrow(), side, range) {
                 buffer.select_range(&from, &to);
                 view.scroll_to_mark(&buffer.get_insert(), 0.1, true, 0.0, 0.3);
             }

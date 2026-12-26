@@ -249,6 +249,13 @@ fn a_limited_input_refuses_edits_past_its_limit_and_says_so() {
             "an accepted edit clears the error"
         );
         assert_eq!(commits.borrow().last().map(String::as_str), Some("ab"));
+        type_text(&view.buffer(), "cdef");
+        assert!(input.error.first_child().is_some());
+        input.set_text("other");
+        assert!(
+            input.error.first_child().is_none(),
+            "replaced text has no refused edit"
+        );
     });
 }
 
@@ -273,10 +280,8 @@ fn a_dialog_lists_its_errors_and_cancel_closes_it() {
         dialog.add_button("Rename", &["primary"]);
         dialog.present();
         settle_until("the dialog opens", || dialog.window.is_visible());
-        assert!(dialog.window.is_visible());
         cancel.emit_clicked();
         settle_until("cancel closes the dialog", || !dialog.window.is_visible());
-        assert!(!dialog.window.is_visible());
         opener.close();
     });
 }

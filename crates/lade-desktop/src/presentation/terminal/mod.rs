@@ -41,7 +41,6 @@ pub enum TerminalEnd {
     Closed,
     ReviewFreeze,
     Lifecycle,
-    Failed,
     ConnectionLost,
 }
 
@@ -59,7 +58,6 @@ impl TerminalEnd {
             Self::Closed => "Terminal closed.".to_owned(),
             Self::ReviewFreeze => "Closed for review: a frozen Change Set excludes writers. Open a read-only terminal to inspect it.".to_owned(),
             Self::Lifecycle => "Closed: the Objective no longer admits this terminal (its lifecycle or worktree changed).".to_owned(),
-            Self::Failed => "The terminal failed.".to_owned(),
             Self::ConnectionLost => "Closed: the connection to the service was lost. Terminals end with the window's control of the service.".to_owned(),
         }
     }

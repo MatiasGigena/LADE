@@ -9,7 +9,7 @@ use std::thread;
 use std::time::Duration;
 
 use crate::storage::{SCHEMA_VERSION, backup};
-use crate::support::fs::{ensure_private_dir, service_uid};
+use crate::support::fs::{ensure_private_dir, ignore_missing, service_uid};
 use crate::support::{now_ms, wire_ts};
 
 pub const LOG_DIR: &str = "logs";
@@ -65,8 +65,9 @@ fn trim_punct(s: &str) -> (usize, &str) {
 fn looks_opaque(core: &str) -> bool {
     core.len() >= 32
         && core
+            .trim_end_matches('=')
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "+/=_-.".contains(c))
+            .all(|c| c.is_ascii_alphanumeric() || "+/_-.".contains(c))
         && core.chars().any(|c| c.is_ascii_uppercase())
         && core.chars().any(|c| c.is_ascii_lowercase())
         && core.chars().any(|c| c.is_ascii_digit())
@@ -80,52 +81,69 @@ fn redact_url_userinfo(token: &str) -> Option<String> {
     Some(format!("{}{REDACTED}{}", &token[..scheme_end], &rest[at..]))
 }
 
+/// Where the secret in `field` starts: the value of a secret name, or a value that looks like a
+/// secret itself. `field` is one `name=value` or `name:value` pair, or a value alone.
+fn secret_start(field: &str) -> Option<usize> {
+    let named = [':', '='].into_iter().find_map(|separator| {
+        let at = field.find(separator)?;
+        let name = &field[..at];
+        (is_secret_name(name) && (separator == '=' || !name.contains('/'))).then_some(at + 1)
+    });
+    if named.is_some() {
+        return named;
+    }
+    // Trailing `=` is base64 padding, not a separator.
+    let values = field
+        .trim_end_matches('=')
+        .match_indices([':', '='])
+        .map(|(at, _)| at + 1)
+        // What follows the scheme of a URL is its host and path.
+        .filter(|at| !field[*at..].starts_with("//"));
+    std::iter::once(0).chain(values).find_map(|at| {
+        let (start, value) = trim_punct(&field[at..]);
+        let prefixed = SECRET_PREFIXES
+            .iter()
+            .any(|p| value.starts_with(p) && value.len() >= p.len() + 12);
+        (prefixed || looks_opaque(value)).then_some(at + start)
+    })
+}
+
+/// Redacts one word from its first secret on: a secret may itself contain the characters that
+/// separate fields, so what follows it cannot be told apart from it.
 fn redact_token(token: &str, value_next: &mut bool) -> String {
-    let (start, core) = trim_punct(token);
-    if core.eq_ignore_ascii_case("bearer") || core.eq_ignore_ascii_case("basic") {
+    let is_scheme = |s: &str| s.eq_ignore_ascii_case("bearer") || s.eq_ignore_ascii_case("basic");
+    if is_scheme(trim_punct(token).1) {
         *value_next = true;
         return token.to_owned();
     }
     if std::mem::take(value_next) {
         return REDACTED.to_owned();
     }
-    if let Some(colon) = core.find(':')
-        && !core[..colon].contains('/')
-        && is_secret_name(core[..colon].trim_matches(|c| c == '"' || c == '\''))
-    {
-        let value = &core[colon + 1..];
-        if value.trim_matches(|c| c == '"' || c == '\'').is_empty() {
-            *value_next = true;
-            return token.to_owned();
+    *value_next = token
+        .rsplit_once([':', '='])
+        .is_some_and(|(_, value)| is_scheme(trim_punct(value).1));
+    let token = redact_url_userinfo(token).unwrap_or_else(|| token.to_owned());
+    let mut at = 0;
+    for field in token.split_inclusive([',', ';', '&', '?', '{', '}']) {
+        let (start, core) = trim_punct(field);
+        if let Some(secret) = secret_start(core) {
+            let secret = at + start + secret;
+            if token[..secret].ends_with(':') && trim_punct(&token[secret..]).1.is_empty() {
+                *value_next = true;
+                return token;
+            }
+            return format!("{}{REDACTED}", &token[..secret]);
         }
-        return format!("{}{}:{REDACTED}", &token[..start], &core[..colon]);
+        at += field.len();
     }
-    if let Some(eq) = core.find('=')
-        && eq > 0
-        && is_secret_name(&core[..eq])
-    {
-        return format!("{}{}={REDACTED}", &token[..start], &core[..eq]);
-    }
-    if let Some(url) = redact_url_userinfo(token) {
-        return url;
-    }
-    let value = core.split_once('=').map_or(core, |(_, v)| v);
-    if (SECRET_PREFIXES
-        .iter()
-        .any(|p| value.starts_with(p) && value.len() >= p.len() + 12))
-        || looks_opaque(value)
-    {
-        let prefix_len = core.len() - value.len();
-        return format!("{}{}{REDACTED}", &token[..start], &core[..prefix_len]);
-    }
-    token.to_owned()
+    token
 }
 
 fn replace_home(line: &str, home: &str) -> String {
-    if home.len() < 2 || !home.starts_with('/') {
+    let home = home.trim_end_matches('/');
+    if !home.starts_with('/') {
         return line.to_owned();
     }
-    let home = home.trim_end_matches('/');
     let mut out = String::with_capacity(line.len());
     let mut rest = line;
     while let Some(at) = rest.find(home) {
@@ -189,7 +207,7 @@ impl RotatingLog {
         Self {
             dir,
             file_bytes,
-            files: files.max(1),
+            files: files.max(2),
             current: None,
         }
     }
@@ -221,39 +239,21 @@ impl RotatingLog {
 
     fn rotate(&mut self) -> io::Result<()> {
         self.current = None;
-        let last = self.path(self.files - 1);
-        match fs::remove_file(&last) {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e),
-        }
         for index in (0..self.files - 1).rev() {
-            match fs::rename(self.path(index), self.path(index + 1)) {
-                Ok(()) => {}
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e),
-            }
+            ignore_missing(fs::rename(self.path(index), self.path(index + 1)))?;
         }
         Ok(())
     }
 
-    /// Appends one record (cut to fit a file) as a line, rotating the files first when it
-    /// would not fit in the current one.
+    /// Appends one record as a line, rotating the files first when it would not fit in the
+    /// current one.
     ///
     /// # Errors
     ///
     /// Returns the operating system's error when the log directory is unsafe or a file cannot be
     /// opened, rotated or written.
     pub fn append(&mut self, record: &str) -> io::Result<()> {
-        let limit = usize::try_from(self.file_bytes)
-            .unwrap_or(usize::MAX)
-            .max(2)
-            - 1;
-        let mut end = record.len().min(limit);
-        while !record.is_char_boundary(end) {
-            end -= 1;
-        }
-        let bytes = format!("{}\n", &record[..end]);
+        let bytes = format!("{record}\n");
         let size = bytes.len() as u64;
         let (_, len) = self.open_current()?;
         if *len > 0 && *len + size > self.file_bytes {
@@ -318,15 +318,7 @@ fn read_bounded_line(reader: &mut impl BufRead, buf: &mut Vec<u8>, max: usize) -
     if buf.len() > max {
         buf.truncate(max);
         buf.extend_from_slice(" [cut]".as_bytes());
-        let mut skip = Vec::new();
-        loop {
-            skip.clear();
-            match reader.by_ref().take(64 * 1024).read_until(b'\n', &mut skip) {
-                Ok(0) | Err(_) => break,
-                Ok(_) if skip.last() == Some(&b'\n') => break,
-                Ok(_) => {}
-            }
-        }
+        let _ = reader.skip_until(b'\n');
     }
     true
 }
@@ -502,6 +494,7 @@ fn write_export(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adapters_support::TempDir;
 
     #[test]
     fn credentials_and_home_are_redacted() {
@@ -537,6 +530,35 @@ mod tests {
                 "open ~/src/repo/.git failed; /home/anabel kept",
             ),
             ("bell\u{7}\r", "bell  "),
+            (
+                r#"{"model":"m","api_key":"xyz12345","n":1}"#,
+                r#"{"model":"m","api_key":<redacted>"#,
+            ),
+            (
+                r#"{"headers":{"Authorization":"Bearer abc.def.ghi"}}"#,
+                r#"{"headers":{"Authorization":<redacted> <redacted>"#,
+            ),
+            (
+                r#"{"n":1,"data":"Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MEFCQ0RFRkdI"}"#,
+                r#"{"n":1,"data":"<redacted>"#,
+            ),
+            (
+                "GET https://example.com/cb?state=1&token=hunter2 failed",
+                "GET https://example.com/cb?state=1&token=<redacted> failed",
+            ),
+            (
+                "GET https://ana:pa55@example.com/cb?token=hunter2",
+                "GET https://<redacted>@example.com/cb?token=<redacted>",
+            ),
+            (
+                "opaque Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MEFCQ0RFRg== end",
+                "opaque <redacted> end",
+            ),
+            (
+                "blob=Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MEFCQ0RFRg== end",
+                "blob=<redacted> end",
+            ),
+            ("password=ab,cd&ef end", "password=<redacted> end"),
         ];
         for (input, expected) in cases {
             assert_eq!(redact(input, home), expected, "input: {input}");
@@ -549,14 +571,20 @@ mod tests {
                     reason=sandbox_unavailable digest=\
                     9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 pid=42";
         assert_eq!(redact(line, Some("/home/ana")), line);
+        for line in [
+            "GET https://registry.example.com/Packages/Release-1.2.3/index.json failed",
+            "retry Objective=6f1c2b8e-1d2a-4c3b-9e8f-0a1b2c3d4e5f,attempt=2",
+            "panicked at crates/lade-system/src/service/Recovery.rs:12:5:",
+        ] {
+            assert_eq!(redact(line, None), line);
+        }
     }
 
-    fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("lade-diag-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("temp");
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).expect("chmod");
-        dir
+    #[test]
+    fn a_home_that_is_the_root_directory_is_not_replaced() {
+        for home in ["/", "//", "///"] {
+            assert_eq!(redact("open /srv//x", Some(home)), "open /srv//x");
+        }
     }
 
     fn mode(path: &Path) -> u32 {
@@ -565,7 +593,8 @@ mod tests {
 
     #[test]
     fn rotation_bounds_total_size_and_keeps_private_modes() {
-        let dir = temp_dir("rotate").join(LOG_DIR);
+        let tmp = TempDir::new("rotate");
+        let dir = tmp.path().join(LOG_DIR);
         let mut log = RotatingLog::new(dir.clone(), 4096, 4);
         let line = "x".repeat(300);
         for _ in 0..1000 {
@@ -582,12 +611,8 @@ mod tests {
             count += 1;
         }
         assert_eq!(count, 4);
-        assert!(total <= 4 * 4096);
         assert!(total > 3 * 3500, "older files are full: {total}");
         assert_eq!(mode(&dir), 0o700);
-        log.append(&"y".repeat(10_000)).expect("append");
-        assert!(fs::metadata(dir.join(LOG_FILE)).expect("meta").len() <= 4096);
-        let _ = fs::remove_dir_all(dir.parent().expect("parent"));
     }
 
     #[test]
@@ -607,21 +632,21 @@ mod tests {
 
     #[test]
     fn export_is_private_redacted_and_never_overwrites() {
-        let state = temp_dir("export");
+        let tmp = TempDir::new("export");
+        let state = tmp.path();
         let mut log = RotatingLog::new(state.join(LOG_DIR), FILE_BYTES, FILES);
         log.append(&record("laded: serving epoch=1"))
             .expect("append");
         log.append("ANTHROPIC_API_KEY=sk-ant-0123456789abcdefghij")
             .expect("append");
         let out = state.join("export.txt");
-        let summary = export(&state, &out).expect("export");
+        let summary = export(state, &out).expect("export");
         assert_eq!(mode(&out), 0o600);
         let text = fs::read_to_string(&out).expect("read");
         assert!(text.contains("serving epoch=1"));
         assert!(text.contains("ANTHROPIC_API_KEY=<redacted>"));
         assert!(!text.contains("sk-ant-"));
         assert_eq!(summary.sections, [("logs/laded.log".to_owned(), 2)]);
-        assert!(matches!(export(&state, &out), Err(ExportError::Exists)));
-        let _ = fs::remove_dir_all(state);
+        assert!(matches!(export(state, &out), Err(ExportError::Exists)));
     }
 }

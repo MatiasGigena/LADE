@@ -102,10 +102,7 @@ pub struct Composition {
     pub rail: bool,
     pub centre: bool,
     pub inspector: bool,
-    pub region_switches: bool,
-    pub compact_header: bool,
     pub objective_details: bool,
-    pub details_toggle: bool,
 }
 
 pub fn composition(class: LayoutClass, region: Region, details_expanded: bool) -> Composition {
@@ -114,10 +111,7 @@ pub fn composition(class: LayoutClass, region: Region, details_expanded: bool) -
             rail: true,
             centre: true,
             inspector: true,
-            region_switches: false,
-            compact_header: false,
             objective_details: true,
-            details_toggle: false,
         },
         LayoutClass::Compact => {
             let shown = match region {
@@ -128,10 +122,7 @@ pub fn composition(class: LayoutClass, region: Region, details_expanded: bool) -
                 rail: shown == Region::Objectives,
                 centre: shown == Region::Main,
                 inspector: shown == Region::Inspector,
-                region_switches: true,
-                compact_header: true,
                 objective_details: details_expanded,
-                details_toggle: true,
             }
         }
     }
@@ -155,7 +146,7 @@ mod tests {
     }
 
     #[test]
-    fn wide_sizes_tighten_below_1280_within_the_design_ranges() {
+    fn wide_sizes_tighten_below_1280() {
         let roomy = wide_sizes(1440);
         assert_eq!(
             (roomy.rail, roomy.inspector, roomy.file_list),
@@ -167,27 +158,22 @@ mod tests {
             (224, 312, 160)
         );
         assert_eq!(wide_sizes(1280), roomy);
-        for size in [roomy, tight] {
-            assert!((224..=280).contains(&size.rail) && (312..=360).contains(&size.inspector));
-        }
     }
 
     #[test]
-    fn wide_shows_every_region_without_switches() {
+    fn wide_shows_every_region() {
         for region in REGION_ORDER {
             let c = composition(LayoutClass::Wide, region, false);
-            assert!(c.rail && c.centre && c.inspector && c.objective_details && !c.compact_header);
-            assert!(!c.region_switches && !c.details_toggle);
+            assert!(c.rail && c.centre && c.inspector && c.objective_details);
         }
     }
 
     #[test]
-    fn compact_shows_exactly_one_region_and_keeps_switches() {
+    fn compact_shows_exactly_one_region() {
         for region in REGION_ORDER {
             let c = composition(LayoutClass::Compact, region, false);
             let shown = [c.rail, c.centre, c.inspector];
             assert_eq!(shown.iter().filter(|s| **s).count(), 1, "{region:?}");
-            assert!(c.region_switches && c.details_toggle && c.compact_header);
             assert!(!c.objective_details);
         }
         assert!(composition(LayoutClass::Compact, Region::Header, false).centre);

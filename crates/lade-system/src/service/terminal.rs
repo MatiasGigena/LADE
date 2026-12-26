@@ -9,7 +9,6 @@ use lade_protocol::client::{
 };
 use lade_protocol::types::{Counter, Id};
 
-use crate::adapters::sandbox::TERMINAL_LIMITS;
 use crate::supervision::terminal::{MAX_COLS, MAX_ROWS, Terminal, TerminalExit, TerminalRequest};
 
 use super::convert::{conflict, invalid, limit_reached, not_found, parse_uuid, wire_id};
@@ -164,7 +163,6 @@ impl Service {
             cols,
             rows,
             run_dir: self.paths.run.clone(),
-            limits: TERMINAL_LIMITS,
             cgroups: self.cgroups.clone(),
         };
         Ok((oid, move |ctx| Completed::TerminalOpen {
@@ -368,6 +366,24 @@ impl Service {
         }
     }
 
+    fn emit_output(&mut self, id: &str, data: String, dropped: u64) {
+        let Some(term) = self.terminals.open.get_mut(id) else {
+            return;
+        };
+        let Ok(terminal_id) = Id::parse(id.to_owned()) else {
+            return;
+        };
+        term.seq += 1;
+        let output = TerminalOutput {
+            objective_id: wire_id(term.oid.uuid()),
+            terminal_id,
+            seq: Counter::new(term.seq),
+            data,
+            dropped_bytes: Counter::new(dropped),
+        };
+        self.emit(Event::TerminalOutput(output));
+    }
+
     pub(crate) fn pump_terminals(&mut self) {
         let ids: Vec<String> = self.terminals.open.keys().cloned().collect();
         for id in ids {
@@ -379,27 +395,21 @@ impl Service {
                     break;
                 }
                 let drained = term.handle.drain(EVENT_BYTES);
-                let finished = term.handle.exit().is_some() && !term.handle.pending();
-                let data = decode_chunk(&mut term.tail, &drained.bytes, finished);
-                term.seq += 1;
-                let (oid, seq) = (term.oid, term.seq);
-                let Ok(terminal_id) = Id::parse(id.clone()) else {
-                    break;
-                };
-                self.emit(Event::TerminalOutput(TerminalOutput {
-                    objective_id: wire_id(oid.uuid()),
-                    terminal_id,
-                    seq: Counter::new(seq),
-                    data,
-                    dropped_bytes: Counter::new(drained.dropped),
-                }));
+                let data = decode_chunk(&mut term.tail, &drained.bytes, false);
+                self.emit_output(&id, data, drained.dropped);
             }
             let finished = self
                 .terminals
                 .open
-                .get(&id)
-                .and_then(|t| t.handle.finished().map(|exit| (t.oid, exit)));
-            if let Some((oid, exit)) = finished {
+                .get_mut(&id)
+                .and_then(|t| t.handle.finished().map(|exit| (t, exit)));
+            if let Some((term, exit)) = finished {
+                let oid = term.oid;
+                // Only now is it certain that the rest of a split character never comes.
+                let rest = decode_chunk(&mut term.tail, &[], true);
+                if !rest.is_empty() {
+                    self.emit_output(&id, rest, 0);
+                }
                 self.terminals.open.remove(&id);
                 self.emit_closed(oid, &id, TerminalCloseReason::Exited, Some(exit));
             }

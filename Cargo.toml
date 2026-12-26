@@ -24,8 +24,15 @@ sourceview5 = { version = "=0.11.2", default-features = false, features = ["v5_1
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
-[profile.dev]
-debug = 0
+[workspace.lints.clippy]
+case_sensitive_file_extension_comparisons = "warn"
+cast_precision_loss = "warn"
+expect_used = "warn"
+multiple_crate_versions = "warn"
+panic = "warn"
+struct_excessive_bools = "warn"
+too_many_lines = "warn"
+unwrap_used = "warn"
 
-[profile.test]
+[profile.dev]
 debug = 0

@@ -10,6 +10,7 @@ mod adapters_support;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use adapters_support::TempDir;
@@ -247,6 +248,25 @@ fn delegated_subtree_gets_a_service_leaf_and_limited_objective_cgroups() {
 }
 
 #[test]
+fn an_objective_cgroup_left_without_limits_is_limited_before_it_is_reused() {
+    let (_tmp, own) = fake_mount("cpu memory pids\n");
+    let limits = CgroupLimits {
+        memory_max: Some(64 << 20),
+        pids_max: Some(32),
+        cpu_max: None,
+    };
+    let cgroups = SandboxCgroups::prepare(&own, limits, 4242).unwrap();
+    let group = cgroups.root().join(OBJECTIVE);
+    let blocked = group.join("pids.max");
+    fs::create_dir_all(&blocked).unwrap();
+    assert!(cgroups.leaf(OBJECTIVE, "worker-1").is_err());
+    assert!(!group.join("worker-1").exists());
+    fs::remove_dir(&blocked).unwrap();
+    let _leaf = cgroups.leaf(OBJECTIVE, "worker-2").unwrap();
+    assert_eq!(fs::read_to_string(blocked).unwrap(), "32");
+}
+
+#[test]
 fn missing_controllers_fall_back_with_their_names() {
     let (_tmp, own) = fake_mount("cpu io\n");
     let error = SandboxCgroups::prepare(&own, OBJECTIVE_CGROUP_LIMITS, 1).unwrap_err();
@@ -312,6 +332,7 @@ fn delegated_cgroup_contains_and_limits_a_sandbox() {
         spec.command(&tools).unwrap(),
         Duration::from_secs(30),
         64 << 10,
+        &AtomicBool::new(false),
         |pid| {
             lade_system::supervision::sweep::place_sandbox(pid, &leaf, || {
                 lade_system::supervision::sweep::PidRecord::of(pid).is_none()

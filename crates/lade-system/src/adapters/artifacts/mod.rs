@@ -5,73 +5,14 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use lade_core::domain::inspection::ArtifactDigest;
 use sha2::{Digest as _, Sha256};
 
-use crate::support::fs::ensure_private_dir;
-use crate::support::hex;
+use crate::support::fs::{RemoveOnDrop, ensure_private_dir};
+use crate::support::{hex, sha256_reader};
 
 pub const MAX_ARTIFACT_PAGE: usize = 1 << 20;
 const CHUNK: usize = 64 << 10;
-
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct ArtifactDigest([u8; 32]);
-
-impl ArtifactDigest {
-    #[must_use]
-    pub fn of(bytes: &[u8]) -> Self {
-        Self::from_hasher(Sha256::new_with_prefix(bytes))
-    }
-
-    fn from_hasher(hasher: Sha256) -> Self {
-        let mut digest = [0u8; 32];
-        digest.copy_from_slice(&hasher.finalize());
-        Self(digest)
-    }
-
-    /// Parses a lowercase hex SHA-256 digest.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ArtifactError::InvalidDigest`] when `hex` is not 64 lowercase hex digits.
-    pub fn parse(hex: &str) -> Result<Self, ArtifactError> {
-        let bytes = hex.as_bytes();
-        if bytes.len() != 64 {
-            return Err(ArtifactError::InvalidDigest);
-        }
-        let nibble = |c: u8| match c {
-            b'0'..=b'9' => Ok(c - b'0'),
-            b'a'..=b'f' => Ok(c - b'a' + 10),
-            _ => Err(ArtifactError::InvalidDigest),
-        };
-        let mut digest = [0u8; 32];
-        for (i, [high, low]) in bytes.as_chunks::<2>().0.iter().enumerate() {
-            digest[i] = (nibble(*high)? << 4) | nibble(*low)?;
-        }
-        Ok(Self(digest))
-    }
-
-    #[must_use]
-    pub fn as_bytes(&self) -> &[u8; 32] {
-        &self.0
-    }
-
-    #[must_use]
-    pub fn to_hex(&self) -> String {
-        hex(&self.0)
-    }
-}
-
-impl fmt::Display for ArtifactDigest {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.to_hex())
-    }
-}
-
-impl fmt::Debug for ArtifactDigest {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "sha256:{}", self.to_hex())
-    }
-}
 
 #[derive(Debug)]
 pub enum ArtifactError {
@@ -80,12 +21,7 @@ pub enum ArtifactError {
         kind: io::ErrorKind,
     },
     NotFound,
-    InvalidDigest,
     Corrupt,
-    TooLarge {
-        size: u64,
-        limit: u64,
-    },
 }
 
 impl ArtifactError {
@@ -94,9 +30,7 @@ impl ArtifactError {
         match self {
             Self::Io { .. } => "artifact_io",
             Self::NotFound => "artifact_not_found",
-            Self::InvalidDigest => "invalid_digest",
             Self::Corrupt => "artifact_corrupt",
-            Self::TooLarge { .. } => "artifact_too_large",
         }
     }
 }
@@ -104,7 +38,7 @@ impl ArtifactError {
 impl fmt::Display for ArtifactError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Io { stage, .. } => write!(f, "{} ({stage})", self.code()),
+            Self::Io { stage, kind } => write!(f, "{} ({stage}): {kind}", self.code()),
             _ => f.write_str(self.code()),
         }
     }
@@ -209,7 +143,7 @@ impl ArtifactStore {
 
     #[must_use]
     pub fn path_of(&self, digest: &ArtifactDigest) -> PathBuf {
-        let hex = digest.to_hex();
+        let hex = digest.hex();
         self.objects.join(&hex[..2]).join(&hex[2..])
     }
 
@@ -248,7 +182,7 @@ impl ArtifactStore {
             .mode(0o600)
             .open(&tmp_path)
             .map_err(io_err("create_tmp"))?;
-        let _cleanup = RemoveOnDrop(&tmp_path);
+        let _cleanup = RemoveOnDrop(vec![tmp_path.clone()]);
         let mut hasher = Sha256::new();
         let mut buf = vec![0u8; CHUNK];
         loop {
@@ -265,7 +199,7 @@ impl ArtifactStore {
         }
         self.io.sync_file(&file).map_err(io_err("sync_file"))?;
         drop(file);
-        let digest = ArtifactDigest::from_hasher(hasher);
+        let digest = digest_of(hasher);
         let dest = self.path_of(&digest);
         let shard = dest.parent().unwrap_or(&self.objects);
         match DirBuilder::new().mode(0o700).create(shard) {
@@ -329,36 +263,6 @@ impl ArtifactStore {
         })
     }
 
-    /// The whole artifact, checked against its digest when `verify` is set.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ArtifactError::TooLarge`] when it is bigger than `max_bytes`,
-    /// [`ArtifactError::Corrupt`] when verification fails, [`ArtifactError::NotFound`] when it is not
-    /// stored, or [`ArtifactError::Io`] when it cannot be read.
-    pub fn read_all(
-        &self,
-        digest: &ArtifactDigest,
-        max_bytes: u64,
-        verify: bool,
-    ) -> Result<Vec<u8>, ArtifactError> {
-        let (file, total) = self.open_artifact(digest)?;
-        if total > max_bytes {
-            return Err(ArtifactError::TooLarge {
-                size: total,
-                limit: max_bytes,
-            });
-        }
-        let mut data = Vec::new();
-        file.take(max_bytes)
-            .read_to_end(&mut data)
-            .map_err(io_err("read"))?;
-        if verify && ArtifactDigest::of(&data) != *digest {
-            return Err(ArtifactError::Corrupt);
-        }
-        Ok(data)
-    }
-
     /// Whether the stored artifact still hashes to `digest`.
     ///
     /// # Errors
@@ -366,25 +270,16 @@ impl ArtifactStore {
     /// Returns [`ArtifactError::NotFound`] when it is not stored, or [`ArtifactError::Io`] when it
     /// cannot be read.
     pub fn verify(&self, digest: &ArtifactDigest) -> Result<bool, ArtifactError> {
-        let (mut file, _) = self.open_artifact(digest)?;
-        let mut hasher = Sha256::new();
-        let mut buf = vec![0u8; CHUNK];
-        loop {
-            match file.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => hasher.update(&buf[..n]),
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                Err(e) => return Err(io_err("read")(e)),
-            }
-        }
-        Ok(ArtifactDigest::from_hasher(hasher) == *digest)
+        let (file, _) = self.open_artifact(digest)?;
+        let hasher = sha256_reader(file).map_err(io_err("read"))?;
+        Ok(digest_of(hasher) == *digest)
     }
 }
 
-struct RemoveOnDrop<'a>(&'a Path);
-
-impl Drop for RemoveOnDrop<'_> {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(self.0);
-    }
+#[expect(
+    clippy::expect_used,
+    reason = "a SHA-256 hash is always 64 lowercase hex digits"
+)]
+fn digest_of(hasher: Sha256) -> ArtifactDigest {
+    ArtifactDigest::parse(&hex(&hasher.finalize())).expect("a SHA-256 hash is a valid digest")
 }

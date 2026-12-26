@@ -1,6 +1,6 @@
 use super::*;
+use crate::domain::review::VerificationEnd;
 use crate::domain::review::fixtures::{approve_cmd, approved, check, frozen, verify};
-use crate::domain::review::{CandidateStatus, VerificationEnd};
 use crate::testing::{approval_id, candidate_id, git, ts, verification_id};
 
 #[test]
@@ -318,7 +318,7 @@ fn a_blank_override_is_not_recorded_when_checks_passed() {
 #[test]
 fn invalidating_without_a_valid_approval_changes_nothing() {
     let (mut objective, mut review, target) = frozen();
-    let revision = objective.revision();
+    let revision = objective.record().revision;
     assert_eq!(
         review.invalidate_approval(&mut objective, InvalidationReason::ServiceRestart, ts(20)),
         Ok(false)
@@ -327,7 +327,7 @@ fn invalidating_without_a_valid_approval_changes_nothing() {
         review.observe_target(&mut objective, &git(2), ts(20)),
         Ok(true)
     );
-    assert_eq!(objective.revision(), revision);
+    assert_eq!(objective.record().revision, revision);
     assert_eq!(objective.lifecycle(), Lifecycle::Frozen);
     assert!(!review.target_stale(&target));
 }
@@ -359,33 +359,62 @@ fn a_plan_that_no_longer_matches_the_approval_cannot_complete() {
 }
 
 #[test]
-fn approval_names_the_current_candidate_only() {
-    let (mut objective, mut review, target) = frozen();
+fn a_landed_integration_completes_unless_the_review_moved_on() {
+    for reason in [
+        InvalidationReason::ServiceRestart,
+        InvalidationReason::TargetMoved,
+    ] {
+        let (mut objective, mut review, target) = approved();
+        let plan = review
+            .check_integration(&objective, approval_id(1), &target)
+            .expect("plan");
+        review
+            .invalidate_approval(&mut objective, reason, ts(20))
+            .expect("invalidate");
+        assert_eq!(
+            review.complete_landed_integration(&mut objective, &plan, ts(30)),
+            Ok(())
+        );
+        assert_eq!(objective.lifecycle(), Lifecycle::Integrated);
+        assert_eq!(review.approvals()[0].state, ApprovalState::Consumed);
+    }
+
+    let (mut objective, mut review, target) = approved();
+    let plan = review
+        .check_integration(&objective, approval_id(1), &target)
+        .expect("plan");
     review
-        .start_verification(&objective, check(1, &["make"]), ts(11))
-        .expect("start");
+        .return_for_revision(&mut objective, candidate_id(1), ts(20))
+        .expect("return");
+    assert!(matches!(
+        review.complete_landed_integration(&mut objective, &plan, ts(30)),
+        Err(DomainError::InvalidLifecycle(_))
+    ));
+    assert_eq!(objective.lifecycle(), Lifecycle::Active);
+}
+
+#[test]
+fn a_newer_approval_does_not_outlive_a_landed_integration() {
+    let (mut objective, mut review, target) = approved();
+    let plan = review
+        .check_integration(&objective, approval_id(1), &target)
+        .expect("plan");
     review
-        .finish_verification(
-            verification_id(1),
-            VerificationEnd::Exited { code: 0 },
-            None,
-            false,
-            ts(12),
-        )
-        .expect("finish");
-    review
-        .invalidate_candidate(&mut objective, ts(13))
+        .invalidate_approval(&mut objective, InvalidationReason::ServiceRestart, ts(20))
         .expect("invalidate");
-    assert_eq!(review.candidates()[0].status, CandidateStatus::Invalidated);
-    assert_eq!(
-        review.approve(
+    review
+        .approve(
             &mut objective,
-            approve_cmd(1, 1, &target, None),
+            approve_cmd(2, 1, &target, Some("again")),
             &target,
-            ts(14)
-        ),
-        Err(DomainError::StaleCandidate)
-    );
+            ts(21),
+        )
+        .expect("approve again");
+    review
+        .complete_landed_integration(&mut objective, &plan, ts(30))
+        .expect("complete");
+    assert_eq!(objective.lifecycle(), Lifecycle::Integrated);
+    assert!(review.valid_approval().is_none());
 }
 
 #[test]

@@ -46,8 +46,9 @@ async function catalog(modelsPath: string | null, scratch: string): Promise<Cata
 
 const output = process.argv[2];
 
-if (output !== undefined) {
-  const models = process.argv[3];
-  const scratch = output.slice(0, Math.max(0, output.lastIndexOf("/"))) || ".";
-  writeFileSync(output, JSON.stringify(await catalog(models ?? null, scratch)), { mode: 0o600 });
-}
+if (output === undefined) throw new Error("usage: catalog.ts <out.json> [<models.json>]");
+
+const models = process.argv[3];
+const scratch = output.slice(0, Math.max(0, output.lastIndexOf("/"))) || ".";
+
+writeFileSync(output, JSON.stringify(await catalog(models ?? null, scratch)), { mode: 0o600 });

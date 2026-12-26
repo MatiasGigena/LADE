@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use lade_core::domain::execution::ExecutionGeneration;
+use lade_core::domain::execution::ExecutionState;
 use lade_core::domain::ids::ObjectiveId;
 use lade_protocol::client::{NoticeCode, NoticeLevel};
 
@@ -88,7 +88,10 @@ impl Service {
             return;
         };
         let execution = st.row.objective.execution();
-        if execution.generation().value() != generation || !execution.state().is_live() {
+        if execution.generation().value() != generation
+            || !execution.state().is_live()
+            || execution.state() == &ExecutionState::Stopping
+        {
             return;
         }
         let reason = format!(
@@ -96,12 +99,8 @@ impl Service {
             human_bytes(bytes),
             human_bytes(self.storage.writable_limit)
         );
-        let failed = st.row.objective.observe_failure(
-            ExecutionGeneration::new(generation),
-            &reason,
-            ts_now(),
-        );
-        if Self::applied("the storage limit", oid, failed).is_none() {
+        let stopping = st.row.objective.request_stop(ts_now());
+        if Self::applied("the storage limit", oid, stopping).is_none() {
             return;
         }
         let recorded = self.commit_obj(None, None, st);
@@ -109,12 +108,8 @@ impl Service {
             return;
         }
         eprintln!("laded: writable storage limit reached objective={oid} bytes={bytes}");
-        if let Some(mut control) = self.rt(oid).control.take() {
-            self.spawn(move || {
-                control.terminate();
-                Completed::Done
-            });
-        }
+        self.rt(oid).limit_reason = Some(reason.clone());
+        self.stop_worker(oid);
         self.notice(NoticeLevel::Error, NoticeCode::LimitReached, &reason);
         self.system_item(
             oid,
@@ -125,6 +120,5 @@ impl Service {
             true,
         );
         self.emit_objective(oid);
-        self.continue_freeze(oid);
     }
 }

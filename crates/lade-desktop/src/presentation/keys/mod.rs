@@ -227,11 +227,6 @@ impl Keymap {
         self.accel(action).label()
     }
 
-    #[cfg(test)]
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-
     pub fn propose(entries: &[(AppAction, String)]) -> Result<Self, Vec<String>> {
         let mut errors = Vec::new();
         let mut parsed: Vec<(AppAction, Accel)> = Vec::new();

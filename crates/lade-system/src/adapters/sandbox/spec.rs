@@ -9,7 +9,9 @@ use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::{Limits, SANDBOX_TMP_BYTES, SandboxCommand, SandboxError, SandboxTools, seccomp};
+use super::{
+    Limits, SANDBOX_TMP_BYTES, SandboxCommand, SandboxError, SandboxTools, first_file, seccomp,
+};
 
 pub(super) const SYSTEM_DIRS: &[&str] = &["/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32"];
 pub(super) const SYSTEM_FILES: &[&str] = &[
@@ -62,11 +64,7 @@ impl SandboxSpec {
             return Err(SandboxError::InvalidSpec { what: "chdir" });
         }
         let first = |candidates: &[&str], tool| {
-            candidates
-                .iter()
-                .map(PathBuf::from)
-                .find(|path| path.is_file())
-                .ok_or(SandboxError::ToolMissing { tool })
+            first_file(candidates).ok_or(SandboxError::ToolMissing { tool })
         };
         let env_program = first(ENV_PROGRAMS, "env")?;
         let shell_program = first(SHELL_PROGRAMS, "bash")?;
@@ -142,8 +140,8 @@ impl SandboxSpec {
         self
     }
 
-    /// Tags the sandbox with an environment marker that the startup sweep finds it by; the
-    /// marker is unset inside the sandbox.
+    /// Tags the sandbox's command line with `--unsetenv <marker>`. No such variable is ever set: the
+    /// startup sweep finds the sandbox by this argument in `/proc/<pid>/cmdline`.
     ///
     /// # Errors
     ///
@@ -178,11 +176,6 @@ impl SandboxSpec {
             return Err(SandboxError::InvalidSpec { what: "env" });
         }
         Ok(())
-    }
-
-    #[must_use]
-    pub fn limits(&self) -> Limits {
-        self.limits
     }
 
     fn bwrap_args(&self, seccomp: i32, gate: i32) -> Vec<OsString> {

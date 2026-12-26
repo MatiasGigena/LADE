@@ -5,7 +5,6 @@
     reason = "test code fails loudly on broken fixtures"
 )]
 
-#[path = "adapters_support/mod.rs"]
 mod adapters_support;
 
 use std::fs;
@@ -51,15 +50,21 @@ fn has_logged_serving(log: &Path, pid: u32) -> bool {
     })
 }
 
+/// [`serve_with`] the environment of the test process.
+fn serve(state: &Path, run_dir: &Path, home: &Path) -> Child {
+    serve_with(state, run_dir, home, &[])
+}
+
 /// Starts `laded` and waits for its "serving" log record, the last thing startup writes: the
 /// control socket appears before the line is printed, and stderr gets the line before the log.
-fn serve(state: &Path, run_dir: &Path, home: &Path) -> Child {
+fn serve_with(state: &Path, run_dir: &Path, home: &Path, env: &[(&str, &str)]) -> Child {
     let mut child = laded()
         .args(["serve", "--state-dir"])
         .arg(state)
         .arg("--runtime-dir")
         .arg(run_dir)
         .env("HOME", home)
+        .envs(env.iter().copied())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -176,6 +181,33 @@ fn serve_keeps_private_redacted_logs_and_export_is_private() {
     );
 }
 
+#[test]
+fn an_unusable_worker_configuration_is_logged_with_its_reason() {
+    for (name, value, reason) in [
+        (
+            "LADE_NODE",
+            "node",
+            "LADE_NODE must be an absolute path to the node runtime",
+        ),
+        (
+            "HTTPS_PROXY",
+            "socks5://user:hidden@proxy.example:1080",
+            "HTTPS_PROXY is not a proxy LADE can use",
+        ),
+    ] {
+        let root = TempDir::new("laded-launcher");
+        let child = serve_with(
+            &root.path().join("state"),
+            &root.path().join("run"),
+            root.path(),
+            &[(name, value)],
+        );
+        let stderr = stop(child);
+        assert!(stderr.contains(reason), "{stderr}");
+        assert!(!stderr.contains("hidden"), "{stderr}");
+    }
+}
+
 fn info(state: &Path) -> String {
     let output = run(&[
         "store",
@@ -227,7 +259,6 @@ fn rollback_restore_after_the_real_migrations_lets_a_schema_1_store_start() {
     add_workspace(&db, AFTER);
     let text = info(&state);
     let latest = lade_system::storage::SCHEMA_VERSION;
-    const { assert!(lade_system::storage::SCHEMA_VERSION >= 3) };
     assert!(
         text.contains(&format!("supported_schema={latest}\n")),
         "{text}"
@@ -311,9 +342,44 @@ fn rollback_restore_after_the_real_migrations_lets_a_schema_1_store_start() {
 }
 
 #[test]
+fn an_interrupted_restore_leaves_the_current_database_in_place() {
+    let root = TempDir::new("laded-restore-kill");
+    let state = root.path().join("state");
+    private_dir(&state);
+    let db = state.join(backup::DATABASE);
+    drop(Store::open_as_schema(&db, 1).expect("schema-1 store"));
+    drop(Store::open(&db).expect("current store"));
+    add_workspace(&db, AFTER);
+
+    let killed = laded()
+        .args(["store", "restore", "--schema", "1", "--state-dir"])
+        .arg(&state)
+        .env("LADE_FAULT_POINT", "restore.kept")
+        .output()
+        .expect("run laded");
+    assert!(!killed.status.success(), "{killed:?}");
+    let latest = lade_system::storage::SCHEMA_VERSION;
+    assert!(info(&state).contains(&format!("database_schema={latest}\n")));
+    let count: i64 = rusqlite::Connection::open(&db)
+        .expect("open")
+        .query_row(
+            "SELECT COUNT(*) FROM workspaces WHERE id = ?1",
+            [AFTER],
+            |row| row.get(0),
+        )
+        .expect("count");
+    assert_eq!(count, 1);
+
+    let restored = restore(&state, "1");
+    assert!(restored.status.success(), "{restored:?}");
+    assert!(info(&state).contains("database_schema=1\n"));
+}
+
+#[test]
 fn maintenance_commands_reject_bad_usage() {
     for args in [
         &["store"][..],
+        &[],
         &["store", "restore"],
         &["store", "restore", "--schema", "x"],
         &["store", "info", "--bogus", "1"],

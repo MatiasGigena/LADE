@@ -2,14 +2,13 @@ use std::fs;
 use std::io::{self, Write};
 use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
 use std::path::Path;
-use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use rustix::process::{Pid, Signal};
 use sha2::{Digest, Sha256};
 
-use crate::adapters::sandbox::{CgroupLeaf, find_program};
+use crate::adapters::sandbox::CgroupLeaf;
 use crate::support::hex;
 
 /// How often namespace-init discovery re-reads `/proc` for the sandbox's first child. Linux
@@ -31,7 +30,7 @@ pub struct PidRecord {
 impl PidRecord {
     #[must_use]
     pub fn of(pid: u32) -> Option<Self> {
-        let (state, start_time) = proc_stat(pid)?;
+        let (state, _, start_time) = proc_stat(pid)?;
         (state != 'Z' && state != 'X').then_some(Self { pid, start_time })
     }
 
@@ -41,19 +40,15 @@ impl PidRecord {
     }
 }
 
-fn proc_stat(pid: u32) -> Option<(char, u64)> {
+/// The state, parent pid and start time of `pid`.
+fn proc_stat(pid: u32) -> Option<(char, u32, u64)> {
     let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     let rest = &stat[stat.rfind(')')? + 1..];
     let mut fields = rest.split_ascii_whitespace();
     let state = fields.next()?.chars().next()?;
-    let start_time = fields.nth(18)?.parse().ok()?;
-    Some((state, start_time))
-}
-
-pub(crate) fn parent_pid(pid: u32) -> Option<u32> {
-    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    let rest = &stat[stat.rfind(')')? + 1..];
-    rest.split_ascii_whitespace().nth(1)?.parse().ok()
+    let parent = fields.next()?.parse().ok()?;
+    let start_time = fields.nth(17)?.parse().ok()?;
+    Some((state, parent, start_time))
 }
 
 pub(crate) fn children_of(pid: u32) -> Vec<u32> {
@@ -63,7 +58,7 @@ pub(crate) fn children_of(pid: u32) -> Vec<u32> {
     entries
         .flatten()
         .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
-        .filter(|child| parent_pid(*child) == Some(pid))
+        .filter(|child| proc_stat(*child).is_some_and(|(_, parent, _)| parent == pid))
         .collect()
 }
 
@@ -175,20 +170,14 @@ pub fn read_pidfile(path: &Path) -> io::Result<Vec<PidRecord>> {
 }
 
 pub(crate) fn kill_record(record: &PidRecord) -> bool {
-    if !record.is_alive() {
-        return false;
-    }
-    let Some(kill) = find_program("kill") else {
-        return false;
-    };
-    Command::new(kill)
-        .env_clear()
-        .args(["-s", "KILL", "--", &record.pid.to_string()])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
+    record.is_alive() && sigkill(record.pid)
+}
+
+fn sigkill(pid: u32) -> bool {
+    i32::try_from(pid)
+        .ok()
+        .and_then(Pid::from_raw)
+        .is_some_and(|pid| rustix::process::kill_process(pid, Signal::KILL).is_ok())
 }
 
 #[must_use]
@@ -225,11 +214,7 @@ pub fn kill_marked(marker: &str) -> Vec<u32> {
             return killed;
         }
         for pid in found {
-            let target = i32::try_from(pid).ok().and_then(Pid::from_raw);
-            if let Some(target) = target
-                && rustix::process::kill_process(target, Signal::KILL).is_ok()
-                && !killed.contains(&pid)
-            {
+            if sigkill(pid) && !killed.contains(&pid) {
                 killed.push(pid);
             }
         }
@@ -242,18 +227,17 @@ pub struct SweepReport {
     pub killed: Vec<u32>,
     pub skipped: Vec<u32>,
     pub removed_pidfiles: usize,
-    pub removed_sockets: usize,
 }
 
 /// Kills the sandboxes a previous service left behind (found by marker and by pidfile)
-/// and removes their pidfiles and gateway sockets.
+/// and removes their pidfiles.
 ///
 /// # Errors
 ///
 /// Returns the operating system's error when `run_dir` exists but cannot be listed.
 #[expect(
     clippy::case_sensitive_file_extension_comparisons,
-    reason = "the pidfile and socket names are the exact names this service writes"
+    reason = "the pidfile names are the exact names this service writes"
 )]
 pub fn sweep_stale(run_dir: &Path) -> io::Result<SweepReport> {
     let mut report = SweepReport::default();
@@ -263,21 +247,16 @@ pub fn sweep_stale(run_dir: &Path) -> io::Result<SweepReport> {
         Err(e) => return Err(e),
     };
     let mut pidfiles = Vec::new();
-    let mut sockets = Vec::new();
     for entry in entries.flatten() {
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
         let recorded = name.starts_with("worker-") || name.starts_with("terminal-");
         if recorded && (name.ends_with(".pid") || name.ends_with(".pid.tmp")) {
             pidfiles.push(entry.path());
-        } else if name.starts_with("gw-") && name.ends_with(".sock") {
-            sockets.push(entry.path());
         }
     }
     let mut killed = Vec::new();
-    for pid in kill_marked(&sandbox_marker(run_dir)) {
-        report.killed.push(pid);
-    }
+    report.killed = kill_marked(&sandbox_marker(run_dir));
     for path in &pidfiles {
         for record in read_pidfile(path).unwrap_or_default().iter().rev() {
             if kill_record(record) {
@@ -295,11 +274,6 @@ pub fn sweep_stale(run_dir: &Path) -> io::Result<SweepReport> {
     for path in pidfiles {
         if fs::remove_file(path).is_ok() {
             report.removed_pidfiles += 1;
-        }
-    }
-    for path in sockets {
-        if fs::remove_file(path).is_ok() {
-            report.removed_sockets += 1;
         }
     }
     Ok(report)

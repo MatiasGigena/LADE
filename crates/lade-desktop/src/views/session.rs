@@ -9,8 +9,10 @@ use gtk::gio;
 use gtk::prelude::*;
 use gtk4 as gtk;
 
+use super::dialogs;
 use super::widgets::{
-    self, Dialog, MessageKind, field, hbox, label, set_accessible_label, set_focus_key, space, vbox,
+    self, Dialog, LimitedInput, MessageKind, field, hbox, label, set_accessible_label,
+    set_focus_key, space, vbox,
 };
 use crate::presentation::controller::{Controller, SessionUse};
 use crate::presentation::state::agent_session::{
@@ -18,17 +20,13 @@ use crate::presentation::state::agent_session::{
     ProviderStatus, Readiness, ResourceKind, ResourceState, SessionState, SessionTree,
     ThinkingLevel, TreeEntryKind, TreeNode, UiAnswer, UiDialog, UiPrompt,
 };
-use crate::presentation::state::model::{ActionAvailability, ObjectiveDetail};
+use crate::presentation::state::model::{
+    ActionAvailability, ActionSurface, NoticeScope, ObjectiveDetail, ObjectiveId,
+};
+use crate::presentation::text::bound::DIALOG_ANSWER_LIMIT;
 
-const TREE_ROWS: usize = 60;
 /// About nine entries; a longer tree scrolls, with its actions in view below it.
 const TREE_HEIGHT: i32 = 264;
-
-fn section(title: &str) -> gtk::Box {
-    let section = vbox(space::GROUP);
-    section.append(&widgets::section_title(title));
-    section
-}
 
 fn picker_field(title: &str, control: &impl IsA<gtk::Widget>) -> gtk::Box {
     let field = vbox(space::TIGHT);
@@ -41,23 +39,28 @@ fn import_profile_dialog(opener: &gtk::Button, controller: &Rc<Controller>) {
     let Some(window) = opener.root().and_downcast::<gtk::Window>() else {
         return;
     };
-    let dialog = gtk::FileDialog::builder()
-        .title("Choose a pi agent directory (for example ~/.pi/agent)")
-        .accept_label("Import a copy")
-        .modal(true)
-        .build();
-    let controller = controller.clone();
-    dialog.select_folder(Some(&window), None::<&gio::Cancellable>, move |result| {
-        if let Ok(Some(path)) = result.map(|f| f.path()) {
-            controller.import_profile(path);
-        }
-    });
+    dialogs::pick_folder(
+        &window,
+        controller,
+        "Choose a pi agent directory (for example ~/.pi/agent)",
+        "Import a copy",
+        NoticeScope::General,
+        Controller::import_profile,
+    );
 }
 
-const IMPORT_PROFILE: &str = "Import a pi profile…";
-const IMPORT_PROFILE_TOOLTIP: &str = "Copies AGENTS.md, skills, prompts, extensions and a valid models.json; the source is never changed";
+fn import_profile_button(controller: &Rc<Controller>) -> gtk::Button {
+    let import = widgets::button("Import a pi profile…", &[]);
+    import.set_tooltip_text(Some(
+        "Copies AGENTS.md, skills, prompts, extensions and a valid models.json; the source is \
+         never changed",
+    ));
+    let c = controller.clone();
+    import.connect_clicked(move |b| import_profile_dialog(b, &c));
+    import
+}
 
-fn select(dropdown: &gtk::DropDown, index: Option<usize>) {
+pub(super) fn select(dropdown: &gtk::DropDown, index: Option<usize>) {
     if let Some(index) = index.and_then(|i| u32::try_from(i).ok()) {
         dropdown.set_selected(index);
     }
@@ -79,11 +82,7 @@ fn no_providers(controller: &Rc<Controller>, error: Option<&str>) -> gtk::Box {
     let c = controller.clone();
     retry.connect_clicked(move |_| c.load_models(None));
     actions.append(&retry);
-    let import = widgets::button(IMPORT_PROFILE, &[]);
-    import.set_tooltip_text(Some(IMPORT_PROFILE_TOOLTIP));
-    let c = controller.clone();
-    import.connect_clicked(move |b| import_profile_dialog(b, &c));
-    actions.append(&import);
+    actions.append(&import_profile_button(controller));
     block.append(&actions);
     block
 }
@@ -246,7 +245,7 @@ pub fn session_section(
     picked: &Rc<RefCell<Option<String>>>,
     report: &Rc<dyn Fn(Result<(), String>)>,
 ) -> gtk::Box {
-    let s = section("Agent Session (pi)");
+    let s = widgets::section("Agent Session (pi)");
     let objective = detail.summary.objective_id.clone();
     let (session, tree, export) = {
         let state = controller.store.state();
@@ -257,7 +256,7 @@ pub fn session_section(
         )
     };
     session_status(&s, session.as_ref(), export.as_deref());
-    s.append(&session_tools(controller, report));
+    s.append(&session_tools(controller, &objective, report));
     if let Some(tree) = tree {
         s.append(&session_tree(controller, &tree, picked, report));
     }
@@ -302,44 +301,44 @@ pub fn apply_model(
 }
 
 /// The session commands, each enabled when the session allows it.
-fn session_tools(controller: &Rc<Controller>, report: &Rc<dyn Fn(Result<(), String>)>) -> gtk::Box {
+fn session_tools(
+    controller: &Rc<Controller>,
+    objective: &ObjectiveId,
+    report: &Rc<dyn Fn(Result<(), String>)>,
+) -> gtk::Box {
     let tools = vbox(space::TIGHT);
-    let button = |text: &str, when: SessionUse, run: Rc<dyn Fn() -> Result<(), String>>| {
-        let report = Rc::clone(report);
+    let button = |text: &str, when: SessionUse, run: fn(&Controller) -> Result<(), String>| {
+        let (c, report) = (controller.clone(), Rc::clone(report));
         widgets::list_action_row(
             text,
             &controller.session_availability(when),
             false,
             move |_| {
-                report(run());
+                report(run(&c));
             },
         )
     };
-    let c = controller.clone();
     tools.append(&button(
         "Show session tree",
         SessionUse::Running,
-        Rc::new(move || c.load_session_tree()),
+        Controller::load_session_tree,
     ));
-    let c = controller.clone();
     tools.append(&button(
         "Compact context",
         SessionUse::BetweenTurns,
-        Rc::new(move || c.compact_session()),
+        Controller::compact_session,
     ));
-    let c = controller.clone();
     tools.append(&button(
         "Reload session resources",
         SessionUse::BetweenTurns,
-        Rc::new(move || c.reload_session()),
+        Controller::reload_session,
     ));
-    let c = controller.clone();
     tools.append(&button(
         "Export session",
         SessionUse::Running,
-        Rc::new(move || c.export_session()),
+        Controller::export_session,
     ));
-    let (c, r) = (controller.clone(), Rc::clone(report));
+    let (c, r, o) = (controller.clone(), Rc::clone(report), objective.clone());
     let import = widgets::list_action_row(
         "Import session…",
         &controller.session_availability(SessionUse::BetweenTurns),
@@ -353,10 +352,10 @@ fn session_tools(controller: &Rc<Controller>, report: &Rc<dyn Fn(Result<(), Stri
                 .accept_label("Import")
                 .modal(true)
                 .build();
-            let (controller, report) = (c.clone(), r.clone());
+            let (controller, report, objective) = (c.clone(), r.clone(), o.clone());
             dialog.open(Some(&window), None::<&gio::Cancellable>, move |result| {
-                if let Ok(Some(path)) = result.map(|f| f.path()) {
-                    report(controller.import_session(path));
+                if let Some(picked) = dialogs::picked_path(result, "file") {
+                    report(picked.and_then(|path| controller.import_session(objective, path)));
                 }
             });
         },
@@ -370,7 +369,7 @@ fn session_tools(controller: &Rc<Controller>, report: &Rc<dyn Fn(Result<(), Stri
     tools
 }
 
-/// The newest entries of the session tree, and the moves the picked one allows. The current entry
+/// The shown entries of the session tree, and the moves the picked one allows. The current entry
 /// is picked until the reader picks another, which `picked` keeps across rebuilds.
 fn session_tree(
     controller: &Rc<Controller>,
@@ -380,11 +379,10 @@ fn session_tree(
 ) -> gtk::Box {
     let section = vbox(space::ITEM);
     section.append(&widgets::section_title("Session tree"));
-    if tree.truncated || tree.entries.len() > TREE_ROWS {
+    if tree.truncated {
         section.append(&label("Older entries are not shown.", &["meta"]));
     }
-    let start = tree.entries.len().saturating_sub(TREE_ROWS);
-    let nodes: Rc<[TreeNode]> = tree.entries[start..].into();
+    let nodes: Rc<[TreeNode]> = tree.entries.as_slice().into();
     if nodes.is_empty() {
         section.append(&label("No entries yet.", &["meta"]));
         return section;
@@ -572,7 +570,6 @@ pub fn resources_section(controller: &Rc<Controller>) -> gtk::Box {
         &["mono", "meta"],
         gtk::pango::EllipsizeMode::Start,
     );
-    dir.set_tooltip_text(Some(&inventory.profile_dir));
     s.append(&field("Profile", &dir));
     if inventory.entries.is_empty() {
         s.append(&label(
@@ -620,7 +617,8 @@ pub fn resources_section(controller: &Rc<Controller>) -> gtk::Box {
         if let Some(reason) = &entry.reason {
             row.append(&match entry.state {
                 ResourceState::PendingApproval | ResourceState::Refused => {
-                    widgets::warning_line(reason).upcast::<gtk::Widget>()
+                    widgets::inline_message(MessageKind::Warning, reason, None)
+                        .upcast::<gtk::Widget>()
                 }
                 _ => label(reason, &["meta"]).upcast(),
             });
@@ -664,11 +662,7 @@ pub fn resources_section(controller: &Rc<Controller>) -> gtk::Box {
         Readiness::NoProviders { .. }
     );
     if !no_providers {
-        let c = controller.clone();
-        let import = widgets::button(IMPORT_PROFILE, &[]);
-        import.set_tooltip_text(Some(IMPORT_PROFILE_TOOLTIP));
-        import.connect_clicked(move |b| import_profile_dialog(b, &c));
-        actions.append(&import);
+        actions.append(&import_profile_button(controller));
     }
     let c = controller.clone();
     let refresh = widgets::button("Refresh resources", &[]);
@@ -678,9 +672,22 @@ pub fn resources_section(controller: &Rc<Controller>) -> gtk::Box {
     s
 }
 
+/// Where the answer to an open dialog stands. The service closes the dialog when it accepts one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Answer {
+    Unsent,
+    Sent,
+    Refused,
+}
+
+struct OpenDialog {
+    shell: Dialog,
+    answer: Rc<Cell<Answer>>,
+}
+
 #[derive(Default)]
 pub struct DialogHost {
-    open: RefCell<HashMap<String, gtk::Window>>,
+    open: RefCell<HashMap<String, OpenDialog>>,
 }
 
 impl DialogHost {
@@ -694,16 +701,25 @@ impl DialogHost {
             .cloned()
             .collect();
         for id in stale {
-            if let Some(window) = self.open.borrow_mut().remove(&id) {
-                window.close();
+            let closed = self.open.borrow_mut().remove(&id);
+            if let Some(dialog) = closed {
+                dialog.shell.window.close();
             }
         }
         for dialog in dialogs {
-            if self.open.borrow().contains_key(&dialog.ui_id) {
+            if let Some(open) = self.open.borrow().get(&dialog.ui_id) {
+                let state = controller.store.state();
+                if open.answer.get() == Answer::Sent
+                    && let Some(refusal) =
+                        state.last_refusal(&dialog.objective_id, ActionSurface::Dialog)
+                {
+                    open.answer.set(Answer::Refused);
+                    open.shell.show_error(&refusal.message);
+                }
                 continue;
             }
-            let window = present(opener, controller, &dialog);
-            self.open.borrow_mut().insert(dialog.ui_id.clone(), window);
+            let open = present(opener, controller, &dialog);
+            self.open.borrow_mut().insert(dialog.ui_id.clone(), open);
         }
     }
 }
@@ -712,7 +728,7 @@ fn present(
     opener: &impl IsA<gtk::Widget>,
     controller: &Rc<Controller>,
     dialog: &UiDialog,
-) -> gtk::Window {
+) -> OpenDialog {
     let shell = Dialog::new(opener, dialog.prompt.title(), 480);
     shell.body.append(&label(
         &format!(
@@ -721,16 +737,15 @@ fn present(
         ),
         &["meta"],
     ));
-    let answered = Rc::new(std::cell::Cell::new(false));
+    let progress = Rc::new(Cell::new(Answer::Unsent));
     let send = {
         let controller = controller.clone();
         let ui_id = dialog.ui_id.clone();
-        let answered = answered.clone();
-        let window = shell.window.clone();
+        let progress = progress.clone();
         Rc::new(move |answer: UiAnswer| {
-            answered.set(true);
-            let _ = controller.answer_dialog(&ui_id, answer);
-            window.close();
+            if progress.replace(Answer::Sent) != Answer::Sent {
+                let _ = controller.answer_dialog(&ui_id, answer);
+            }
         })
     };
     let value: Rc<dyn Fn() -> UiAnswer> = match &dialog.prompt {
@@ -759,17 +774,13 @@ fn present(
         }
         UiPrompt::Editor { prefill, .. } => {
             let view = gtk::TextView::new();
-            view.buffer().set_text(prefill);
+            let input = LimitedInput::new(&view, DIALOG_ANSWER_LIMIT, "this answer");
+            input.set_text(prefill);
             set_accessible_label(&view, "Answer");
-            shell.body.append(&widgets::bounded_text(&view, 120, 320));
-            Rc::new(move || {
-                let buffer = view.buffer();
-                UiAnswer::Value(
-                    buffer
-                        .text(&buffer.start_iter(), &buffer.end_iter(), false)
-                        .to_string(),
-                )
-            })
+            shell
+                .body
+                .append(&input.field(&widgets::bounded_text(&view, 120, 320)));
+            Rc::new(move || UiAnswer::Value(input.text()))
         }
     };
     let confirm = matches!(dialog.prompt, UiPrompt::Confirm { .. });
@@ -785,14 +796,34 @@ fn present(
     let ok = shell.add_button(if confirm { "Allow" } else { "Answer" }, &["primary"]);
     let s = send.clone();
     ok.connect_clicked(move |_| s(value()));
+    // Closing cancels, and like any answer waits for the service. After a refusal the window
+    // closes at once, so that a service that keeps refusing can't hold the reader here.
+    let answer = progress.clone();
     let (controller, ui_id) = (controller.clone(), dialog.ui_id.clone());
     shell.window.connect_close_request(move |_| {
-        if !answered.replace(true) {
-            let _ = controller.answer_dialog(&ui_id, UiAnswer::Cancel);
+        let open = |d: &UiDialog| d.ui_id == ui_id;
+        let waiting = controller
+            .store
+            .state()
+            .agent_session
+            .dialogs
+            .iter()
+            .any(open);
+        if !waiting {
+            return gtk::glib::Propagation::Proceed;
         }
-        gtk::glib::Propagation::Proceed
+        let refused = answer.get() == Answer::Refused;
+        send(UiAnswer::Cancel);
+        if refused {
+            gtk::glib::Propagation::Proceed
+        } else {
+            gtk::glib::Propagation::Stop
+        }
     });
     deny.grab_focus();
     shell.present();
-    shell.window
+    OpenDialog {
+        shell,
+        answer: progress,
+    }
 }

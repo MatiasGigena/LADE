@@ -1,7 +1,6 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-root=$PWD
 
 die() { printf 'test-install: FAIL: %s\n' "$*" >&2; exit 1; }
 ok() { printf 'test-install: ok: %s\n' "$*"; }
@@ -48,6 +47,7 @@ case "\$1 \${2:-}" in
         [ ! -f "\$state/backups.stub" ] || cat "\$state/backups.stub" ;;
     "store restore")
         [ ! -e "\$state/held" ] || { echo "laded: a LADE service is using the state directory" >&2; exit 75; }
+        [ ! -e "\$state/damaged" ] || exit 1
         grep -q "^backup schema=\$4 " "\$state/backups.stub" 2>/dev/null || exit 1
         mv "\$state/lade.db" "\$state/lade.db.newer"
         echo "\$4" >"\$state/lade.db"
@@ -97,8 +97,31 @@ probe=
 bwrap --unshare-all --die-with-parent --new-session --ro-bind / / --proc /proc --dev /dev true 2>/dev/null \
     || probe=--no-sandbox-probe
 
+fake="$work/fake"
+mkdir "$fake"
+cat >"$fake/systemctl" <<'STUB'
+#!/bin/sh
+case " $FAKE_FAILS " in *" $2 "*) echo "fake systemctl: $2 failed" >&2; exit 1 ;; esac
+[ "$2" != show ] || echo "$FAKE_FRAGMENT"
+STUB
+chmod 755 "$fake/systemctl"
+
 try_install() { "$b1/install" --prefix "$prefix" $probe "$@" >"$work/out" 2>&1; }
 run_install() { try_install "$@" || { cat "$work/out" >&2; return 1; }; }
+
+for script in bundle install uninstall; do
+    sed '/^set -eu$/,$d; 1d' "scripts/$script" >"$work/help"
+    "./scripts/$script" --help | cmp -s - "$work/help" || die "$script --help does not print its header"
+done
+ok "--help prints the whole header"
+
+busy="$work/busy"
+mkdir "$busy"
+printf 'mine\n' >"$busy/notes"
+if ./scripts/bundle --skip-build --out "$busy" >"$work/out" 2>&1; then die "bundle replaced a foreign directory"; fi
+grep -q 'is not an earlier bundle' "$work/out" || die "foreign --out refusal: $(cat "$work/out")"
+[ "$(cat "$busy/notes")" = mine ] || die "refused bundle changed $busy"
+ok "bundle --out refuses a directory that is not an earlier bundle"
 
 bad="$work/bad"
 cp -R "$b1" "$bad"
@@ -136,9 +159,7 @@ if [ -z "$real" ] && command -v ssh-keygen >/dev/null 2>&1; then
     manifest "$bt"
     if sig_install --bundle "$bt" --allowed-signers "$keys/allowed"; then die "re-manifested tampered bundle was installed"; fi
     grep -q 'BAD signature' "$work/out" || die "bad-signature refusal: $(cat "$work/out")"
-    bu="$work/bu"
-    cp -R "$b1" "$bu"; rm -f "$bu/MANIFEST.sha256.sig"
-    if sig_install --bundle "$bu" --allowed-signers "$keys/allowed"; then die "unsigned bundle installed despite a trust root"; fi
+    if sig_install --bundle "$b1" --allowed-signers "$keys/allowed"; then die "unsigned bundle installed despite a trust root"; fi
     grep -q 'not signed but a trust root is configured' "$work/out" || die "unsigned refusal: $(cat "$work/out")"
     [ ! -e "$sp/lib" ] && [ ! -e "$unit" ] || die "a refused signature check wrote files"
     sig_install --bundle "$bs" --allowed-signers "$keys/allowed" || { cat "$work/out" >&2; die "signed install"; }
@@ -155,7 +176,7 @@ if [ -z "$real" ] && command -v ssh-keygen >/dev/null 2>&1; then
     grep -q 'signature verified: release@lade' "$work/out" || die "configured trust root not used"
     rm "$HOME/.config/lade/allowed_signers"
     "$sp/lib/lade/current/uninstall" --prefix "$sp" >/dev/null 2>&1 || die "uninstall of the signed test install"
-    rm -rf "$bs" "$bw" "$bt" "$bu"
+    rm -rf "$bs" "$bw" "$bt"
     ok "signatures: verified, foreign key, re-manifested tamper and unsigned-with-trust-root refused, untrusted signature warned, configured trust root and its mode"
 else
     [ -n "$real" ] || printf 'test-install: skip: ssh-keygen not available (signature checks)\n'
@@ -217,6 +238,24 @@ if "$b1/install" --prefix "$work/p2" $probe --bundle "$b1" >"$work/out" 2>&1; th
 cmp -s "$work/foreign" "$work/p2/bin/laded" || die "foreign laded was modified"
 [ ! -e "$work/p2/lib" ] || die "refused install wrote $work/p2/lib"
 ok "a foreign $work/p2/bin/laded is refused before anything is written"
+cp "$unit" "$work/unit"
+for kind in file link; do
+    rm "$unit"
+    if [ $kind = file ]; then cp "$work/foreign" "$unit"; else ln -s "$work/foreign" "$unit"; fi
+    if "$b1/install" --prefix "$work/p3" $probe --bundle "$b1" >"$work/out" 2>&1; then die "replaced a foreign $unit ($kind)"; fi
+    grep -q 'lade.service exists and was not written' "$work/out" || die "foreign unit refusal: $(cat "$work/out")"
+    cmp -s "$work/foreign" "$unit" || die "foreign unit was modified"
+    [ ! -e "$work/p3" ] || die "refused install wrote $work/p3"
+done
+rm "$unit"
+cp "$work/unit" "$unit"
+ok "a foreign $unit is refused before anything is written"
+"$b1/install" --prefix "$work/p4" $probe --bundle "$b1" >"$work/out" 2>&1 || { cat "$work/out" >&2; die "install under a second prefix"; }
+cp "$work/unit" "$unit"
+"$work/p4/lib/lade/current/uninstall" --prefix "$work/p4" >"$work/out" 2>&1 || { cat "$work/out" >&2; die "uninstall of the second prefix"; }
+cmp -s "$work/unit" "$unit" || die "uninstall of $work/p4 removed the unit of $prefix"
+[ ! -e "$work/p4/lib/lade" ] || die "uninstall of $work/p4 left files"
+ok "uninstalling another prefix leaves the unit of $prefix"
 
 if command -v systemd-analyze >/dev/null 2>&1; then
     if systemd-analyze verify "$unit" >"$work/verify" 2>&1 && ! grep -q 'lade\.service' "$work/verify"; then
@@ -258,7 +297,14 @@ if [ -z "$real" ]; then
     touch "$st/held"
     if rollback --yes; then die "restore while a service holds the state"; fi
     grep -q 'still uses' "$work/out" || die "busy refusal: $(cat "$work/out")"
+    if PATH="$fake:$PATH" rollback --yes; then die "restore while another service holds the state"; fi
+    grep -q 'still uses.*lade.service is stopped' "$work/out" || die "busy refusal after a stop: $(cat "$work/out")"
     rm "$st/held"
+    touch "$st/damaged"
+    if PATH="$fake:$PATH" rollback --yes; then die "rollback although the restore failed"; fi
+    grep -q 'restoring the backup failed.*lade.service is stopped' "$work/out" || die "failed restore: $(cat "$work/out")"
+    ! grep -q 'nothing changed' "$work/out" || die "a failed restore claims that nothing changed"
+    rm "$st/damaged"
     [ "$(readlink "$libdir/current")" = "$id2" ] && [ "$(cat "$st/lade.db")" = 2 ] || die "refused restores changed state"
     rollback --yes || { cat "$work/out" >&2; die "rollback with restore"; }
     grep -q 'restores the pre-migration backup taken 2026-01-01T00:00:00.000Z' "$work/out" || die "restore not explained"
@@ -296,12 +342,19 @@ fi
 
 mkdir -p "$HOME/.local/state/lade"
 printf 'precious\n' >"$HOME/.local/state/lade/lade.db"
-"$libdir/current/uninstall" --prefix "$prefix" >"$work/out" 2>&1 || { cat "$work/out" >&2; die "uninstall"; }
+if FAKE_FRAGMENT="$unit" FAKE_FAILS=disable PATH="$fake:$PATH" "$libdir/current/uninstall" --prefix "$prefix" >"$work/out" 2>&1; then
+    die "uninstall although lade.service could not be stopped"
+fi
+grep -q 'could not stop and disable lade.service' "$work/out" || die "failed stop: $(cat "$work/out")"
+[ -f "$unit" ] && [ -d "$libdir" ] && [ -f "$prefix/bin/laded" ] || die "a failed stop removed files"
+ok "uninstall removes nothing when the service cannot be stopped"
+ln -s "$prefix" "$work/alias"
+FAKE_FAILS=disable PATH="$fake:$PATH" "$libdir/current/uninstall" --prefix "$work/alias" >"$work/out" 2>&1 || { cat "$work/out" >&2; die "uninstall"; }
 [ ! -e "$libdir" ] && [ ! -e "$prefix/bin/laded" ] && [ ! -e "$prefix/bin/lade-desktop" ] && [ ! -e "$unit" ] \
     && [ ! -e "$prefix/share/applications/dev.lade.Lade.desktop" ] && [ ! -e "$prefix/share/fonts/lade" ] \
     || die "uninstall left files"
 [ -f "$HOME/.local/state/lade/lade.db" ] || die "uninstall deleted user data"
-if setsid -w "$root/scripts/uninstall" --prefix "$prefix" --purge-data </dev/null >"$work/out" 2>&1; then
+if setsid -w ./scripts/uninstall --prefix "$prefix" --purge-data </dev/null >"$work/out" 2>&1; then
     die "purge without a terminal succeeded"
 fi
 grep -q 'needs an interactive terminal' "$work/out" || die "purge refusal message: $(cat "$work/out")"

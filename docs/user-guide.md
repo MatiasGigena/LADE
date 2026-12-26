@@ -47,7 +47,7 @@ against `MANIFEST.sha256` before and after copying and refuses a modified bundle
   and how you get its public half is still to be decided, so for now trust only bundles you built or whose signer
   you know.
 - **Node.** `./scripts/bundle --with-node DIR` copies the pinned Node (`DIR/bin/node` of an official
-  `node-v22.23.1-linux-x64` distribution) into the bundle (about +120 MB, the bundle is then ≈ 390 MB unpacked). The
+  `node-v22.23.1-linux-x64` distribution) into the bundle (about +120 MB, the bundle is then ≈ 320 MB unpacked). The
   installer then uses that Node — it becomes part of the matched set and a host Node upgrade no longer changes the
   worker runtime — and falls back to the host's Node 22 (checked as above) only for bundles without one, or when
   you pass `--node`.
@@ -82,15 +82,16 @@ Open **LADE** from the applications menu (or run `lade-desktop`). The window con
 `laded`; if it is not running, the window starts the `laded` installed next to it in the background (`--no-spawn`
 disables that; `--open PATH` opens a repository at start). Prefer the systemd unit, which also stops every agent
 sandbox with the service. LADE runs as one window: launching it again brings the open window to the front instead of
-opening a second one (and the service accepts only one controlling window anyway).
+opening a second one, and `--open PATH` then opens that repository in it (and the service accepts only one
+controlling window anyway).
 
 - **Close the window** to step away: the service and running agents **keep working**; terminals end. Reopening the
   window shows the same state. A feedback draft you were still typing is saved first (the window waits up to 2 s
   for the service to confirm). If a draft cannot be saved — the save failed, it conflicts, or the service is not
   reachable — the window asks: *Keep window open* (the default; retry beside the draft) or *Close and discard
   unsaved text* (the draft keeps the last revision the service saved). Exit asks the same way.
-- **Exit** (in the header menu, or Ctrl+Q, after a confirmation) stops LADE: running agents are stopped
-  and recorded as interrupted, terminals end, the service exits. Nothing resumes on its own when LADE starts again —
+- **Exit** (in the header menu, or Ctrl+Q, after a confirmation) stops LADE: running agents and
+  checks are stopped and recorded as interrupted, terminals end, the service exits. Nothing resumes on its own when LADE starts again —
   you resume each Objective explicitly. A window that does not control the service (another window does, or it is
   disconnected) only closes.
 - **Logging out** with the window open does the same as Exit. Without a window, the per-user unit stops with your
@@ -100,8 +101,8 @@ opening a second one (and the service accepts only one controlling window anyway
   front, LADE shows a desktop notification. Clicking it brings the window forward on that Objective (its Evidence
   for a review) — it never approves or sends anything. The Objectives list always shows the same attention, so if
   your desktop has no notification service, nothing is lost: the header says
-  *Notifications off* (its tooltip gives the reason). The header is otherwise silent about the service unless the
-  connection has a problem.
+  *Notifications off* (its tooltip gives the reason) until a later notification can be shown. The header is otherwise
+  silent about the service unless the connection has a problem.
 
 Keyboard: F6 / Shift+F6 move between regions, Ctrl+1 Workbench, Ctrl+2 Activity, Ctrl+3 Terminal (and focus it),
 Ctrl+Shift+E leave the terminal, Ctrl+K search, Ctrl+N new Objective, Ctrl+O open repository, Ctrl+Shift+M add
@@ -160,7 +161,12 @@ you integrate into a checked-out target branch (§7).
   `filter` attribute names a driver are marked *filtered (LFS) — raw bytes, unsupported* in the Change Set, with a
   notice above the file list.
 - A nested repository without any commit inside the Objective's worktree is left out of the Change Set and named in a
-  notice (commit inside it, or move it out). A nested repository with a commit is recorded as a submodule entry.
+  notice (commit inside it, or move it out). Until then the Objective cannot be completed without changes, and Clean
+  up asks you to confirm the data loss. A nested repository with a commit, or a submodule, is recorded only as
+  that commit: files not committed inside it are not in the Change Set, and an Objective whose submodule has such
+  files cannot be completed without changes. Clean up asks you to confirm the data loss when a nested repository
+  has uncommitted files, or commits or stashes that are on none of its remote-tracking branches, or when LADE cannot
+  check it.
 - Ignore rules are the repository's `.gitignore` files and `.git/info/exclude` plus **your own global excludes
   file** (`core.excludesFile` in `~/.gitconfig` or `~/.config/git/config`, else `~/.config/git/ignore`). A
   `core.excludesFile` set in the repository's own configuration is ignored. File modes and symlinks are always
@@ -227,13 +233,20 @@ and you can choose another provider meanwhile. LADE never copies a key from the 
 | `cerebras` | `CEREBRAS_API_KEY` |
 | `together` | `TOGETHER_API_KEY` |
 | `fireworks` | `FIREWORKS_API_KEY` |
+| `moonshotai` | `MOONSHOT_API_KEY` |
+| `huggingface` | `HF_TOKEN` |
+| `nvidia` | `NVIDIA_API_KEY` |
+| `zai` | `ZAI_API_KEY` |
+| `vercel-ai-gateway` | `AI_GATEWAY_API_KEY` |
+| `kimi-coding` | `KIMI_API_KEY` |
 
 Subscription logins (OAuth) and their token refresh, AWS Bedrock and Vertex are not available; a subscription
 token that the provider accepts as a plain variable (`ANTHROPIC_OAUTH_TOKEN`, `KIMI_API_KEY`) works like a key and
 is never refreshed by LADE. The agent's tools can read the key inside the sandbox (the keyring protects it at rest,
 not from the agent), and the agent can reach only the provider's API host (HTTPS port 443) through LADE's gateway;
-a proxy in `HTTPS_PROXY` of the service is honoured. LADE stores a key only when you run `laded credentials set`,
-and only in your keyring.
+a proxy in `HTTPS_PROXY` of the service is honoured. It must be an `http://[user:password@]host[:port]` proxy; with
+any other value agents do not start. LADE stores a key only when you run `laded credentials set`, and only in your
+keyring.
 
 ## 6. Run, watch and steer
 
@@ -274,7 +287,8 @@ commits and branch changes are LADE's (freeze and integrate). The prompt starts 
 - An Objective needs a worktree first: start its agent once (the Terminal says so, with **Open Activity**). Whether
   a terminal can open, and why not, comes from the service.
 - Keys go to the shell (Tab, Ctrl+C, Ctrl+D, arrows…). Leave the terminal with **Ctrl+Shift+E** (focus returns to
-  where it was) or F6; come back with Ctrl+3. Ctrl+Shift+C / Ctrl+Shift+V copy and paste (pastes up to 256 KiB).
+  where it was) or F6; come back with Ctrl+3. Ctrl+Shift+C / Ctrl+Shift+V copy and paste (pastes up to 256 KiB,
+  without control characters).
   All of these can be remapped in the shortcuts dialog (function keys).
 - The terminal is plain text (no colours); full-screen programs work in a basic way. Very fast output is slowed down
   and, if it still cannot keep up, shortened with a visible `[… N bytes of output skipped …]` marker.
@@ -286,30 +300,36 @@ commits and branch changes are LADE's (freeze and integrate). The prompt starts 
 1. **Inspect.** The Workbench lists the changed files of the Change Set with a diff or full-file view. Each view
    names its version: the selector (*Working inspection*, *Candidate N (current)*, …) and one line with what it
    does not say — *Compared with main@…*, plus *may still change* until it is frozen — with the exact capture and target
-   commit in its tooltip. Ctrl+K searches Objectives, paths or content;
+   commit in its tooltip. At most 1,024 files are listed; a larger Change Set says how many of its files are shown.
+   Ctrl+K searches Objectives, paths or content;
    opening a content result shows the full file with the first match selected, ready for *Add feedback*. Files
-   larger than 64 MiB (up to 1 GiB) open in chunks of up to 256 KiB — *Load more* continues; larger files cannot be
-   inspected. Syntax is highlighted for languages GtkSourceView recognises by file name; text over 2 MiB or 40,000
-   lines is shown plain (the viewer says so) to stay responsive.
+   larger than 64 MiB (up to 1 GiB) open in chunks of up to 256 KiB — *Load more* continues, or asks for a
+   *Refresh* when the file has changed since; larger files cannot be inspected. Syntax is highlighted for languages
+   GtkSourceView recognises by file name; text over 2 MiB or 40,000 lines is shown plain (the viewer says so) to
+   stay responsive.
 2. **Feedback.** Select text in a diff or file and press Ctrl+Shift+M (or *Add feedback*). Drafts are stored by the
    service (each shows whether its latest edit is saved: *Saved* appears only after the service confirmed that
    edit; a refused save shows *Save failed* with *Retry*) and survive closing the window. **Submit** sends all selected drafts together to the identified
    Agent Session after you confirm the destination. If any referenced text changed since you selected it, the
-   **whole batch** is refused as stale and nothing is sent; re-select and resubmit. Feedback is guidance, never
-   approval.
+   **whole batch** is refused as stale and nothing is sent; re-select and resubmit. After a fork, clone or import,
+   drafts you already saved stay addressed to the earlier session and block the batch until you choose *Address to
+   current session* on each, or remove them. Feedback is guidance, never approval.
 3. **Freeze.** When the work looks ready, *Freeze* stops the agent and records an immutable **candidate**. *Return
    for revision* goes back to work (and invalidates an approval); comparing a later candidate with an earlier one
    shows exactly what the revision changed.
 4. **Verify.** *Run check* runs a command (for example `cargo test` or `git diff --check`; the program must live in
    `/usr/bin` or `/bin`) in a sandboxed disposable copy of the candidate. Its exit status and output are recorded by
-   LADE; agent claims are never treated as verification.
+   LADE; agent claims are never treated as verification. *Edit verification commands…* below it keeps up to 32
+   commands, shared by every repository: Evidence offers each as a button that fills in the command, and lists the
+   ones that haven't run on the current candidate as *Not run*. LADE never starts them by itself, and approval does
+   not wait for a command that was not run. Quotes group words; there is no shell, so pipes and variables don't work.
 5. **Approve.** Approval binds the exact candidate and the current target commit. It requires passing checks or an
    explicit written override reason. If the target branch moves, the approval is invalidated: *Refresh* rebuilds the
    candidate on the new target (or reports a conflict), then verify and approve again.
 6. **Integrate.** A separate, explicit action creates one squash commit on the target branch. If the target is
    checked out, it must be clean and not mid-merge/rebase; otherwise integration is refused and nothing changes.
-   An untracked file in the target checkout where the candidate adds one is named in the refusal; move or remove it
-   and integrate again. LADE never stashes, resets or force-updates.
+   An untracked file (ignored ones included) in the target checkout where the candidate adds one is named in the
+   refusal; move or remove it and integrate again. LADE never stashes, resets or force-updates.
 
 ## 8. Finish: complete, discard, clean up
 

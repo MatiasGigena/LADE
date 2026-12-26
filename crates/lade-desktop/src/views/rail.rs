@@ -6,6 +6,7 @@ use std::rc::Rc;
 use gtk::prelude::*;
 use gtk4 as gtk;
 
+use super::dialogs;
 use super::widgets::{self, hbox, label, set_accessible_label, set_focus_key, space, vbox};
 use crate::presentation::controller::Controller;
 use crate::presentation::state::model::{ObjectiveId, ObjectiveSummary};
@@ -13,15 +14,12 @@ use crate::presentation::state::store::Change;
 use crate::presentation::text::format;
 use crate::presentation::text::objective;
 
-pub type ButtonHandler = Rc<dyn Fn(&gtk::Button)>;
-
 pub struct Rail {
     pub root: gtk::ScrolledWindow,
     controller: Rc<Controller>,
     content: gtk::Box,
     lists: RefCell<Vec<(gtk::ListBox, Vec<ObjectiveId>)>>,
     pub new_button: gtk::Button,
-    on_new: RefCell<Option<ButtonHandler>>,
     on_open: RefCell<Option<Rc<dyn Fn()>>>,
 }
 
@@ -37,12 +35,13 @@ impl Rail {
         new_button.add_css_class("icon-button");
         new_button.set_tooltip_text(Some("New Objective"));
         set_accessible_label(&new_button, "New Objective");
+        let opener = controller.clone();
+        new_button.connect_clicked(move |b| dialogs::new_objective(b, &opener));
         heading_row.append(&new_button);
         outer.append(&heading_row);
         let content = vbox(space::PAGE);
         outer.append(&content);
         let root = widgets::region_scroll(&outer);
-        root.add_css_class("rail-scroll");
         set_accessible_label(&root, "Objectives");
         let rail = Rc::new(Self {
             root,
@@ -50,24 +49,10 @@ impl Rail {
             content,
             lists: RefCell::new(Vec::new()),
             new_button,
-            on_new: RefCell::new(None),
             on_open: RefCell::new(None),
-        });
-        let this = Rc::downgrade(&rail);
-        rail.new_button.connect_clicked(move |b| {
-            if let Some(this) = this.upgrade() {
-                let handler = this.on_new.borrow().clone();
-                if let Some(handler) = handler {
-                    handler(b);
-                }
-            }
         });
         rail.rebuild();
         rail
-    }
-
-    pub fn set_on_new(&self, handler: ButtonHandler) {
-        *self.on_new.borrow_mut() = Some(handler);
     }
 
     pub fn set_on_open(&self, handler: Rc<dyn Fn()>) {
@@ -81,7 +66,7 @@ impl Rail {
                 Change::Objectives | Change::Workspaces | Change::Connection
             )
         }) {
-            widgets::rebuild_preserving_focus(&self.content.clone(), || self.rebuild());
+            widgets::rebuild_preserving_focus(&self.content, || self.rebuild());
         } else if changes.contains(&Change::Selection) {
             self.sync_selection();
         }
@@ -89,7 +74,6 @@ impl Rail {
 
     fn row(objective: &ObjectiveSummary) -> gtk::ListBoxRow {
         let row = gtk::ListBoxRow::new();
-        row.add_css_class("objective-row");
         set_focus_key(
             &row,
             &format!("objective:{}", objective.objective_id.as_str()),
@@ -104,7 +88,7 @@ impl Rail {
         title.set_has_tooltip(false);
         content.append(&title);
         let (sign, state) = format::status_pill(objective.lifecycle, objective.attention);
-        if objective::objective_row_line(objective).is_some() {
+        if objective::row_shows_sign(objective) {
             let sign = label(sign, &["objective-sign"]);
             sign.set_wrap(false);
             content.append(&sign);

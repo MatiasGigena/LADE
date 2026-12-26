@@ -74,8 +74,9 @@ impl Service {
                 generation: pi_generation,
                 prompt,
             } => {
+                // A `session_start` dialog opens before `session.changed` reports its generation.
                 let current = self.live(oid).pi.as_ref().map(|p| p.generation);
-                if current.is_some_and(|g| g != pi_generation.value()) {
+                if current.is_some_and(|g| g > pi_generation.value()) {
                     return;
                 }
                 self.live(oid).ui.insert(

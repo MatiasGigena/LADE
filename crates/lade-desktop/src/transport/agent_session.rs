@@ -5,9 +5,9 @@ use lade_protocol::types as wt;
 
 use super::convert::model;
 use crate::presentation::state::agent_session::{
-    Catalog, ForkPosition, Inventory, ModelInfo, ProviderInfo, ProviderStatus, ResourceEntry,
-    ResourceKind, ResourceState, SessionState, SessionTree, ThinkingLevel, TreeEntryKind, TreeNode,
-    UiAnswer, UiDialog, UiPrompt,
+    Catalog, Inventory, ModelInfo, ProviderInfo, ProviderStatus, ResourceEntry, ResourceKind,
+    ResourceState, SessionState, SessionTree, ThinkingLevel, TreeEntryKind, TreeNode, UiAnswer,
+    UiDialog, UiPrompt,
 };
 use crate::presentation::state::model::ObjectiveId;
 
@@ -32,13 +32,6 @@ pub fn to_thinking(level: ThinkingLevel) -> wt::ThinkingLevel {
         ThinkingLevel::High => wt::ThinkingLevel::High,
         ThinkingLevel::Xhigh => wt::ThinkingLevel::Xhigh,
         ThinkingLevel::Max => wt::ThinkingLevel::Max,
-    }
-}
-
-pub fn to_fork(position: ForkPosition) -> wt::ForkPosition {
-    match position {
-        ForkPosition::Before => wt::ForkPosition::Before,
-        ForkPosition::At => wt::ForkPosition::At,
     }
 }
 
@@ -67,7 +60,6 @@ fn auth_label(auth: wire::ProviderAuth) -> &'static str {
 
 pub fn catalog(c: &wire::ModelCatalog) -> Catalog {
     Catalog {
-        sdk_version: c.sdk_version.clone(),
         providers: c
             .providers
             .iter()
@@ -109,9 +101,7 @@ pub fn session(s: &wire::SessionState) -> (ObjectiveId, SessionState) {
             generation: s.generation.value(),
             model: model(&s.model),
             thinking: thinking(s.thinking),
-            association_revision: s.association_revision.as_ref().map(wt::Counter::value),
             pi_session_id: s.pi_session_id.clone(),
-            leaf_id: s.leaf_id.clone(),
         },
     )
 }

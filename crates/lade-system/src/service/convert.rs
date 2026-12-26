@@ -92,27 +92,32 @@ pub fn durability_failure(detail: &str) -> Rejection {
 }
 
 /// The rejection for an artifact store failure, logged with its cause; `detail` says what could
-/// not be done. Content over the store's limit is `limit_reached` and missing content is
-/// `not_found`, so neither asks the user to retry an operation that cannot succeed.
+/// not be done. A full disk is `limit_reached` and missing content is `not_found`, so neither
+/// asks the user to retry an operation that cannot succeed.
 pub fn artifact_rejection(detail: &'static str) -> impl Fn(ArtifactError) -> Rejection {
     move |error| {
         eprintln!("laded: artifact store failed: {error}");
         match error {
-            ArtifactError::TooLarge { size, limit } => Rejection::new(
-                ErrorCode::LimitReached,
-                SafeAction::None,
-                &format!("{detail}: {size} bytes exceed the {limit}-byte limit"),
-            ),
             ArtifactError::NotFound => Rejection::new(
                 ErrorCode::NotFound,
                 SafeAction::Refresh,
                 &format!("{detail}: the retained content is missing"),
             ),
-            ArtifactError::Io { .. } | ArtifactError::InvalidDigest | ArtifactError::Corrupt => {
-                durability_failure(detail)
-            }
+            ArtifactError::Io { kind, .. } if storage_full(kind) => Rejection::new(
+                ErrorCode::LimitReached,
+                SafeAction::None,
+                &format!("{detail} ({kind})"),
+            ),
+            ArtifactError::Io { .. } | ArtifactError::Corrupt => durability_failure(detail),
         }
     }
+}
+
+fn storage_full(kind: io::ErrorKind) -> bool {
+    matches!(
+        kind,
+        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded
+    )
 }
 
 /// The rejection for a filesystem failure: `detail` with the error's kind, under the code that
@@ -125,9 +130,7 @@ pub fn io_rejection(detail: &'static str) -> impl Fn(io::Error) -> Rejection {
         let (code, action) = match kind {
             io::ErrorKind::NotFound => (ErrorCode::NotFound, SafeAction::Refresh),
             io::ErrorKind::PermissionDenied => (ErrorCode::PermissionDenied, SafeAction::None),
-            io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => {
-                (ErrorCode::LimitReached, SafeAction::None)
-            }
+            kind if storage_full(kind) => (ErrorCode::LimitReached, SafeAction::None),
             _ => return durability_failure(&detail),
         };
         Rejection::new(code, action, &detail)
@@ -137,23 +140,16 @@ pub fn io_rejection(detail: &'static str) -> impl Fn(io::Error) -> Rejection {
 #[must_use]
 pub fn domain_rejection(error: DomainError) -> Rejection {
     let (code, action) = match error {
-        DomainError::Unauthorized => (ErrorCode::Unauthorized, SafeAction::None),
-        DomainError::StaleService => (ErrorCode::StaleService, SafeAction::Refresh),
         DomainError::StaleAssociation => (ErrorCode::StaleAssociation, SafeAction::Refresh),
         DomainError::StaleExecution => (ErrorCode::StaleExecution, SafeAction::Refresh),
         DomainError::StaleReference { .. } => (ErrorCode::StaleReference, SafeAction::Refresh),
         DomainError::StaleCandidate => (ErrorCode::StaleCandidate, SafeAction::Refresh),
         DomainError::StaleTarget => (ErrorCode::StaleTarget, SafeAction::Refresh),
         DomainError::InvalidLifecycle(_) => (ErrorCode::InvalidLifecycle, SafeAction::Refresh),
-        DomainError::UnsupportedContent => (ErrorCode::UnsupportedContent, SafeAction::None),
         DomainError::DurabilityFailure(_) => {
             (ErrorCode::DurabilityFailure, SafeAction::QueryOperation)
         }
-        DomainError::PermissionDenied => (ErrorCode::PermissionDenied, SafeAction::None),
         DomainError::LimitReached(_) => (ErrorCode::LimitReached, SafeAction::None),
-        DomainError::Interrupted => (ErrorCode::Interrupted, SafeAction::Refresh),
-        DomainError::UnknownOperation => (ErrorCode::UnknownOperation, SafeAction::None),
-        DomainError::DuplicateConflict => (ErrorCode::DuplicateConflict, SafeAction::None),
         DomainError::NotFound(_) => (ErrorCode::NotFound, SafeAction::Refresh),
         DomainError::InvalidRequest(_) => (ErrorCode::InvalidRequest, SafeAction::None),
         DomainError::Conflict(_) => (ErrorCode::Conflict, SafeAction::Refresh),
@@ -234,11 +230,21 @@ pub fn git_rejection(error: GitError) -> Rejection {
         ),
         GitError::StaleRef { .. } => conflict("reference changed concurrently"),
         GitError::WorktreeDirty => conflict("worktree has uncaptured changes"),
-        other => Rejection::new(
-            ErrorCode::DurabilityFailure,
-            SafeAction::Refresh,
-            &format!("git operation failed: {}", other.code()),
-        ),
+        other => {
+            eprintln!("laded: git operation failed: {other}");
+            match other.cause() {
+                Some(kind) if storage_full(kind) => Rejection::new(
+                    ErrorCode::LimitReached,
+                    SafeAction::None,
+                    &format!("git operation failed ({kind})"),
+                ),
+                _ => Rejection::new(
+                    ErrorCode::DurabilityFailure,
+                    SafeAction::Refresh,
+                    &format!("git operation failed: {}", other.code()),
+                ),
+            }
+        }
     }
 }
 
@@ -451,6 +457,9 @@ fn blocked_reason(reason: lade_core::domain::feedback::BlockedReason) -> &'stati
         BlockedReason::StaleReference => {
             "The code this refers to changed, so it was not delivered."
         }
+        BlockedReason::UncheckedReference => {
+            "LADE couldn't check the code this refers to, so it was not delivered. Cancel and resume the agent to try again."
+        }
         BlockedReason::InvalidLifecycle => {
             "The Objective is no longer in progress, so this was not delivered."
         }
@@ -614,13 +623,24 @@ mod tests {
         assert_eq!(io(io::ErrorKind::StorageFull), ErrorCode::LimitReached);
         assert_eq!(io(io::ErrorKind::Interrupted), ErrorCode::DurabilityFailure);
         let artifact = |error| artifact_rejection("store")(error).code;
-        assert_eq!(
-            artifact(ArtifactError::TooLarge { size: 2, limit: 1 }),
-            ErrorCode::LimitReached
-        );
         assert_eq!(artifact(ArtifactError::NotFound), ErrorCode::NotFound);
         assert_eq!(
             artifact(ArtifactError::Corrupt),
+            ErrorCode::DurabilityFailure
+        );
+        let kind = io::ErrorKind::StorageFull;
+        let full = ArtifactError::Io {
+            stage: "write",
+            kind,
+        };
+        assert_eq!(full.to_string(), "artifact_io (write): no storage space");
+        assert_eq!(artifact(full), ErrorCode::LimitReached);
+        let full = git_rejection(GitError::Io { op: "add", kind });
+        assert_eq!(full.code, ErrorCode::LimitReached);
+        assert_eq!(full.detail, "git operation failed (no storage space)");
+        let kind = io::ErrorKind::BrokenPipe;
+        assert_eq!(
+            git_rejection(GitError::Io { op: "add", kind }).code,
             ErrorCode::DurabilityFailure
         );
     }

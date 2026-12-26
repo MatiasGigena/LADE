@@ -42,6 +42,19 @@ pub fn insert_capture(conn: &Connection, row: &CaptureRow) -> Sql<()> {
     Ok(())
 }
 
+/// Moves a recorded capture to the end of the recording order, so [`latest_captures`] returns it.
+///
+/// # Errors
+///
+/// Returns the SQLite error when the update fails.
+pub fn record_capture_last(conn: &Connection, id: CaptureId) -> Sql<()> {
+    conn.execute(
+        "UPDATE captures SET rowid = (SELECT MAX(rowid) + 1 FROM captures) WHERE id = ?1",
+        params![id.to_string()],
+    )?;
+    Ok(())
+}
+
 fn capture_from_row(row: &Row<'_>) -> Sql<CaptureRow> {
     Ok(CaptureRow {
         id: CaptureId::new(uuid(&row.get::<_, String>(0)?)?),
@@ -88,7 +101,7 @@ pub fn capture_retention_refs(conn: &Connection, objective: ObjectiveId) -> Sql<
     rows.collect()
 }
 
-/// The most recent capture of each Objective.
+/// The capture of each Objective that was recorded last, whatever the clock said.
 ///
 /// # Errors
 ///
@@ -98,7 +111,7 @@ pub fn latest_captures(conn: &Connection) -> Sql<Vec<CaptureRow>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT {CAPTURE_COLUMNS} FROM captures c WHERE rowid = (
             SELECT rowid FROM captures WHERE objective_id = c.objective_id
-            ORDER BY created_at DESC, rowid DESC LIMIT 1)"
+            ORDER BY rowid DESC LIMIT 1)"
     ))?;
     let rows = stmt.query_map([], capture_from_row)?;
     rows.collect()

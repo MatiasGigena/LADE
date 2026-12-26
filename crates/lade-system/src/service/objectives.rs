@@ -38,11 +38,9 @@ impl Service {
         }
         let repo = jobs::open_repository(&path).map_err(git_rejection)?;
         let top = repo.work_tree().to_path_buf();
-        if let Some(existing) = self.workspaces.values().find(|ws| ws.path == top) {
-            return Ok(ReplyData::WorkspaceOpen(Self::wire_workspace(
-                existing,
-                Self::workspace_branches(existing, REPLY_BRANCHES),
-            )));
+        let loaded = self.workspaces.values().find(|ws| ws.path == top);
+        if let Some(id) = loaded.map(|ws| ws.id) {
+            return Ok(self.opened_workspace(id));
         }
         let (row, fresh) =
             if let Some(row) = sql(storage::workspace_by_path(self.store.conn(), &top))? {
@@ -71,9 +69,46 @@ impl Service {
         if fresh {
             sql(storage::insert_workspace(self.store.conn(), &row))?;
         }
-        let reply = Self::wire_workspace(&ws, Self::workspace_branches(&ws, REPLY_BRANCHES));
-        self.workspaces.insert(ws.id, ws);
-        Ok(ReplyData::WorkspaceOpen(reply))
+        let id = ws.id;
+        self.workspaces.insert(id, ws);
+        Ok(self.opened_workspace(id))
+    }
+
+    fn opened_workspace(&mut self, id: WorkspaceId) -> ReplyData {
+        self.refresh_default_branch(id);
+        let ws = &self.workspaces[&id];
+        ReplyData::WorkspaceOpen(Self::wire_workspace(
+            ws,
+            Self::workspace_branches(ws, REPLY_BRANCHES),
+        ))
+    }
+
+    /// Replaces the default branch of a loaded Workspace with the checked-out one when the
+    /// recorded branch was renamed or deleted. A failure is logged and keeps the recorded one.
+    pub(crate) fn refresh_default_branch(&mut self, id: WorkspaceId) {
+        let ws = &self.workspaces[&id];
+        let current = match &ws.default_branch {
+            Some(branch) => ws.repo.resolve_ref(&format!("refs/heads/{branch}")),
+            None => Ok(None),
+        };
+        let head = match current {
+            Ok(Some(_)) => return,
+            Ok(None) => ws.repo.head_branch(),
+            Err(e) => Err(e),
+        };
+        let head = match head {
+            Ok(Some(head)) if ws.default_branch.as_ref() != Some(&head) => head,
+            Ok(_) => return,
+            Err(e) => {
+                eprintln!("laded: default branch not checked workspace={id} code={e}");
+                return;
+            }
+        };
+        if sql(storage::save_default_branch(self.store.conn(), id, &head)).is_ok()
+            && let Some(ws) = self.workspaces.get_mut(&id)
+        {
+            ws.default_branch = Some(head);
+        }
     }
 
     pub(super) fn objective_create(
@@ -220,8 +255,10 @@ impl Service {
 
 #[cfg(test)]
 mod tests {
-    use lade_protocol::client::{Intent, ObjectiveSelector, Request};
-    use lade_protocol::types::{Counter, GitId, Id, Model, WirePath};
+    use lade_protocol::client::{
+        Empty, Intent, ObjectiveSelector, Request, SearchQuery, SearchResults, SearchScope,
+    };
+    use lade_protocol::types::{Counter, GitId, Id, Model, PageLimit, WirePath};
 
     use super::*;
     use crate::adapters_support::{commit_all, git};
@@ -232,6 +269,21 @@ mod tests {
         harness.call(Request::WorkspaceOpen(WorkspaceOpenCommand {
             path: WirePath::from_os_str(path.as_os_str()).expect("path"),
         }))
+    }
+
+    fn search(harness: &mut Harness, workspace: &Id) -> Result<SearchResults, Rejection> {
+        let reply = harness.call(Request::Search(SearchQuery {
+            workspace_id: workspace.clone(),
+            scope: SearchScope::Files,
+            query: "a".into(),
+            limit: PageLimit::parse("10").expect("limit"),
+            objective_id: None,
+            basis: None,
+        }))?;
+        let ReplyData::Search(found) = reply else {
+            panic!("search: {reply:?}");
+        };
+        Ok(found)
     }
 
     fn create(
@@ -283,6 +335,43 @@ mod tests {
         let plain = harness.root().join("plain");
         std::fs::create_dir(&plain).expect("plain dir");
         assert!(open(&mut harness, &plain).is_err(), "not a repository");
+    }
+
+    #[test]
+    fn a_renamed_default_branch_gives_way_to_the_checked_out_one() {
+        let mut harness = Harness::new("objectives-default");
+        let workspace = harness.open_workspace();
+        let repo = harness.repo.clone();
+        git(&repo, &["branch", "another"]);
+        git(&repo, &["branch", "-m", "main", "trunk"]);
+        let found = search(&mut harness, &workspace).expect("search");
+        assert!(
+            found.scope_label.contains("branch trunk at "),
+            "{}",
+            found.scope_label
+        );
+        git(&repo, &["switch", "-q", "another"]);
+        let Ok(ReplyData::WorkspaceOpen(renamed)) = open(&mut harness, &repo) else {
+            panic!("reopen");
+        };
+        assert_eq!(
+            renamed.default_branch.as_deref(),
+            Some("trunk"),
+            "a branch that exists is kept whatever is checked out"
+        );
+        assert_eq!(renamed.branches, ["trunk", "another"]);
+
+        git(&repo, &["branch", "-D", "trunk"]);
+        harness.restart();
+        let Ok(ReplyData::Snapshot(snapshot)) = harness.call(Request::Snapshot(Empty {})) else {
+            panic!("snapshot");
+        };
+        assert_eq!(
+            snapshot.workspaces[0].default_branch.as_deref(),
+            Some("another")
+        );
+        let rows = storage::load_workspaces(harness.service.store.conn()).expect("rows");
+        assert_eq!(rows[0].default_branch.as_deref(), Some("another"));
     }
 
     #[test]

@@ -19,6 +19,10 @@ use crate::transport::{agent_session, convert};
 
 /// The effects of a successful reply. Every reply kind has its own arm, so a new one must be
 /// classified here; a reply whose [`Context`] does not match its kind is logged and dropped.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one arm per reply kind, so that a new one must be classified"
+)]
 pub fn reply_effects(context: &Context, data: &ReplyData) -> Effects {
     let mut effects = command_settled(context);
     let updates = &mut effects.updates;
@@ -71,7 +75,7 @@ pub fn reply_effects(context: &Context, data: &ReplyData) -> Effects {
             _ => mismatched(context, data),
         },
         ReplyData::FileRead(c) => match context {
-            Context::File(o, basis, path, side) => updates.push(StoreUpdate::FilePage(
+            Context::File(o, basis, path, side, _) => updates.push(StoreUpdate::FilePage(
                 convert::file_page(o, basis, path, *side, c),
             )),
             _ => mismatched(context, data),
@@ -80,32 +84,18 @@ pub fn reply_effects(context: &Context, data: &ReplyData) -> Effects {
             Context::Search {
                 scope,
                 query,
-                objective_id,
                 basis,
             } => updates.push(StoreUpdate::Search(view::SearchResults {
                 scope: *scope,
                 query: query.clone(),
                 basis: basis.clone(),
-                objective_id: objective_id.clone(),
                 results: r.results.iter().map(convert::search_result).collect(),
                 truncated: r.truncated,
             })),
             _ => mismatched(context, data),
         },
-        ReplyData::DraftsList(l) => match context {
-            Context::Drafts(o) => updates.push(StoreUpdate::Drafts {
-                objective_id: o.clone(),
-                drafts: l.drafts.iter().map(convert::draft).collect(),
-            }),
-            _ => mismatched(context, data),
-        },
-        ReplyData::InputsList(l) => match context {
-            Context::Inputs(o) => updates.push(StoreUpdate::Inputs {
-                objective_id: o.clone(),
-                inputs: l.inputs.iter().map(convert::input).collect(),
-            }),
-            _ => mismatched(context, data),
-        },
+        // The core pages and publishes these lists itself; none belongs to a context seen here.
+        ReplyData::DraftsList(_) | ReplyData::InputsList(_) => mismatched(context, data),
         ReplyData::MessageSend(i) | ReplyData::FeedbackSubmit(i) => {
             let input = convert::input(i);
             consumed_drafts(context, &input.objective_id, &mut effects);
@@ -114,7 +104,9 @@ pub fn reply_effects(context: &Context, data: &ReplyData) -> Effects {
                 input,
             });
         }
-        ReplyData::DraftSave(d) => updates.push(StoreUpdate::DraftChanged(convert::draft(d))),
+        ReplyData::DraftSave(d) | ReplyData::DraftRetarget(d) => {
+            updates.push(StoreUpdate::DraftChanged(convert::draft(d)))
+        }
         ReplyData::DraftDelete(_) => match context {
             Context::DraftDelete { draft_id, .. } => updates.push(StoreUpdate::DraftDeleted {
                 draft_id: draft_id.clone(),
@@ -126,7 +118,12 @@ pub fn reply_effects(context: &Context, data: &ReplyData) -> Effects {
         ReplyData::ReviewVerify(v) => {
             updates.push(StoreUpdate::VerificationChanged(convert::verification(v)));
         }
-        ReplyData::SettingsUpdate(s) => updates.push(StoreUpdate::Settings(convert::settings(s))),
+        ReplyData::SettingsUpdate(s) => {
+            updates.push(StoreUpdate::Settings(convert::settings(s)));
+            if let Context::VerificationCommands(commands) = context {
+                updates.push(StoreUpdate::VerificationCommandsSaved(commands.clone()));
+            }
+        }
         ReplyData::TerminalOpen(info) => match context {
             Context::Terminal { objective_id, .. } => {
                 updates.push(terminal_opened(objective_id, info));
@@ -186,22 +183,27 @@ pub fn reply_effects(context: &Context, data: &ReplyData) -> Effects {
 /// The effects of a command outcome recovered after the connection dropped, when they differ
 /// from [`reply_effects`]; this is the one place that decides which recovered replies are stale.
 ///
-/// A draft save or an accepted input carries its record as it was when the command completed,
-/// while pages and events loaded since may already hold a later state of it, even at the same
-/// draft revision. That record is left out and reloaded from current service state instead.
-/// Every other outcome (`None`) is applied like a current reply: a deletion is final, and the
-/// store drops an Objective older than the one it already holds.
+/// A saved or readdressed draft, an accepted input or a started check carries its record as it
+/// was when the command completed, while pages and events loaded since may already hold a later
+/// state of it, even at the same draft revision. That record is left out and reloaded from
+/// current service state instead. Every other outcome (`None`) is applied like a current reply:
+/// a deletion is final, and the store drops an Objective older than the one it already holds.
 pub fn recovered_effects(context: &Context, data: &ReplyData) -> Option<Effects> {
     let mut effects = command_settled(context);
     match data {
-        ReplyData::DraftSave(draft) => effects.follow_ups.push(Intent::LoadDrafts {
-            objective_id: ObjectiveId::new(draft.objective_id.as_str()),
-        }),
+        ReplyData::DraftSave(draft) | ReplyData::DraftRetarget(draft) => {
+            effects.follow_ups.push(Intent::LoadDrafts {
+                objective_id: ObjectiveId::new(draft.objective_id.as_str()),
+            })
+        }
         ReplyData::MessageSend(input) | ReplyData::FeedbackSubmit(input) => {
             let objective_id = ObjectiveId::new(input.objective_id.as_str());
             consumed_drafts(context, &objective_id, &mut effects);
             effects.follow_ups.push(Intent::LoadInputs { objective_id });
         }
+        ReplyData::ReviewVerify(check) => effects.follow_ups.push(refresh_objective(
+            &ObjectiveId::new(check.objective_id.as_str()),
+        )),
         _ => return None,
     }
     Some(effects)

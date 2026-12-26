@@ -7,8 +7,8 @@ use crate::presentation::state::model::{ActivityItemId, ObjectiveId};
 use crate::presentation::state::store::StoreUpdate;
 use crate::transport::{agent_session, convert};
 
-pub fn event_updates(event: Event) -> Vec<StoreUpdate> {
-    vec![match event {
+pub fn event_update(event: Event) -> StoreUpdate {
+    match event {
         Event::ObjectiveChanged(s) => StoreUpdate::ObjectiveChanged(convert::summary(&s)),
         Event::ObjectiveDetail(d) => StoreUpdate::ObjectiveDetail(Box::new(convert::detail(&d))),
         Event::ActivityAppended(a) => StoreUpdate::ActivityAppended {
@@ -61,7 +61,7 @@ pub fn event_updates(event: Event) -> Vec<StoreUpdate> {
             terminal_id: c.terminal_id.as_str().to_owned(),
             end: convert::terminal_end(&c),
         },
-    }]
+    }
 }
 
 #[cfg(test)]
@@ -80,15 +80,9 @@ mod tests {
         Id::from_random_bytes([byte; 16])
     }
 
-    fn only(event: Event) -> StoreUpdate {
-        let mut updates = event_updates(event);
-        assert_eq!(updates.len(), 1, "each event is one store update");
-        updates.remove(0)
-    }
-
     #[test]
     fn streamed_text_keeps_its_objective_and_item() {
-        let update = only(Event::ActivityDelta(ActivityDelta {
+        let update = event_update(Event::ActivityDelta(ActivityDelta {
             objective_id: Id::parse(O).unwrap(),
             item_id: id(7),
             append_text: "partial".into(),
@@ -105,7 +99,7 @@ mod tests {
 
     #[test]
     fn a_worktree_change_only_flags_its_objective() {
-        let update = only(Event::WorktreeChanged(WorktreeChanged {
+        let update = event_update(Event::WorktreeChanged(WorktreeChanged {
             objective_id: Id::parse(O).unwrap(),
             capture_id: id(3),
         }));
@@ -119,7 +113,7 @@ mod tests {
 
     #[test]
     fn terminal_output_carries_its_sequence_and_dropped_bytes() {
-        let update = only(Event::TerminalOutput(TerminalOutput {
+        let update = event_update(Event::TerminalOutput(TerminalOutput {
             objective_id: Id::parse(O).unwrap(),
             terminal_id: id(4),
             seq: Counter::new(12),
@@ -139,7 +133,7 @@ mod tests {
 
     #[test]
     fn an_exited_terminal_reports_its_code_and_signal() {
-        let update = only(Event::TerminalClosed(TerminalClosed {
+        let update = event_update(Event::TerminalClosed(TerminalClosed {
             objective_id: Id::parse(O).unwrap(),
             terminal_id: id(4),
             reason: TerminalCloseReason::Exited,
@@ -160,7 +154,7 @@ mod tests {
 
     #[test]
     fn a_closed_extension_dialog_is_named_by_its_ui_id() {
-        let update = only(Event::UiClosed(UiClosed {
+        let update = event_update(Event::UiClosed(UiClosed {
             objective_id: Id::parse(O).unwrap(),
             ui_id: id(9),
             reason: UiCloseReason::Answered,
@@ -179,7 +173,7 @@ mod tests {
             unreachable!("the shared fixture event is an objective change")
         };
         let StoreUpdate::ObjectiveChanged(converted) =
-            only(Event::ObjectiveChanged(summary.clone()))
+            event_update(Event::ObjectiveChanged(summary.clone()))
         else {
             panic!("an objective change");
         };

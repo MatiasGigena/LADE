@@ -2,6 +2,7 @@
 //! lists, file content, diffs and search results, each sized to fit one wire frame.
 
 use lade_core::domain::ids::GitId;
+use lade_core::domain::inspection::ArtifactDigest;
 use lade_protocol::client::{
     ChangeList, ChangeStatus, ChangedFile, ContentNotice, ContentNoticeKind, DiffGetQuery,
     DiffHunk, DiffLine, DiffLineKind, FileContent, FileDiff, FileEncoding, FileReadQuery,
@@ -11,7 +12,7 @@ use lade_protocol::client::{
 use lade_protocol::json_len;
 use lade_protocol::types::{Counter, Digest};
 
-use crate::adapters::artifacts::{ArtifactDigest, ArtifactStore, MAX_ARTIFACT_PAGE};
+use crate::adapters::artifacts::{ArtifactStore, MAX_ARTIFACT_PAGE};
 use crate::adapters::git::{self, GrepQuery, LineKind, ObjectKind, Repository};
 use crate::storage::CaptureRow;
 
@@ -24,7 +25,7 @@ use super::{MAX_DIFF_LINES, MAX_DIFF_TEXT, MAX_FILES, MAX_PAGE_JSON, Resolved};
 
 pub(super) fn wire_status(status: git::ChangeStatus) -> ChangeStatus {
     match status {
-        git::ChangeStatus::Added | git::ChangeStatus::Copied { .. } => ChangeStatus::Added,
+        git::ChangeStatus::Added => ChangeStatus::Added,
         git::ChangeStatus::Modified => ChangeStatus::Modified,
         git::ChangeStatus::Deleted => ChangeStatus::Deleted,
         git::ChangeStatus::Renamed { .. } => ChangeStatus::Renamed,
@@ -77,6 +78,7 @@ pub(super) fn change_list(
         target: resolved.target.clone(),
         files: Vec::new(),
         truncated: false,
+        total_files: Counter::new(files.len() as u64),
         total_added: Counter::new(files.iter().map(|f| f.added).sum()),
         total_removed: Counter::new(files.iter().map(|f| f.removed).sum()),
         capture_id: resolved.capture_id.map(|c| wire_id(c.uuid())),
@@ -206,8 +208,10 @@ pub(super) fn chunk_page(
         }
         let valid = match std::str::from_utf8(&page.data) {
             Ok(text) => text,
-            Err(e) if e.error_len().is_none() => std::str::from_utf8(&page.data[..e.valid_up_to()])
-                .map_err(|_| invalid("the page is not valid UTF-8"))?,
+            Err(e) if e.error_len().is_none() && !page.eof => {
+                std::str::from_utf8(&page.data[..e.valid_up_to()])
+                    .map_err(|_| invalid("the page is not valid UTF-8"))?
+            }
             Err(e) => {
                 return Err(Rejection::new(
                     lade_protocol::client::ErrorCode::UnsupportedContent,
@@ -230,7 +234,7 @@ pub(super) fn chunk_page(
         Some(valid[..end].to_string())
     };
     Ok(FileContent {
-        artifact_digest: Digest::parse(digest.to_hex())
+        artifact_digest: Digest::parse(digest.hex())
             .map_err(|_| invalid("the content digest is not canonical"))?,
         total_bytes: Counter::new(page.total_bytes),
         offset: Counter::new(page.offset),
@@ -251,7 +255,7 @@ pub(super) fn retain(artifacts: &ArtifactStore, bytes: &[u8]) -> Result<Digest, 
     let digest = artifacts
         .put(bytes)
         .map_err(artifact_rejection("content could not be retained"))?;
-    Digest::parse(digest.to_hex()).map_err(|_| invalid("the content digest is not canonical"))
+    Digest::parse(digest.hex()).map_err(|_| invalid("the content digest is not canonical"))
 }
 
 pub(super) fn read_file(
@@ -309,7 +313,7 @@ pub(super) fn read_diff(
     };
     let old_digest = side_digest(&resolved.old, old_path.as_ref().unwrap_or(&path))?;
     let new_digest = side_digest(&resolved.new, &path)?;
-    let mut truncated = diff.truncated || diff.too_large;
+    let mut truncated = diff.truncated;
     let mut lines_left = MAX_DIFF_LINES;
     let mut text_left = MAX_DIFF_TEXT;
     let mut hunks = Vec::new();
@@ -374,7 +378,7 @@ pub(super) fn search_tree(
     let (results, truncated) = match query.scope {
         SearchScope::Files => {
             let needle = query.query.as_bytes().to_ascii_lowercase();
-            let entries = repo.ls_tree(tree, None, true).map_err(git_rejection)?;
+            let entries = repo.ls_tree(tree).map_err(git_rejection)?;
             let mut matched: Vec<SearchResult> = entries
                 .iter()
                 .filter(|e| e.kind == ObjectKind::Blob)

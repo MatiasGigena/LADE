@@ -25,49 +25,13 @@ The execution backlog is the IMP-001 to IMP-016 increments below (Deliver the fi
 
 The implementation driver produces evidence; the maintainer approves consequential defaults, changes to accepted contracts, product acceptance and release go/no-go. Work in an isolated branch per reviewable increment. Do not merge prototype branches wholesale. New native production components are built against the accepted contracts, not by promoting permissive fixture brokers.
 
-## 3. Initial technical contract proposal
+## 3. Technical contract
 
-These decisions make the first increment concrete. They are **implementation proposals for review**, not assertions about existing code. IMP-001 ratifies the wire envelope and toolchain; each storage/security/Git increment ratifies its bounded protocol before effects.
+The contracts are defined by the documents of the parts that implement them: the [wire contract](protocol-v1.md) (envelope, framing, identities, decoded bounds, duplicate operations, error outcomes), the [service](service.md) ([admission](service.md#admission-transport), [records and durability](service.md#storage), [restart recovery](service.md#restart-recovery)) and the [architecture](../../architecture.md#4-durable-commands-artifacts-and-recovery) (command order, reconciliation, host authority), with [build commands](build.md). The [performance budgets](../planning/performance-budgets.md) are the only numeric target table, and the [readiness policies](../planning/implementation-readiness.md#accepted-release-boundary-diagnostics-storage-and-execution-policies) govern hard limits, storage pressure and diagnostics. Independent wire/security sign-off remains pending. `contracts/v1/schema.json` specifies the actual envelope. Current implementation coverage and remaining gates are recorded in [acceptance status](acceptance-status.md).
 
-The foundational DTO/schema, framing, identities and decoded/chunk bounds are defined in the [wire contract](protocol-v1.md), with [build commands](build.md) and [service admission](service.md#admission-transport). Independent wire/security sign-off remains pending. The examples below remain illustrative; `contracts/v1/schema.json` specifies the actual envelope. Current implementation coverage and remaining gates are recorded in [acceptance status](acceptance-status.md).
+### Exact inspection and drafts
 
-### 3.1 Identity and command envelope
-
-Propose protocol major version 1. Use opaque typed IDs with explicit validation; UUIDv4 is the proposed generated-ID representation. Carry integer revisions/sequence values as bounded decimal strings across Rust/TypeScript to avoid numeric precision loss. Do not encode authorization in an ID. Git identities carry the repository object-format algorithm and complete object ID; do not assume every repository uses SHA-1.
-
-Client frames: four-byte unsigned big-endian UTF-8 JSON body length, followed by exactly that body. Worker frames: one UTF-8 JSON object per byte LF. Escape embedded newlines; do not split JSONL on Unicode U+2028/U+2029. Both instantiate the already accepted 1 MiB encoded-body cap. Reserve control capacity and apply the canonical frame, queue and replay limits **before** unbounded allocation. Define bounded JSON depth/collections/strings and finite chunk reassembly in IMP-001; an encoded-size check alone is insufficient.
-
-An illustrative request, with symbolic IDs rather than real repository data:
-
-```json
-{
-  "protocol": 1,
-  "kind": "command",
-  "request_id": "request-identity",
-  "operation_id": "stable-user-action-identity",
-  "expected_service_epoch": "current-service-identity",
-  "scope": {
-    "workspace_id": "workspace-identity",
-    "objective_id": "objective-identity",
-    "session_id": "session-identity",
-    "association_revision": "3"
-  },
-  "name": "feedback.submit",
-  "payload": {
-    "batch_id": "batch-identity",
-    "expected_draft_revision": "7",
-    "delivery_mode": "follow_up"
-  }
-}
-```
-
-The service derives caller authority from the admitted channel, never a payload `actor`, `role` or `approved` field. Service/association/execution generations reject stale requests but are not secrets. A separate authenticated connection/control capability protocol must prevent workers from impersonating the single controlling client.
-
-Response families: rejection with typed reason; durable acceptance with input/operation identity; query result; ordered state/event projection. Operation completion is a separate result. After lost acknowledgement query `operation.get`; do not submit the action as a new operation to make the error disappear. Matching duplicate operation/payload returns the original input outcome; mismatched reuse rejects.
-
-Large logical pi messages/images/tool results are chunked or referenced through authorized artifacts, not truncated to 1 MiB. Pin correlation, order, checksum/length, ownership, cancellation and reassembly bounds. Streaming visual projections may be coalesced; accepted input, evidence, protected transitions and pi semantics may not be silently dropped. A slow client resynchronizes from a snapshot and paged history; a worker has a bounded drain/spool or explicit failure path, never unbounded disk buffering.
-
-### 3.2 Exact inspection and drafts
+These rules are **implementation proposals for review**, not assertions about existing code; each storage, security and Git increment ratifies its part before effects.
 
 Propose an immutable content manifest with: artifact ID, content digest/length, repository-relative path representation, file kind/mode, capture kind, source Git identity where applicable, Objective/session association, comparison target and diff side. Use SHA-256 for owned byte-content identities as an implementation proposal, distinct from Git's object IDs. Specify canonical manifest serialization before relying on its hash.
 
@@ -76,34 +40,6 @@ Selections use zero-based half-open **byte offsets in exact retained content**. 
 A live capture proves the displayed bytes, not an atomic multi-file state. A frozen candidate requires writer exclusion, coherent manifest construction and target association. Symlink handling, modes, deletes, renames, untracked files, binary content, capture races and Git object retention are explicit IMP-004/009 acceptance cases.
 
 Draft revisions use compare-and-set updates. Return the acknowledged durable revision; a newer edit never becomes Saved because an older write completed. A stale item blocks its **whole** batch until explicit update/removal, including if it becomes stale between durable acceptance and dispatch. Accepted input remains immutable; a corrected submission is linked new input. Missing/stale destination or generation never triggers silent rerouting.
-
-### 3.3 Records and durability
-
-Define migrations for these record families, not separate databases per module:
-
-| Record family | Required identity/invariant |
-| --- | --- |
-| Workspace, Objective, intent | Stable IDs, repository association, explicit human-owned intent and accepted lifecycle |
-| Session association and execution | Pi-native ID/file reference, association revision, execution generation and lifecycle |
-| Draft and batch | Monotonic draft revision, exact retained context, submitted-input association |
-| Accepted input and operation | Immutable canonical payload, operation identity, acceptance fact and distinct delivery/result state |
-| Candidate, verification, approval | Exact manifest/target, evidence provenance, override reason where allowed; consumable invalidatable approval |
-| Grant, extension trust and pending interaction | Execution-bound authority versus immutable-code trust; request validity and expiry |
-| Artifact and reference ownership | Immutable identity, durable bytes, retention references and bounded temporary state |
-
-SQLite WAL/FULL, explicit dependency injection and artifact-before-reference ordering are the proposed architecture implementation, not a new durability promise. IMP-003/004 must prove crash outcomes and migrations before these paths are used. State-changing operations use short explicit transactions; cross-module atomic association must not be split by generic independent repositories. No transaction spans Git, the pi session files and the product database.
-
-Durable dispatch intent is not a generic retrying outbox. Record known phases; a write to a worker pipe followed by failure may remain uncertain. Reconcile and surface that state without replay. Distinguish reversible product bookkeeping from non-retractable external effects.
-
-### 3.4 Contract error outcomes
-
-Define typed errors for unauthorized caller, stale service/association/execution/reference/candidate/target, invalid lifecycle, unsupported content/version, durability failure, permission/limit denial, interrupted/unknown operation and expired replay cursor. Preserve a safe action: refresh, inspect previous context, query operation, retry an idempotent read or request explicit continuation. Do not mark every error automatically retryable. No raw secret, prompt or source content in default diagnostics.
-
-### 3.5 Safety prerequisites and numeric sources
-
-The accepted [performance/transport budgets](../planning/performance-budgets.md) are the only runtime target table. Their fixture-derived targets are not observed production performance, kill thresholds or permission to reduce pi compatibility. Four workers is a measurement point, not a product concurrency limit. First-slice and concurrency issues use the exact reference workloads, accounting, repeats, latency definitions and soak criterion from that document.
-
-Hard execution CPU/memory/process-thread/writable-storage limits, capture/spool/history reserves and diagnostic rotation defaults remain explicit approval gates. IMP-004/006 proposes finite defaults with units, aggregate accounting, mechanism and exhaustion tests; the maintainer approves before the affected boundary or untrusted execution. An unspecified quota or disk monitor alone does not satisfy hard storage enforcement. Do not substitute cgroups for disk quotas, automatically expand limits, or delete retained history under pressure.
 
 ## 4. Backlog and dependency graph
 
@@ -139,9 +75,9 @@ The fields below, this spec's common Definition of Done and the linked A-rows fo
 
 **Outcome:** the selected native/Rust/Node arrangement can build from pinned inputs, with machine-checkable dependency boundaries and protocol fixtures before runtime features.
 
-**Scope:** review the four-crate layout and proposed Rust/gtk4-rs client; pin supported compiler/native/runtime/dependency set on Mint; preserve the narrow pi fork/patch manifest. Establish command/response/event DTOs, framing, identity validation, admission design, decoded/chunk bounds and error fixtures. Add build/test commands, locked manifests and architecture checks. No provider calls, shell tools or user-repository writes.
+**Scope:** review the four-crate layout and proposed Rust/gtk4-rs client; pin supported compiler/native/runtime/dependency set on Mint; preserve the narrow pi fork/patch manifest. Establish command/response/event DTOs, framing, identity validation, admission design, decoded bounds and error fixtures. Add build/test commands, locked manifests and architecture checks. No provider calls, shell tools or user-repository writes.
 
-**Acceptance:** clean checkout builds the minimal native shell and service entry points; the client cannot depend on service/storage; domain tests need neither GTK nor SQLite. Rust/TypeScript fixtures agree on valid/invalid frames, Unicode, partial reads, duplicate requests and oversized/deep input. Exact version mismatches reject before commands. Wire/security reviewers sign off the controlling-client versus worker admission design; a UI role field is insufficient.
+**Acceptance:** clean checkout builds the minimal native shell and service entry points; the client cannot depend on service/storage; domain tests need neither GTK nor SQLite. The Rust fixtures cover valid/invalid frames, Unicode, partial reads and oversized/deep input for both contracts, and the TypeScript worker agrees on those of the worker contract; service tests cover duplicate requests. Exact version mismatches reject before commands. Wire/security reviewers sign off the controlling-client versus worker admission design; a UI role field is insufficient.
 
 **Evidence:** dependency graph, pinned manifests, documented commands and actual outputs; fixture corpus and size-bound failures. Proposed commands once configured: locked workspace build/tests and the package's named TypeScript test script. Do not report commands as run before they exist. **A coverage:** A12, A15, A19, A22 foundations. **Excluded:** feature implementation, invented full API parity and a new framework.
 
@@ -165,7 +101,7 @@ The fields below, this spec's common Definition of Done and the linked A-rows fo
 
 **Acceptance:** only the controlling client can request mutations; wrong/stale identities and versions reject; domain/state does not live in widgets. Lost acknowledgement is queried, no duplicate Objective. Database write failure/corruption is visible and preserved; reopening never silently resets the store. Client loss does not stop service availability; service restart invalidates authority as specified. No blocking I/O on GTK's main context.
 
-**Evidence:** IPC integration tests, migration/fault traces and reconnect snapshots; diagnostic fixtures without secrets/bodies. **A coverage:** A09/A10/A12/A21/A24. **Excluded:** agent execution and any promise that session files participate in SQLite transactions.
+**Evidence:** IPC integration tests, migration/fault traces and reconnect snapshots; diagnostic fixtures without secrets/bodies. **A coverage:** A04/A09/A10/A12/A21/A24. **Excluded:** agent execution and any promise that session files participate in SQLite transactions.
 
 <a id="imp-004"></a>
 ### IMP-004 — Inspect and search exact retained repository context
@@ -176,7 +112,7 @@ The fields below, this spec's common Definition of Done and the linked A-rows fo
 
 **Acceptance:** uncommitted text is retained without creating a development commit; viewing does not freeze writers. A working capture never claims atomic multi-file state. Unicode/CRLF/non-UTF-8 paths, symlinks, renames, binary/large files, external changes and search-result staleness behave explicitly. Read access cannot escape grants. Disk-full at each publication step preserves prior references; Cleanup/Git GC cannot erase referenced bytes. Stress content is bounded/paged, not apparently complete truncation.
 
-**Evidence:** exact byte/hash fixtures, race/symlink cases, storage faults and native version-labelled captures. **A coverage:** A01/A02/A03/A06/A19/A24. **Excluded:** semantic navigation engine, automatic re-anchoring and embedded editing.
+**Evidence:** exact byte/hash fixtures, race/symlink cases, storage faults and native version-labelled captures. **A coverage:** A01/A02/A03/A04/A06/A19/A24. **Excluded:** semantic navigation engine, automatic re-anchoring and embedded editing.
 
 <a id="imp-005"></a>
 ### IMP-005 — Save, restore and explicitly submit versioned feedback
@@ -220,7 +156,7 @@ The fields below, this spec's common Definition of Done and the linked A-rows fo
 
 **Acceptance:** maintain clear/abort/steering/follow-up ordering; settled turn is not Objective completion. Preserve native tool payloads and logical large results. Persist/reconcile selected tree-leaf identity and live-versus-history differences. Host owns semantic-UI cancellation and stale replies; respect valid pending interactions and actual timeout/disconnect policy. Required unsupported extension UI is rejected before activation, not by assuming an exception vetoes effects. Crash-before/after dispatch/tool effects remains known or explicitly uncertain, with no blind resend.
 
-**Evidence:** retained SDK seam scenarios adapted to Rust supervision, real framed IPC, worker/service fault injection and context-generation rejection. **A coverage:** A02/A03/A09/A10/A12/A15/A16 foundations. **Excluded:** loop reimplementation, fixtures as full provider conformance and test-provider-only release scope.
+**Evidence:** retained SDK seam scenarios adapted to Rust supervision, real framed IPC, worker/service fault injection and context-generation rejection. **A coverage:** A02/A03/A09/A10/A12/A15/A16/A19 foundations. **Excluded:** loop reimplementation, fixtures as full provider conformance and test-provider-only release scope.
 
 <a id="imp-009"></a>
 ### IMP-009 — Freeze, verify, approve and integrate an exact Change Set
@@ -310,37 +246,6 @@ The fields below, this spec's common Definition of Done and the linked A-rows fo
 
 **Evidence:** release manifest, acceptance report linked to all source commits/runs, supported-host records and explicit decision. **A coverage:** A01–A24. **Excluded:** autonomous release, remote deployment or self-granted authorization.
 
-## 6. Coverage crosswalk
-
-This is a navigation index, not a replacement acceptance matrix. IMP-016 verifies **every** row on the installed release; the table lists the main implementation owners and supporting issues. Initial fixtures never count as the complete obligation.
-
-| Accepted gate | Main implementation evidence |
-| --- | --- |
-| A01 Intent/understanding | IMP-002, IMP-004, IMP-010, IMP-015 |
-| A02 Valid feedback | IMP-004, IMP-005, IMP-008, IMP-010 |
-| A03 Stale context/routing | IMP-004, IMP-005, IMP-008, IMP-011 |
-| A04 Draft/submission durability | IMP-003, IMP-004, IMP-005, IMP-010 |
-| A05 Frozen return | IMP-009, IMP-010 |
-| A06 Revision comparison | IMP-004, IMP-009, IMP-010 |
-| A07 Target/checkout safety | IMP-006, IMP-009, IMP-013 |
-| A08 Verification provenance | IMP-009, IMP-010 |
-| A09 Input crash phases | IMP-003, IMP-005, IMP-008, IMP-013 |
-| A10 Recovery/authority expiry | IMP-003, IMP-006, IMP-008, IMP-009, IMP-012, IMP-013, IMP-014 |
-| A11 Filesystem/Git containment | IMP-006, IMP-009, IMP-013 |
-| A12 Forged authority | IMP-001, IMP-003, IMP-006, IMP-007, IMP-008, IMP-013 |
-| A13 Descendants/revocation | IMP-006, IMP-007, IMP-012, IMP-013 |
-| A14 Network/trust/credentials | IMP-007, IMP-011, IMP-013, IMP-014 |
-| A15 SDK conformance | IMP-001, IMP-008, IMP-011, IMP-013 |
-| A16 Full provider/auth | IMP-007, IMP-011, IMP-013, IMP-014 |
-| A17 Keyboard/focus | IMP-002, IMP-010, IMP-012, IMP-013 |
-| A18 Orca/contrast/scaling | IMP-002, IMP-010, IMP-012, IMP-013 |
-| A19 Load/backpressure | IMP-001, IMP-004, IMP-008, IMP-010, IMP-012, IMP-013 |
-| A20 End actions/integration | IMP-006, IMP-009, IMP-010 |
-| A21 Platform/lifetime/attention | IMP-003, IMP-012, IMP-014 |
-| A22 Distribution/update | IMP-001, IMP-014 |
-| A23 Product comprehension | IMP-015 |
-| A24 Diagnostics/retention | IMP-003, IMP-004, IMP-005, IMP-006, IMP-010, IMP-013, IMP-014 |
-
 ## 7. Common Definition of Done and change control
 
 Every implementation PR states the stable issue key, exact scope, source decision/contract and covered A-rows. Retain reproducible fixtures, component versions and commands actually run. Tests must cover the primary path and the relevant rejection/interruption path, not just snapshots of successful UI.
@@ -350,11 +255,3 @@ No unrelated edits, real credentials, personal source text or raw provider trans
 Update the owning contract when its implementation changes; do not fork another spec into an issue comment. UI changes update visual tokens centrally and retain actual native captures. New durable stores, frameworks, security exceptions, APIs or dependencies need a concrete reason and review, not a generic claim of cleanliness. Product-policy changes require the maintainer; a supported implementation detail can be accepted in its owning technical PR.
 
 Before choosing work, read the increment and its dependencies above. Further splitting is allowed only for a genuinely reviewable result with explicit acceptance; do not create a task for every folder.
-
-## 8. Handoff and next authorized action
-
-This spec, the architecture and the proposed visual tokens have been reviewed.
-
-Once production implementation is separately authorized, assign a driver to IMP-001 and then IMP-002/003 as their prerequisites permit. No extra broad decision-stage prototype, pi-internals certification project or microservice design phase is required. The hard-limit and containment gates still precede any untrusted execution.
-
-This specification is deliberately executable in increments: initial contracts and native component validation first, one complete collaboration loop next, full compatibility/concurrency and installed release afterward. A later issue's open engineering detail cannot silently relax an accepted contract; resolve it at its named boundary before the corresponding code performs effects.

@@ -10,7 +10,7 @@ use crate::presentation::state::agent_session::{
     UiAnswer,
 };
 use crate::presentation::state::model::{
-    ActionAvailability, ExecutionState, ModelRef, ObjectiveId,
+    ActionAvailability, ActionSurface, ExecutionState, ModelRef, ObjectiveId,
 };
 use crate::presentation::state::store::{Change, StoreUpdate};
 
@@ -64,12 +64,22 @@ impl Controller {
         if relevant {
             self.apply_picker_defaults();
         }
+        if changes.contains(&Change::SelectionOutdated)
+            && let Some(id) = self.selected()
+        {
+            self.load_objective(&id);
+        }
+        for change in changes {
+            if let Change::Changes(id) = change {
+                self.follow_changes(id);
+            }
+        }
     }
 
     /// Chooses a default provider, model and thinking level when the current choice is not in
     /// the catalogue, writes it to the store and requests that provider's models if missing.
     fn apply_picker_defaults(&self) {
-        let (choice, missing) = {
+        let choice = {
             let state = self.store.state();
             let agent_session = &state.agent_session;
             let Some(catalog) = &agent_session.catalog else {
@@ -103,27 +113,15 @@ impl Controller {
             if provider.is_none() {
                 return;
             }
-            let choice = ModelChoice {
+            ModelChoice {
                 model: preferred
                     .filter(|m| Some(&m.provider) == provider.as_ref())
                     .map(|m| m.id),
                 thinking: session.and_then(|s| s.thinking).unwrap_or_default(),
                 provider,
-            };
-            let missing = choice
-                .provider
-                .as_ref()
-                .filter(|p| !agent_session.models.contains_key(*p))
-                .cloned();
-            (choice, missing)
+            }
         };
-        self.store
-            .apply_all(vec![StoreUpdate::AgentSession(AgentSessionUpdate::Choice(
-                choice,
-            ))]);
-        if let Some(provider) = missing {
-            self.load_models(Some(provider));
-        }
+        self.choose_model(choice);
     }
 
     pub fn readiness(&self) -> Readiness {
@@ -132,21 +130,28 @@ impl Controller {
 
     pub fn chosen_model(&self) -> Result<(ModelRef, ThinkingLevel), String> {
         match self.readiness() {
-            Readiness::Ready { model, thinking } => Ok((model.model_ref(), thinking)),
+            Readiness::Ready { model, thinking } => {
+                Ok((ModelRef::new(model.provider, model.id), thinking))
+            }
             other => Err(other.problem().unwrap_or_default()),
         }
     }
 
     fn session_target(&self, when: SessionUse) -> Result<ObjectiveId, String> {
+        let objective_id = self.selected_or_err()?;
+        self.session_usable(&objective_id, when)?;
+        Ok(objective_id)
+    }
+
+    fn session_usable(&self, objective_id: &ObjectiveId, when: SessionUse) -> Result<(), String> {
         let state = self.store.state();
         let detail = state
-            .selected_detail()
-            .ok_or_else(|| "Select an Objective first".to_owned())?;
+            .detail(objective_id)
+            .ok_or("The Objective is not loaded")?;
         if detail.session.is_none() {
             return Err("Start the agent first".to_owned());
         }
-        when.allowed_in(detail.summary.execution.state)?;
-        Ok(detail.summary.objective_id.clone())
+        Ok(when.allowed_in(detail.summary.execution.state)?)
     }
 
     /// How a view should offer an Agent Session operation sent under `when`, by the same rule
@@ -212,8 +217,9 @@ impl Controller {
         Ok(())
     }
 
-    pub fn import_session(&self, path: PathBuf) -> Result<(), String> {
-        let objective_id = self.session_target(SessionUse::BetweenTurns)?;
+    /// Imports into the Objective the file was chosen for, whichever one is selected since.
+    pub fn import_session(&self, objective_id: ObjectiveId, path: PathBuf) -> Result<(), String> {
+        self.session_usable(&objective_id, SessionUse::BetweenTurns)?;
         self.emit(Intent::ImportSession { objective_id, path });
         Ok(())
     }
@@ -263,6 +269,7 @@ impl Controller {
         self.emit(Intent::ImportProfile { source });
     }
 
+    /// Sends the answer, and drops an earlier refusal so that a kept one is about this answer.
     pub fn answer_dialog(&self, ui_id: &str, answer: UiAnswer) -> Result<(), String> {
         let dialog = self
             .store
@@ -273,6 +280,10 @@ impl Controller {
             .find(|d| d.ui_id == ui_id)
             .cloned()
             .ok_or_else(|| "The dialog was already closed".to_owned())?;
+        self.store.apply(StoreUpdate::RefusalCleared {
+            objective_id: dialog.objective_id.clone(),
+            surface: ActionSurface::Dialog,
+        });
         self.emit(Intent::RespondDialog {
             objective_id: dialog.objective_id,
             ui_id: dialog.ui_id,

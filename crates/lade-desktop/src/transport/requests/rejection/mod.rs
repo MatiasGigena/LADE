@@ -30,7 +30,7 @@ fn reason_and_advice(rejection: &Rejection) -> String {
 }
 
 fn technical_details(rejection: &Rejection) -> String {
-    let code = convert::error_code(rejection.code);
+    let code = rejection.code.as_str();
     if rejection.detail.is_empty() {
         code.to_owned()
     } else {
@@ -44,10 +44,6 @@ pub fn refusal(action: &str, rejection: &Rejection) -> Refusal {
         message: format!("Couldn't {action}. {}", reason_and_advice(rejection)),
         details: technical_details(rejection),
     }
-}
-
-pub fn rejection_message(action: &str, rejection: &Rejection) -> String {
-    refusal(action, rejection).message
 }
 
 /// Names the submitted drafts the service reported as stale, so the reviewer knows which to fix.
@@ -88,20 +84,27 @@ pub fn rejection_effects(context: &Context, rejection: &Rejection) -> Effects {
     match context {
         Context::Objective(o) => updates.push(StoreUpdate::ObjectiveLoadFailed {
             objective_id: o.clone(),
-            message: refused.message,
+            refusal: refused,
         }),
         Context::Changes(o, basis) => updates.push(StoreUpdate::ChangesFailed {
             objective_id: o.clone(),
             basis: basis.clone(),
             message: refused.message,
         }),
-        Context::Diff(o, _, path) | Context::File(o, _, path, _) => {
-            updates.push(StoreUpdate::ViewerFailed {
-                objective_id: o.clone(),
-                path: path.clone(),
-                message: refused.message,
-            });
-        }
+        Context::Diff(o, basis, path) => updates.push(StoreUpdate::DiffFailed {
+            objective_id: o.clone(),
+            basis: basis.clone(),
+            path: path.clone(),
+            message: refused.message,
+        }),
+        Context::File(o, basis, path, side, offset) => updates.push(StoreUpdate::FilePageFailed {
+            objective_id: o.clone(),
+            basis: basis.clone(),
+            path: path.clone(),
+            side: *side,
+            offset: *offset,
+            message: refused.message,
+        }),
         Context::OpenWorkspace => {
             if rejection.code == wire::ErrorCode::InvalidRequest {
                 refused.message.push_str(" Choose the repository folder containing .git, not .git itself. It needs at least one commit.");
@@ -126,6 +129,12 @@ pub fn rejection_effects(context: &Context, rejection: &Rejection) -> Effects {
         | Context::Models(_)
         | Context::Tree(_)
         | Context::Resources => updates.push(notice(NoticeScope::General, refused)),
+        Context::VerificationCommands(commands) => {
+            updates.push(StoreUpdate::VerificationCommandsRefused {
+                commands: commands.clone(),
+                refusal: refused,
+            });
+        }
         Context::DraftDelete { draft_id, .. } => updates.push(StoreUpdate::DraftDeleteRefused {
             draft_id: draft_id.clone(),
             refusal: refused,

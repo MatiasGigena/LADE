@@ -256,7 +256,7 @@
       ]
     },
     "SafeAction": {"enum": ["refresh", "inspect_previous", "query_operation", "retry_read", "explicit_continue", "none"]},
-    "OperationState": {"enum": ["accepted", "pending", "completed", "blocked", "uncertain", "unknown"]},
+    "OperationState": {"enum": ["pending", "completed", "uncertain", "unknown"]},
     "Rejection": {
       "type": "object",
       "additionalProperties": false,
@@ -780,6 +780,17 @@
         "body": {"type": "string"}
       }
     },
+    "DraftRetargetCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["draft_id", "expected_revision", "destination_session_id", "association_revision"],
+      "properties": {
+        "draft_id": {"$ref": "#/$defs/Id"},
+        "expected_revision": {"$ref": "#/$defs/Counter"},
+        "destination_session_id": {"$ref": "#/$defs/Id"},
+        "association_revision": {"$ref": "#/$defs/Counter"}
+      }
+    },
     "DraftDeleteCommand": {
       "type": "object",
       "additionalProperties": false,
@@ -877,12 +888,13 @@
     "ChangeList": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["basis_label", "target", "files", "truncated", "total_added", "total_removed"],
+      "required": ["basis_label", "target", "files", "truncated", "total_files", "total_added", "total_removed"],
       "properties": {
         "basis_label": {"$ref": "#/$defs/Label"},
         "target": {"$ref": "#/$defs/TargetRef"},
         "files": {"type": "array", "items": {"$ref": "#/$defs/ChangedFile"}, "maxItems": 1024},
         "truncated": {"type": "boolean"},
+        "total_files": {"$ref": "#/$defs/Counter"},
         "total_added": {"$ref": "#/$defs/Counter"},
         "total_removed": {"$ref": "#/$defs/Counter"},
         "capture_id": {"$ref": "#/$defs/Id"},
@@ -999,17 +1011,6 @@
         "message": {"$ref": "#/$defs/ShortText"}
       }
     },
-    "Scope": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["workspace_id", "objective_id", "session_id", "association_revision"],
-      "properties": {
-        "workspace_id": {"$ref": "#/$defs/Id"},
-        "objective_id": {"$ref": "#/$defs/Id"},
-        "session_id": {"$ref": "#/$defs/Id"},
-        "association_revision": {"$ref": "#/$defs/Counter"}
-      }
-    },
     "TerminalMode": {"enum": ["read_write", "read_only"]},
     "TerminalOpenCommand": {
       "type": "object",
@@ -1074,7 +1075,7 @@
       "properties": {
         "objective_id": {"$ref": "#/$defs/Id"},
         "terminal_id": {"$ref": "#/$defs/Id"},
-        "reason": {"enum": ["exited", "closed", "review_freeze", "lifecycle", "failed"]},
+        "reason": {"enum": ["exited", "closed", "review_freeze", "lifecycle"]},
         "exit_code": {"$ref": "#/$defs/Counter"},
         "signal": {"$ref": "#/$defs/Counter"}
       }
@@ -1490,6 +1491,18 @@
             "operation_id": {"$ref": "#/$defs/Id"},
             "name": {"const": "draft.save"},
             "payload": {"$ref": "#/$defs/DraftSaveCommand"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "request_id", "operation_id", "name", "payload"],
+          "properties": {
+            "kind": {"const": "request"},
+            "request_id": {"$ref": "#/$defs/Id"},
+            "operation_id": {"$ref": "#/$defs/Id"},
+            "name": {"const": "draft.retarget"},
+            "payload": {"$ref": "#/$defs/DraftRetargetCommand"}
           }
         },
         {
@@ -2226,6 +2239,27 @@
             "kind": {"const": "reply"},
             "request_id": {"$ref": "#/$defs/Id"},
             "name": {"const": "draft.save"},
+            "result": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["status", "data"],
+                  "properties": {"status": {"const": "ok"}, "data": {"$ref": "#/$defs/Draft"}}
+                },
+                {"$ref": "#/$defs/Rejection"}
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "request_id", "name", "result"],
+          "properties": {
+            "kind": {"const": "reply"},
+            "request_id": {"$ref": "#/$defs/Id"},
+            "name": {"const": "draft.retarget"},
             "result": {
               "oneOf": [
                 {
@@ -3057,6 +3091,25 @@
           "additionalProperties": false,
           "required": ["name", "result"],
           "properties": {
+            "name": {"const": "draft.retarget"},
+            "result": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["status", "data"],
+                  "properties": {"status": {"const": "ok"}, "data": {"$ref": "#/$defs/Draft"}}
+                },
+                {"$ref": "#/$defs/Rejection"}
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "result"],
+          "properties": {
             "name": {"const": "draft.delete"},
             "result": {
               "oneOf": [
@@ -3716,43 +3769,7 @@
         },
         {"$ref": "#/$defs/Request"},
         {"$ref": "#/$defs/Reply"},
-        {"$ref": "#/$defs/Event"},
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["kind", "transfer_id", "owner", "execution_generation", "total_bytes", "sha256"],
-          "properties": {
-            "kind": {"const": "chunk.start"},
-            "transfer_id": {"$ref": "#/$defs/Id"},
-            "owner": {"$ref": "#/$defs/Scope"},
-            "execution_generation": {"$ref": "#/$defs/Counter"},
-            "total_bytes": {"$ref": "#/$defs/Counter"},
-            "sha256": {"$ref": "#/$defs/Digest"}
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["kind", "transfer_id", "index", "hex"],
-          "properties": {
-            "kind": {"const": "chunk.data"},
-            "transfer_id": {"$ref": "#/$defs/Id"},
-            "index": {"$ref": "#/$defs/Counter"},
-            "hex": {"type": "string", "format": "chunk-hex"}
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["kind", "transfer_id"],
-          "properties": {"kind": {"const": "chunk.end"}, "transfer_id": {"$ref": "#/$defs/Id"}}
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["kind", "transfer_id"],
-          "properties": {"kind": {"const": "chunk.cancel"}, "transfer_id": {"$ref": "#/$defs/Id"}}
-        }
+        {"$ref": "#/$defs/Event"}
       ]
     }
   }

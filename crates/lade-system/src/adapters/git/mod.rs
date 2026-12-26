@@ -6,12 +6,12 @@ mod error;
 mod fixtures;
 mod ids;
 mod integrate;
+mod nested;
 mod refs;
 mod tree;
 mod worktree;
 
 use std::ffi::OsString;
-use std::fs;
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -21,14 +21,14 @@ use command::GitCommand;
 use lade_core::domain::ids::{GitAlgorithm, GitId};
 
 pub use capture::{MAX_SKIPPED_NESTED, WorkingCapture, user_excludes_file};
-pub use command::{Diagnostics, LADE_IDENTITY_EMAIL, LADE_IDENTITY_NAME, STDERR_LIMIT};
+pub use command::{Diagnostics, LADE_IDENTITY_EMAIL, LADE_IDENTITY_NAME};
 pub use diff::{
     ChangeStatus, ChangedFile, DiffLine, FileDiff, Hunk, LineKind, MAX_DIFF_BLOB_BYTES,
     MAX_DIFF_LINES,
 };
 pub use error::{GitError, TargetBusyReason};
-pub use ids::{GitVersion, RepoPath, empty_tree, parse_id};
-pub use integrate::{CheckoutInfo, MergeOutcome, SquashOutcome, SquashRequest, TargetCheckout};
+pub use ids::{GitVersion, RepoPath, parse_id};
+pub use integrate::{CheckoutInfo, MergeOutcome, SquashRequest, TargetCheckout};
 pub use refs::{
     Branch, CommitSpec, escape_branch_name, unescape_branch_name, validate_branch_name,
     validate_refname,
@@ -45,16 +45,6 @@ pub const MIN_GIT_VERSION: GitVersion = GitVersion::new(2, 36, 0);
 pub const MIN_MERGE_TREE_VERSION: GitVersion = GitVersion::new(2, 38, 0);
 pub const MIN_CHECK_ATTR_SOURCE_VERSION: GitVersion = GitVersion::new(2, 40, 0);
 pub const RETENTION_PREFIX: &str = "refs/lade/retain/";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InProgress {
-    Merge,
-    Rebase,
-    CherryPick,
-    Revert,
-    Bisect,
-    Sequencer,
-}
 
 #[derive(Clone, Debug)]
 pub struct Repository {
@@ -155,11 +145,6 @@ impl Repository {
     }
 
     #[must_use]
-    pub fn git_dir(&self) -> &Path {
-        &self.git_dir
-    }
-
-    #[must_use]
     pub fn common_dir(&self) -> &Path {
         &self.common_dir
     }
@@ -167,11 +152,6 @@ impl Repository {
     #[must_use]
     pub fn object_format(&self) -> GitAlgorithm {
         self.format
-    }
-
-    #[must_use]
-    pub fn git_version(&self) -> GitVersion {
-        self.version
     }
 
     pub(crate) fn git(&self, op: &'static str) -> GitCommand {
@@ -213,14 +193,4 @@ fn unique_suffix() -> String {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.subsec_nanos());
     format!("{}-{nanos}", COUNTER.fetch_add(1, Ordering::Relaxed))
-}
-
-pub(super) struct RemoveOnDrop(Vec<PathBuf>);
-
-impl Drop for RemoveOnDrop {
-    fn drop(&mut self) {
-        for path in &self.0 {
-            let _ = fs::remove_file(path);
-        }
-    }
 }

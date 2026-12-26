@@ -227,9 +227,8 @@ impl Service {
             Ok(branches) => branches.into_iter().map(|b| b.name).collect(),
             Err(e) => {
                 eprintln!(
-                    "laded: could not list branches workspace={} code={}",
-                    ws.id,
-                    e.code()
+                    "laded: could not list branches workspace={} code={e}",
+                    ws.id
                 );
                 return Vec::new();
             }

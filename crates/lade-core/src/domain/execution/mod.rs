@@ -85,14 +85,13 @@ impl Execution {
     ///
     /// # Errors
     ///
-    /// - `DomainError::InvalidLifecycle` when the execution has already started.
-    /// - `DomainError::LimitReached` when the generation counter is exhausted.
+    /// `DomainError::InvalidLifecycle` when the execution has already started.
     pub fn start(
         &mut self,
         session_id: SessionId,
         model: ModelRef,
     ) -> Result<ExecutionGeneration, DomainError> {
-        if self.state != ExecutionState::None || self.session.is_some() {
+        if self.state != ExecutionState::None {
             return Err(DomainError::InvalidLifecycle(
                 "The agent has already started. Use Resume instead.",
             ));
@@ -263,7 +262,7 @@ impl Execution {
             return Err(DomainError::InvalidLifecycle("no live execution to fail"));
         }
         self.state = ExecutionState::Failed {
-            reason: clip(reason, MAX_FAILURE_REASON_BYTES),
+            reason: reason[..reason.floor_char_boundary(MAX_FAILURE_REASON_BYTES)].to_string(),
         };
         Ok(())
     }
@@ -326,47 +325,4 @@ impl Execution {
         current.model = model;
         Ok(())
     }
-
-    /// Binds a stopped run to another session and model, and returns the new association revision.
-    ///
-    /// # Errors
-    ///
-    /// - `DomainError::InvalidLifecycle` while the run is live.
-    /// - `DomainError::ExecutionUnavailable` when no session is bound.
-    /// - `DomainError::InvalidRequest` when `session_id` is the current session.
-    /// - `DomainError::LimitReached` when the association revision is exhausted.
-    pub fn replace_session(
-        &mut self,
-        session_id: SessionId,
-        model: ModelRef,
-    ) -> Result<Revision, DomainError> {
-        if self.state.is_live() {
-            return Err(DomainError::InvalidLifecycle(
-                "Stop the agent before replacing its session.",
-            ));
-        }
-        let Some(current) = &self.session else {
-            return Err(DomainError::ExecutionUnavailable);
-        };
-        if current.session_id == session_id {
-            return Err(DomainError::InvalidRequest(
-                "replacement session must differ",
-            ));
-        }
-        let association_revision = current.association_revision.advance()?;
-        self.session = Some(SessionAssociation {
-            session_id,
-            association_revision,
-            model,
-        });
-        Ok(association_revision)
-    }
-}
-
-fn clip(text: &str, max: usize) -> String {
-    let mut end = text.len().min(max);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    text[..end].to_string()
 }

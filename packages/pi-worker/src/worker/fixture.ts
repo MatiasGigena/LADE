@@ -2,7 +2,6 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { createAssistantMessageEventStream, getCurrentSystemPrompt } from "./pi-ai.ts";
 import type { Api, AssistantMessage, AssistantMessageEventStream, Message, Model, SimpleStreamOptions, TextContent, ToolCall, TranscriptContext } from "./pi-ai.ts";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { compareCodeUnits } from "../json.ts";
 
 export const FIXTURE_PROVIDER = "lade-fixture";
 
@@ -101,7 +100,7 @@ function toolSummary(results: ReadonlyArray<{ isError: boolean }>): Reply {
 }
 
 function systemMarkers(context: TranscriptContext): Reply {
-  const markers = [...new Set(getCurrentSystemPrompt(context.messages).match(MARKER) ?? [])].sort(compareCodeUnits);
+  const markers = [...new Set(getCurrentSystemPrompt(context.messages).match(MARKER) ?? [])].sort();
 
   return textReply(`lade-fixture system markers: ${markers.length > 0 ? markers.join(" ") : "none"}`);
 }

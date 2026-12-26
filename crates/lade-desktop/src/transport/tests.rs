@@ -289,6 +289,89 @@ fn fake_server_handshake_gap_resync_reconnect_and_lease_refusal() {
     let _ = tx.send(Input::Shutdown);
 }
 
+/// Welcomes the next client.
+fn welcome(listener: &UnixListener) -> FakeLink {
+    let mut link = accept(listener);
+    link.send(ClientBody::Welcome {
+        service_epoch: epoch(),
+        lease_id: unique_id(),
+    });
+    link
+}
+
+/// Reads requests until the client asks the service to stop, and returns that request.
+fn stop_request(link: &mut FakeLink) -> wire::RequestFrame {
+    loop {
+        let frame = link.request();
+        if frame.request.name() == wire::RequestName::ServiceStop {
+            return frame;
+        }
+    }
+}
+
+#[test]
+fn a_connection_lost_after_an_exit_that_failed_is_retried() {
+    let dir = TempDir::new("exit");
+    let runtime = dir.0.join("run");
+    let listener = fake_runtime(&runtime);
+    let server = thread::spawn(move || {
+        let mut link = welcome(&listener);
+        let stop = stop_request(&mut link);
+        link.send(ClientBody::Reply(Reply::rejected(
+            stop.request_id,
+            Some(wire::RequestName::ServiceStop),
+            wire::Rejection::new(
+                wire::ErrorCode::DurabilityFailure,
+                wire::SafeAction::None,
+                "the stop could not be recorded",
+            ),
+        )));
+        drop(link);
+        let mut link = welcome(&listener);
+        stop_request(&mut link);
+        drop(link);
+        drop(welcome(&listener));
+    });
+
+    let (tx, updates) = start(&runtime, None);
+    let send = |intent| tx.send(Input::Intent(intent)).unwrap();
+    let connected = || {
+        wait_for(&updates, "connected", |u| {
+            u == &StoreUpdate::Connection(ConnectionState::Connected)
+        });
+    };
+    let after_loss = || {
+        wait_for(&updates, "the lost connection's state", |u| {
+            matches!(
+                u,
+                StoreUpdate::Connection(
+                    ConnectionState::Reconnecting { .. } | ConnectionState::Disconnected { .. }
+                )
+            )
+        })
+    };
+    let reconnecting = StoreUpdate::Connection(ConnectionState::Reconnecting { attempt: 0 });
+    let exit = Intent::StopService {
+        reason: StopReason::Exit,
+    };
+    connected();
+    send(exit.clone());
+    assert_eq!(after_loss(), reconnecting, "the stop was rejected");
+    connected();
+    send(exit);
+    wait_for(&updates, "no reconnect after an unanswered stop", |u| {
+        matches!(
+            u,
+            StoreUpdate::Connection(ConnectionState::Disconnected { .. })
+        )
+    });
+    send(Intent::RetryConnection);
+    connected();
+    assert_eq!(after_loss(), reconnecting, "a Retry ended the stop");
+    server.join().unwrap();
+    let _ = tx.send(Input::Shutdown);
+}
+
 #[test]
 fn missing_service_without_spawn_reports_unavailable() {
     let dir = TempDir::new("none");
@@ -375,14 +458,6 @@ fn runtime_dir_follows_the_service_defaults() {
         Some(PathBuf::from("/r"))
     );
     assert_eq!(
-        dir(
-            None,
-            None,
-            &[("LADE_RUNTIME_DIR", "/l"), ("XDG_RUNTIME_DIR", "/x")]
-        ),
-        Some(PathBuf::from("/l"))
-    );
-    assert_eq!(
         dir(None, None, &[("XDG_RUNTIME_DIR", "/x")]),
         Some(PathBuf::from("/x/lade"))
     );
@@ -441,7 +516,7 @@ fn laded_problem(laded: &Path) -> Option<String> {
         ));
     }
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let sources = ["lade-system/src", "lade-protocol/src"]
+    let sources = ["lade-system/src", "lade-core/src", "lade-protocol/src"]
         .iter()
         .filter_map(|dir| newest_change(&crates.join(dir)))
         .max();
@@ -576,7 +651,7 @@ fn inspect_hello(
     );
 }
 
-/// Opens a terminal, when this host can sandbox one, and reads `hello.txt` and an echo back.
+/// Opens a terminal and reads `hello.txt` and an echo back.
 fn echo_in_terminal(
     send: &impl Fn(Intent),
     updates: &Receiver<StoreUpdate>,
@@ -587,32 +662,29 @@ fn echo_in_terminal(
         cols: 80,
         rows: 24,
     });
-    let opened = wait_for(updates, "terminal opened or refused", |u| {
-        matches!(
-            u,
-            StoreUpdate::TerminalOpened { .. } | StoreUpdate::TerminalProblem { .. }
-        )
+    let StoreUpdate::TerminalOpened { terminal_id, .. } =
+        wait_for(updates, "terminal opened", |u| {
+            matches!(u, StoreUpdate::TerminalOpened { .. })
+        })
+    else {
+        unreachable!()
+    };
+    send(Intent::TerminalInput {
+        objective_id: objective_id.clone(),
+        terminal_id: terminal_id.clone(),
+        data: "cat hello.txt; echo T_$((2+2))\r".into(),
     });
-    if let StoreUpdate::TerminalOpened { terminal_id, .. } = opened {
-        send(Intent::TerminalInput {
-            objective_id: objective_id.clone(),
-            terminal_id: terminal_id.clone(),
-            data: "cat hello.txt; echo T_$((2+2))\r".into(),
-        });
-        let mut seen = String::new();
-        while !seen.contains("T_4") {
-            if let StoreUpdate::TerminalOutput { data, .. } = wait_for(
-                updates,
-                "terminal output",
-                |u| matches!(u, StoreUpdate::TerminalOutput { terminal_id: t, .. } if *t == terminal_id),
-            ) {
-                seen.push_str(&data);
-            }
+    let mut seen = String::new();
+    while !seen.contains("T_4") {
+        if let StoreUpdate::TerminalOutput { data, .. } = wait_for(
+            updates,
+            "terminal output",
+            |u| matches!(u, StoreUpdate::TerminalOutput { terminal_id: t, .. } if *t == terminal_id),
+        ) {
+            seen.push_str(&data);
         }
-        assert!(seen.contains("hi"), "{seen:?}");
-    } else {
-        eprintln!("note: terminal refused (no sandbox on this host): {opened:?}");
     }
+    assert!(seen.contains("hi"), "{seen:?}");
 }
 
 /// Stops the service, which exits, removes its socket and is not reconnected to.
@@ -683,6 +755,23 @@ fn real_service_workspace_objective_execution_and_change_set() {
     };
     assert!(workspace.branches.contains(&"main".to_owned()));
 
+    let commands = vec![vec![
+        "test".to_owned(),
+        "-f".into(),
+        "hello world.txt".into(),
+    ]];
+    send(Intent::SaveVerificationCommands {
+        commands: commands.clone(),
+    });
+    wait_for(
+        &updates,
+        "stored verification commands",
+        |u| matches!(u, StoreUpdate::Settings(s) if s.verification_commands == commands),
+    );
+    wait_for(&updates, "verification commands saved", |u| {
+        u == &StoreUpdate::VerificationCommandsSaved(commands.clone())
+    });
+
     let (tx2, updates2) = start(&runtime, None);
     wait_for(&updates2, "lease held", |u| {
         u == &StoreUpdate::Connection(ConnectionState::LeaseHeld)
@@ -713,11 +802,26 @@ fn real_service_workspace_objective_execution_and_change_set() {
         model: ModelRef::new("lade-fixture", "scripted"),
         thinking: None,
     });
-    wait_for(&updates, "execution started", |u| {
-        matches!(u, StoreUpdate::ObjectiveDetail(d)
-            if d.summary.objective_id == objective_id
-            && matches!(d.summary.execution.state, ExecutionState::Starting | ExecutionState::Running | ExecutionState::Idle))
+    let started = wait_for(&updates, "execution started", |u| match u {
+        StoreUpdate::ObjectiveDetail(d) => {
+            d.summary.objective_id == objective_id
+                && matches!(
+                    d.summary.execution.state,
+                    ExecutionState::Starting | ExecutionState::Running | ExecutionState::Idle
+                )
+        }
+        StoreUpdate::Refused { refusal, .. } => refusal.message.contains("sandbox check failed"),
+        _ => false,
     });
+    if let StoreUpdate::Refused { refusal, .. } = started {
+        assert!(
+            std::env::var_os("LADE_REQUIRE_SANDBOX").is_none_or(|v| v != "1"),
+            "LADE_REQUIRE_SANDBOX=1, but {}",
+            refusal.message
+        );
+        eprintln!("skipping: {}", refusal.message);
+        return;
+    }
     send(Intent::SendMessage {
         objective_id: objective_id.clone(),
         text: "lade-fixture: write hello.txt hi".into(),

@@ -1,6 +1,8 @@
 //! The Change Set under review: bases, changed files, diffs, file pages and references into
 //! them.
 
+use lade_protocol::client::{ChangeStatus, DiffLineKind, FileEncoding, Side};
+
 use super::ids::{ArtifactDigest, CandidateId, CaptureId, ObjectiveId, RepoPath};
 use super::objective::TargetRef;
 
@@ -16,15 +18,6 @@ pub enum Basis {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ChangeStatus {
-    Added,
-    Modified,
-    Deleted,
-    Renamed,
-    TypeChanged,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChangedFile {
     pub path: RepoPath,
@@ -36,15 +29,8 @@ pub struct ChangedFile {
     pub filtered: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ContentNoticeKind {
-    NestedRepository,
-    FilteredContent,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContentNotice {
-    pub kind: ContentNoticeKind,
     pub message: String,
     pub path: Option<RepoPath>,
 }
@@ -56,19 +42,13 @@ pub struct ChangeList {
     pub basis_label: String,
     pub target: TargetRef,
     pub capture_id: Option<CaptureId>,
-    pub candidate_id: Option<CandidateId>,
     pub files: Vec<ChangedFile>,
     pub truncated: bool,
+    /// How many files changed, which is more than `files` lists when it is `truncated`.
+    pub total_files: u64,
     pub total_added: u64,
     pub total_removed: u64,
     pub notices: Vec<ContentNotice>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum DiffLineKind {
-    Context,
-    Add,
-    Del,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,18 +83,6 @@ pub struct FileDiff {
     pub truncated: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Side {
-    Old,
-    New,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FileEncoding {
-    Utf8,
-    Binary,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FilePage {
     pub objective_id: ObjectiveId,
@@ -132,10 +100,14 @@ pub struct FilePage {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PageError {
+    Failed(String),
+    /// The page came from another version of the file than the text already loaded.
+    FileChanged,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileContent {
-    pub objective_id: ObjectiveId,
-    pub basis: Basis,
-    pub path: RepoPath,
     pub side: Side,
     pub artifact_digest: ArtifactDigest,
     pub total_bytes: u64,
@@ -143,6 +115,8 @@ pub struct FileContent {
     pub text: String,
     pub loaded_bytes: u64,
     pub eof: bool,
+    /// Why the page after `loaded_bytes` could not be loaded.
+    pub next_page_error: Option<PageError>,
     pub version_label: String,
 }
 

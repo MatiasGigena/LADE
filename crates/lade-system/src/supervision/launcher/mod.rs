@@ -22,7 +22,7 @@ use crate::adapters::profile::{self, CustomProvider};
 use crate::adapters::providers::FIXTURE_PROVIDER;
 use crate::adapters::sandbox::{
     FIXTURE_SWITCH, Limits, SandboxCgroups, SandboxSpec, SandboxTools, WORKER_LIMITS, WorkerLaunch,
-    find_program, run_bounded, sandbox_available, worker_spec,
+    bind_node, find_program, run_bounded, sandbox_available, worker_spec,
 };
 use crate::support::fs::ensure_private_dir;
 
@@ -76,7 +76,6 @@ pub struct LauncherConfig {
     pub policies: BTreeMap<String, EgressPolicy>,
     pub credentials: CredentialSource,
     pub upstream_proxy: Option<UpstreamProxy>,
-    pub extra_ro: Vec<PathBuf>,
     pub cgroups: Option<Arc<SandboxCgroups>>,
     pub test_fixture_provider: bool,
 }
@@ -89,13 +88,16 @@ impl LauncherConfig {
     ///
     /// # Errors
     ///
-    /// Fails as [`resolve_node`] and [`worker_dir_from`] do.
+    /// Fails as [`resolve_node`] and [`worker_dir_from`] do, and returns
+    /// [`LaunchError::SandboxUnavailable`] when `HTTPS_PROXY` names a proxy the gateway cannot use.
     pub fn new(
         run_dir: PathBuf,
         socket_dir: PathBuf,
         node: Option<PathBuf>,
         worker_dir: Option<PathBuf>,
     ) -> Result<Self, LaunchError> {
+        let upstream_proxy =
+            UpstreamProxy::from_env().map_err(|why| LaunchError::SandboxUnavailable(why.into()))?;
         let worker_dir = worker_dir_from(worker_dir, std::env::current_exe().ok().as_deref())?;
         Ok(Self {
             socket_dir,
@@ -107,8 +109,7 @@ impl LauncherConfig {
             limits: WORKER_LIMITS,
             policies: default_policies(),
             credentials: CredentialSource::from_process(),
-            upstream_proxy: UpstreamProxy::from_env(),
-            extra_ro: Vec::new(),
+            upstream_proxy,
             cgroups: None,
             test_fixture_provider: false,
         })
@@ -224,10 +225,6 @@ impl SandboxLauncher {
             sandbox_ok: AtomicBool::new(false),
         })
     }
-
-    pub fn config(&self) -> &LauncherConfig {
-        &self.config
-    }
 }
 
 fn invalid(what: &'static str) -> LaunchError {
@@ -262,7 +259,6 @@ impl SandboxLauncher {
             worker_dir: config.worker_dir.clone(),
             entry: config.entry.clone(),
             node_args: config.node_args.clone(),
-            args: Vec::new(),
             worktree,
             repo_common_dir,
             session_dir,
@@ -273,23 +269,18 @@ impl SandboxLauncher {
                 .iter()
                 .map(|(k, v)| (k.clone(), v.expose().to_os_string()))
                 .collect(),
-            extra_ro: config.extra_ro.clone(),
             limits: config.limits,
             test_fixture_provider: config.test_fixture_provider,
         }
     }
 
-    fn profile_dir(&self) -> Option<PathBuf> {
+    fn custom_providers(&self) -> Result<Vec<CustomProvider>, String> {
         self.config
             .run_dir
             .parent()
-            .map(|state| state.join("profile"))
-    }
-
-    fn custom_providers(&self) -> Vec<CustomProvider> {
-        self.profile_dir()
-            .and_then(|dir| profile::profile_providers(&dir).ok())
-            .unwrap_or_default()
+            .map_or(Ok(Vec::new()), |state| {
+                profile::profile_providers(&state.join("profile"))
+            })
     }
 
     fn resolve_provider(
@@ -311,7 +302,11 @@ impl SandboxLauncher {
             };
             return Ok((policy.clone(), released));
         }
-        let custom = self.custom_providers();
+        let custom = self.custom_providers().map_err(|why| {
+            LaunchError::ProviderUnavailable(format!(
+                "no egress policy for provider {provider}: models.json was refused: {why}"
+            ))
+        })?;
         let Some(found) = custom.iter().find(|p| p.id == provider) else {
             return Err(LaunchError::ProviderUnavailable(format!(
                 "no egress policy for provider {provider}"
@@ -334,10 +329,6 @@ impl SandboxLauncher {
         };
         Ok((EgressPolicy::none().with_extra([rule]), released))
     }
-
-    fn provider_ready(&self, provider: &str) -> Result<(), LaunchError> {
-        self.resolve_provider(provider, false).map(drop)
-    }
 }
 
 impl WorkerLauncher for SandboxLauncher {
@@ -346,7 +337,7 @@ impl WorkerLauncher for SandboxLauncher {
             sandbox_available(&self.tools)?;
             self.sandbox_ok.store(true, Ordering::SeqCst);
         }
-        self.provider_ready(provider)
+        self.resolve_provider(provider, false).map(drop)
     }
 
     fn provider_access(&self, facts: &ProviderFacts) -> ProviderAccess {
@@ -354,7 +345,7 @@ impl WorkerLauncher for SandboxLauncher {
             facts,
             &self.config.policies,
             &self.config.credentials,
-            &self.custom_providers(),
+            &self.custom_providers().unwrap_or_default(),
         )
     }
 
@@ -362,13 +353,8 @@ impl WorkerLauncher for SandboxLauncher {
         sandbox_available(&self.tools)?;
         let config = &self.config;
         let node = config.node.canonicalize().map_err(LaunchError::Io)?;
-        let prefix = node
-            .parent()
-            .and_then(Path::parent)
-            .ok_or_else(|| invalid("node prefix"))?
-            .to_path_buf();
         let output = scratch.join("catalog.json");
-        let mut argv = vec![node.into_os_string()];
+        let mut argv = vec![node.clone().into_os_string()];
         argv.extend(config.node_args.iter().cloned());
         argv.push(config.worker_dir.join("src/catalog.ts").into_os_string());
         argv.push(output.clone().into_os_string());
@@ -376,8 +362,8 @@ impl WorkerLauncher for SandboxLauncher {
             argv.push(models.as_os_str().to_os_string());
         }
         let mut spec = SandboxSpec::new(argv, scratch, config.limits)?;
-        spec.ro_bind(&prefix)?
-            .ro_bind(&config.worker_dir)?
+        bind_node(&mut spec, &node)?;
+        spec.ro_bind(&config.worker_dir)?
             .rw_bind(scratch)?
             .env("HOME", scratch)?
             .env("LANG", "C.UTF-8")?

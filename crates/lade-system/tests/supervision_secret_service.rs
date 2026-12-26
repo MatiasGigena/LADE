@@ -9,29 +9,18 @@ mod adapters_support;
 
 use std::ffi::OsString;
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::{PermissionsExt, symlink};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-use adapters_support::TempDir;
+use adapters_support::{TempDir, env, on_path, private_file};
 use lade_system::supervision::credentials::{CredentialError, CredentialSource};
 use lade_system::supervision::secret_service::SecretService;
-
-fn env(pairs: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
-    pairs
-        .iter()
-        .map(|(k, v)| (OsString::from(k), OsString::from(v)))
-        .collect()
-}
-
-fn private_file(tmp: &TempDir, text: &str) -> PathBuf {
-    let path = tmp.path().join("credentials.env");
-    fs::write(&path, text).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
-    path
-}
+use rustix::pty::{OpenptFlags, grantpt, ioctl_tiocgptpeer, openpt, unlockpt};
+use rustix::termios::{LocalModes, tcgetattr};
 
 struct FakeSecretTool {
     tmp: TempDir,
@@ -53,6 +42,14 @@ impl FakeSecretTool {
 
     fn dir(&self) -> &Path {
         self.tmp.path()
+    }
+
+    fn env(&self) -> Vec<(OsString, OsString)> {
+        env(&[
+            ("PATH", &format!("{}:/usr/bin:/bin", self.dir().display())),
+            ("HOME", self.dir().to_str().unwrap()),
+            ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent"),
+        ])
     }
 
     fn service(&self) -> SecretService {
@@ -90,7 +87,11 @@ fn secret_service_ranks_between_the_environment_and_the_file() {
     fake.item("groq", "GROQ_API_KEY", "gsk-keyring");
     fake.item("anthropic", "ANTHROPIC_OAUTH_TOKEN", "oat-keyring");
     let tmp = TempDir::new("ss-order-file");
-    let file = private_file(&tmp, "OPENAI_API_KEY=sk-file\nMISTRAL_API_KEY=m-file\n");
+    let file = private_file(
+        &tmp,
+        "OPENAI_API_KEY=sk-file\nMISTRAL_API_KEY=m-file\n",
+        0o600,
+    );
     let source = CredentialSource::new(env(&[("GROQ_API_KEY", "gsk-env")]), Some(file))
         .with_secret_service(fake.service());
 
@@ -171,7 +172,7 @@ fn a_secret_service_that_never_answers_is_bounded_and_not_fatal() {
     let fake = FakeSecretTool::new("ss-timeout");
     fake.mode("timeout");
     let tmp = TempDir::new("ss-timeout-file");
-    let file = private_file(&tmp, "OPENAI_API_KEY=sk-file\n");
+    let file = private_file(&tmp, "OPENAI_API_KEY=sk-file\n", 0o600);
     let service = fake.service().with_timeout(Duration::from_millis(300));
     let started = Instant::now();
     let with_file =
@@ -207,7 +208,7 @@ fn an_unavailable_or_locked_secret_service_is_explained_and_the_file_still_appli
     let fake = FakeSecretTool::new("ss-unavailable");
     fake.mode("unavailable");
     let tmp = TempDir::new("ss-unavailable-file");
-    let file = private_file(&tmp, "GROQ_API_KEY=gsk-file\n");
+    let file = private_file(&tmp, "GROQ_API_KEY=gsk-file\n", 0o600);
     let source = CredentialSource::new(Vec::new(), Some(file)).with_secret_service(fake.service());
     assert_eq!(
         source.resolve("groq").unwrap().vars[0].1.expose(),
@@ -237,14 +238,12 @@ fn an_unavailable_or_locked_secret_service_is_explained_and_the_file_still_appli
     assert_eq!(fake.calls().len(), calls);
 }
 
-fn laded_credentials(fake: &FakeSecretTool, args: &[&str], stdin: &[u8]) -> Output {
+fn laded_credentials(env: Vec<(OsString, OsString)>, args: &[&str], stdin: &[u8]) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_laded"))
         .arg("credentials")
         .args(args)
         .env_clear()
-        .env("PATH", format!("{}:/usr/bin:/bin", fake.dir().display()))
-        .env("HOME", fake.dir())
-        .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent")
+        .envs(env)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -257,7 +256,7 @@ fn laded_credentials(fake: &FakeSecretTool, args: &[&str], stdin: &[u8]) -> Outp
 #[test]
 fn laded_credentials_stores_and_clears_through_secret_tool_stdin() {
     let fake = FakeSecretTool::new("ss-cli");
-    let stored = laded_credentials(&fake, &["set", "openai"], b"sk-cli-value\n");
+    let stored = laded_credentials(fake.env(), &["set", "openai"], b"sk-cli-value\n");
     assert!(stored.status.success(), "{stored:?}");
     assert_eq!(
         fs::read_to_string(fake.dir().join("store/openai.OPENAI_API_KEY")).unwrap(),
@@ -279,7 +278,7 @@ fn laded_credentials_stores_and_clears_through_secret_tool_stdin() {
     assert!(!fake.dir().join(".local/state").exists());
 
     let token = laded_credentials(
-        &fake,
+        fake.env(),
         &["set", "anthropic", "--variable", "ANTHROPIC_OAUTH_TOKEN"],
         b"oat-value",
     );
@@ -290,7 +289,7 @@ fn laded_credentials_stores_and_clears_through_secret_tool_stdin() {
             .is_file()
     );
     let custom = laded_credentials(
-        &fake,
+        fake.env(),
         &["set", "local-llm", "--variable", "LADE_PROVIDER_LOCAL"],
         b"k",
     );
@@ -309,12 +308,12 @@ fn laded_credentials_stores_and_clears_through_secret_tool_stdin() {
         (&["set", "groq"][..], &b"two\nlines\n"[..], 65),
         (&["rotate", "groq"][..], &b""[..], 64),
     ] {
-        let out = laded_credentials(&fake, args, stdin);
+        let out = laded_credentials(fake.env(), args, stdin);
         assert_eq!(out.status.code(), Some(code), "{args:?}: {out:?}");
     }
     assert!(!fake.dir().join("store/groq.GROQ_API_KEY").exists());
 
-    let cleared = laded_credentials(&fake, &["clear", "anthropic"], b"");
+    let cleared = laded_credentials(fake.env(), &["clear", "anthropic"], b"");
     assert!(cleared.status.success(), "{cleared:?}");
     assert!(
         !fake
@@ -323,9 +322,15 @@ fn laded_credentials_stores_and_clears_through_secret_tool_stdin() {
             .exists()
     );
     assert!(fake.dir().join("store/openai.OPENAI_API_KEY").exists());
-    let again = laded_credentials(&fake, &["clear", "anthropic"], b"");
+    let again = laded_credentials(fake.env(), &["clear", "anthropic"], b"");
     assert!(again.status.success());
     assert!(String::from_utf8_lossy(&again.stdout).contains("no LADE Secret Service item"));
+
+    fake.mode("locked");
+    let locked = laded_credentials(fake.env(), &["clear", "openai"], b"");
+    assert_eq!(locked.status.code(), Some(69), "{locked:?}");
+    assert!(String::from_utf8_lossy(&locked.stderr).contains("locked"));
+    assert!(fake.dir().join("store/openai.OPENAI_API_KEY").exists());
 }
 
 #[test]
@@ -333,7 +338,7 @@ fn laded_credentials_without_a_secret_service_points_to_the_credentials_file() {
     let fake = FakeSecretTool::new("ss-cli-unavailable");
     for mode in ["unavailable", "locked"] {
         fake.mode(mode);
-        let out = laded_credentials(&fake, &["set", "openai"], b"sk-never-stored");
+        let out = laded_credentials(fake.env(), &["set", "openai"], b"sk-never-stored");
         assert_eq!(out.status.code(), Some(69), "{out:?}");
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(stderr.contains("Secret Service unavailable"), "{stderr}");
@@ -360,10 +365,95 @@ fn laded_credentials_without_a_secret_service_points_to_the_credentials_file() {
     assert!(!fake.dir().join(".config").exists());
 }
 
-fn on_path(program: &str) -> Option<PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-        .map(|dir| dir.join(program))
-        .find(|candidate| candidate.is_file())
+/// `laded credentials set openai` waiting at its hidden prompt on a pseudo-terminal.
+struct KeyPrompt {
+    controller: OwnedFd,
+    terminal: OwnedFd,
+    child: Child,
+}
+
+impl KeyPrompt {
+    fn open(fake: &FakeSecretTool) -> Self {
+        let controller =
+            openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC).unwrap();
+        grantpt(&controller).unwrap();
+        unlockpt(&controller).unwrap();
+        let terminal = ioctl_tiocgptpeer(
+            &controller,
+            OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC,
+        )
+        .unwrap();
+        // The terminal must control the session for Ctrl-C to raise a signal.
+        let mut child = Command::new("setsid")
+            .arg("--ctty")
+            .arg(env!("CARGO_BIN_EXE_laded"))
+            .args(["credentials", "set", "openai"])
+            .env_clear()
+            .envs(fake.env())
+            .stdin(terminal.try_clone().unwrap())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut prompt = [0; 41];
+        child
+            .stderr
+            .as_mut()
+            .unwrap()
+            .read_exact(&mut prompt)
+            .unwrap();
+        assert_eq!(&prompt, b"OPENAI_API_KEY for openai (input hidden):");
+        Self {
+            controller,
+            terminal,
+            child,
+        }
+    }
+
+    fn echoes(&self) -> bool {
+        tcgetattr(&self.terminal)
+            .unwrap()
+            .local_modes
+            .contains(LocalModes::ECHO)
+    }
+
+    fn type_keys(&self, keys: &[u8]) {
+        fs::File::from(self.controller.try_clone().unwrap())
+            .write_all(keys)
+            .unwrap();
+    }
+}
+
+#[test]
+fn an_interrupt_at_the_hidden_key_prompt_restores_the_terminal_echo() {
+    let fake = FakeSecretTool::new("ss-interrupt");
+    let mut prompt = KeyPrompt::open(&fake);
+    assert!(!prompt.echoes());
+
+    prompt.type_keys(b"sk-partial\x03");
+    let status = prompt.child.wait().unwrap();
+    assert!(prompt.echoes(), "{status}");
+    assert_eq!(status.code(), Some(130));
+    assert!(fake.calls().is_empty());
+}
+
+#[test]
+fn a_key_the_terminal_cut_short_is_refused() {
+    let fake = FakeSecretTool::new("ss-long-line");
+    let mut prompt = KeyPrompt::open(&fake);
+
+    prompt.type_keys(&[b"k".repeat(5000), b"\n".to_vec()].concat());
+    let mut stderr = String::new();
+    prompt
+        .child
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut stderr)
+        .unwrap();
+    assert_eq!(prompt.child.wait().unwrap().code(), Some(65), "{stderr}");
+    assert!(stderr.contains("pipe the key on stdin"), "{stderr}");
+    assert!(fake.calls().is_empty());
 }
 
 struct Keyring {
@@ -375,7 +465,9 @@ struct Keyring {
 const KEYRING_PASSWORD: &[u8] = b"lade-test-password";
 
 impl Keyring {
-    fn start() -> Result<Self, String> {
+    /// `None` when a tool is missing. With `LADE_REQUIRE_KEYRING=1` (set in CI) that fails instead,
+    /// so the test cannot pass unrun.
+    fn start() -> Option<Self> {
         for tool in [
             "secret-tool",
             "gnome-keyring-daemon",
@@ -383,7 +475,12 @@ impl Keyring {
             "dbus-send",
         ] {
             if on_path(tool).is_none() {
-                return Err(format!("{tool} not installed"));
+                assert!(
+                    std::env::var_os("LADE_REQUIRE_KEYRING").is_none_or(|v| v != "1"),
+                    "LADE_REQUIRE_KEYRING=1, but {tool} is not installed"
+                );
+                eprintln!("skipping real Secret Service test: {tool} not installed");
+                return None;
             }
         }
         let tmp = TempDir::new("ss-real");
@@ -398,21 +495,22 @@ impl Keyring {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|e| format!("dbus-daemon: {e}"))?;
+            .unwrap();
         let mut address = String::new();
-        let read = BufReader::new(bus.stdout.take().unwrap()).read_line(&mut address);
+        BufReader::new(bus.stdout.take().unwrap())
+            .read_line(&mut address)
+            .unwrap();
         let keyring = Self {
             tmp,
             bus,
             address: address.trim().to_owned(),
         };
-        if read.is_err() || keyring.address.is_empty() {
-            return Err("dbus-daemon printed no address".into());
-        }
-        if !keyring.unlock() {
-            return Err("gnome-keyring-daemon --unlock failed".into());
-        }
-        Ok(keyring)
+        assert!(
+            !keyring.address.is_empty(),
+            "dbus-daemon printed no address"
+        );
+        assert!(keyring.unlock(), "gnome-keyring-daemon --unlock failed");
+        Some(keyring)
     }
 
     fn unlock(&self) -> bool {
@@ -440,21 +538,6 @@ impl Keyring {
     fn service(&self) -> SecretService {
         SecretService::new(on_path("secret-tool").unwrap(), self.env())
     }
-
-    fn laded(&self, args: &[&str], stdin: &[u8]) -> Output {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_laded"))
-            .arg("credentials")
-            .args(args)
-            .env_clear()
-            .envs(self.env())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let _ = child.stdin.take().unwrap().write_all(stdin);
-        child.wait_with_output().unwrap()
-    }
 }
 
 fn base_env(home: &Path) -> Vec<(OsString, OsString)> {
@@ -476,14 +559,10 @@ impl Drop for Keyring {
 
 #[test]
 fn real_secret_service_round_trip_lock_and_clear() {
-    let keyring = match Keyring::start() {
-        Ok(keyring) => keyring,
-        Err(reason) => {
-            eprintln!("skipping real Secret Service test: {reason}");
-            return;
-        }
+    let Some(keyring) = Keyring::start() else {
+        return;
     };
-    let stored = keyring.laded(&["set", "openai"], b"sk-real-keyring\n");
+    let stored = laded_credentials(keyring.env(), &["set", "openai"], b"sk-real-keyring\n");
     assert!(stored.status.success(), "{stored:?}");
 
     let source = CredentialSource::new(Vec::new(), None).with_secret_service(keyring.service());
@@ -515,16 +594,19 @@ fn real_secret_service_round_trip_lock_and_clear() {
     let message = source.resolve("openai").unwrap_err().to_string();
     assert!(message.contains("locked"), "{message}");
     assert!(!message.contains("sk-real-keyring"));
-    let refused = keyring.laded(&["set", "groq"], b"gsk-never");
+    let refused = laded_credentials(keyring.env(), &["set", "groq"], b"gsk-never");
     assert_eq!(refused.status.code(), Some(69), "{refused:?}");
     assert!(String::from_utf8_lossy(&refused.stderr).contains("locked"));
+    let kept = laded_credentials(keyring.env(), &["clear", "openai"], b"");
+    assert_eq!(kept.status.code(), Some(69), "{kept:?}");
+    assert!(String::from_utf8_lossy(&kept.stderr).contains("locked"));
 
     assert!(keyring.unlock(), "unlock again");
     assert_eq!(
         source.resolve("openai").unwrap().vars[0].1.expose(),
         "sk-real-keyring"
     );
-    let cleared = keyring.laded(&["clear", "openai"], b"");
+    let cleared = laded_credentials(keyring.env(), &["clear", "openai"], b"");
     assert!(cleared.status.success(), "{cleared:?}");
     assert!(source.resolve("openai").is_err());
 }

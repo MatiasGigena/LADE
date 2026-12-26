@@ -1,25 +1,29 @@
 use std::ffi::OsString;
-use std::io::{self, BufRead, Read};
-use std::path::PathBuf;
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::mpsc::SyncSender;
+use std::sync::{Arc, OnceLock};
 
-use rustix::termios::{LocalModes, OptionalActions, Termios, isatty, tcgetattr, tcsetattr};
+use rustix::termios::{
+    LocalModes, OptionalActions, SpecialCodeIndex, Termios, isatty, tcgetattr, tcsetattr,
+};
 
+use lade_system::adapters::profile::custom_var;
 use lade_system::adapters::providers::FIXTURE_PROVIDER;
 use lade_system::adapters::sandbox::{
     CgroupError, FIXTURE_SWITCH, OBJECTIVE_CGROUP_LIMITS, SandboxCgroups, cgroup,
 };
 use lade_system::diagnostics;
-use lade_system::service::{self, ResourceLimits, ServiceConfig, StartError};
+use lade_system::service::{self, ResourceLimits, ServiceConfig};
 use lade_system::storage::{self, backup};
-use lade_system::supervision::credentials::{custom_var, fixture_switch_on, provider_env_vars};
+use lade_system::supervision::credentials::provider_env_vars;
 use lade_system::supervision::secret_service::{
     MAX_SECRET_BYTES, SecretService, valid_provider_id,
 };
 use lade_system::supervision::{
-    GATEWAY_SOCKET_DIR, LaunchError, LaunchRequest, LauncherConfig, SupervisorEvent, WorkerControl,
-    WorkerLauncher, default_launcher,
+    GATEWAY_SOCKET_DIR, LaunchError, LaunchRequest, LauncherConfig, ProviderAccess, ProviderFacts,
+    SupervisorEvent, WorkerControl, WorkerLauncher, default_launcher,
 };
 use lade_system::support::wire_ts;
 
@@ -85,6 +89,11 @@ fn parse_credentials(
     Ok((action, provider.to_owned(), variable))
 }
 
+/// The longest terminal line the kernel keeps; it silently drops the rest.
+const TERMINAL_LINE_BYTES: usize = 4095;
+
+/// The terminal on stdin without echo, restored on drop. The interrupt and quit keys end the line
+/// like Enter does, instead of raising a signal that would kill the process before the drop.
 struct EchoOff(Termios);
 
 impl EchoOff {
@@ -92,8 +101,35 @@ impl EchoOff {
         let saved = tcgetattr(io::stdin())?;
         let mut quiet = saved.clone();
         quiet.local_modes.remove(LocalModes::ECHO);
+        for (key, end_of_line) in [
+            (SpecialCodeIndex::VINTR, SpecialCodeIndex::VEOL),
+            (SpecialCodeIndex::VQUIT, SpecialCodeIndex::VEOL2),
+        ] {
+            quiet.special_codes[end_of_line] = saved.special_codes[key];
+            quiet.special_codes[key] = 0;
+        }
         tcsetattr(io::stdin(), OptionalActions::Flush, &quiet)?;
         Ok(Self(saved))
+    }
+
+    /// Reads one line into `key`; `false` when the interrupt or quit key ended it.
+    fn read_line(&self, key: &mut Vec<u8>) -> io::Result<bool> {
+        let codes = &self.0.special_codes;
+        let cancel = [
+            codes[SpecialCodeIndex::VINTR],
+            codes[SpecialCodeIndex::VQUIT],
+        ];
+        for byte in io::stdin().lock().take(MAX_SECRET_BYTES as u64 + 2).bytes() {
+            let byte = byte?;
+            if cancel.contains(&byte) {
+                return Ok(false);
+            }
+            key.push(byte);
+            if byte == b'\n' {
+                break;
+            }
+        }
+        Ok(true)
     }
 }
 
@@ -111,18 +147,24 @@ fn read_key(variable: &str, provider: &str) -> Result<Vec<u8>, ExitCode> {
             return Err(ExitCode::from(65));
         };
         eprint!("{variable} for {provider} (input hidden): ");
-        let read = io::stdin()
-            .lock()
-            .take(MAX_SECRET_BYTES as u64 + 2)
-            .read_until(b'\n', &mut key);
+        let read = echo.read_line(&mut key);
         drop(echo);
         eprintln!();
-        read
+        if matches!(read, Ok(false)) {
+            eprintln!("laded: cancelled; nothing was stored");
+            return Err(ExitCode::from(130));
+        }
+        if key.len() >= TERMINAL_LINE_BYTES {
+            eprintln!("laded: the terminal cuts lines this long; pipe the key on stdin instead");
+            return Err(ExitCode::from(65));
+        }
+        read.map(drop)
     } else {
         io::stdin()
             .lock()
             .take(MAX_SECRET_BYTES as u64 + 2)
             .read_to_end(&mut key)
+            .map(drop)
     };
     if read.is_err() {
         eprintln!("laded: could not read the key from stdin");
@@ -198,13 +240,23 @@ fn credentials_command(args: &[OsString]) -> ExitCode {
     }
 }
 
+/// The launcher while none can be built: every request is refused with the reason.
 struct Unavailable(String);
+
+impl Unavailable {
+    fn new(error: LaunchError) -> Self {
+        Self(match error {
+            LaunchError::SandboxUnavailable(why) => why,
+            other => other.detail(),
+        })
+    }
+}
 
 impl WorkerLauncher for Unavailable {
     fn launch(
         &self,
         _request: LaunchRequest,
-        _events: std::sync::mpsc::SyncSender<SupervisorEvent>,
+        _events: SyncSender<SupervisorEvent>,
     ) -> Result<Box<dyn WorkerControl>, LaunchError> {
         Err(LaunchError::SandboxUnavailable(self.0.clone()))
     }
@@ -212,12 +264,59 @@ impl WorkerLauncher for Unavailable {
     fn preflight(&self, _provider: &str) -> Result<(), LaunchError> {
         Err(LaunchError::SandboxUnavailable(self.0.clone()))
     }
+
+    fn catalog(&self, _scratch: &Path, _models: Option<&Path>) -> Result<Vec<u8>, LaunchError> {
+        Err(LaunchError::SandboxUnavailable(self.0.clone()))
+    }
 }
 
-fn make_launcher(config: &ServiceConfig) -> Arc<dyn WorkerLauncher> {
+type BuildLauncher = dyn Fn() -> Result<Box<dyn WorkerLauncher>, LaunchError> + Send + Sync;
+
+/// A launcher that could not be built yet. Each request tries again until it can, so installing
+/// bubblewrap or Node needs no restart.
+struct RetriedLauncher {
+    build: Box<BuildLauncher>,
+    built: OnceLock<Arc<dyn WorkerLauncher>>,
+}
+
+impl RetriedLauncher {
+    fn current(&self) -> Arc<dyn WorkerLauncher> {
+        if let Some(launcher) = self.built.get() {
+            return launcher.clone();
+        }
+        match (self.build)() {
+            Ok(launcher) => self.built.get_or_init(|| Arc::from(launcher)).clone(),
+            Err(e) => Arc::new(Unavailable::new(e)),
+        }
+    }
+}
+
+impl WorkerLauncher for RetriedLauncher {
+    fn launch(
+        &self,
+        request: LaunchRequest,
+        events: SyncSender<SupervisorEvent>,
+    ) -> Result<Box<dyn WorkerControl>, LaunchError> {
+        self.current().launch(request, events)
+    }
+
+    fn preflight(&self, provider: &str) -> Result<(), LaunchError> {
+        self.current().preflight(provider)
+    }
+
+    fn catalog(&self, scratch: &Path, models: Option<&Path>) -> Result<Vec<u8>, LaunchError> {
+        self.current().catalog(scratch, models)
+    }
+
+    fn provider_access(&self, facts: &ProviderFacts) -> ProviderAccess {
+        self.current().provider_access(facts)
+    }
+}
+
+fn build_launcher(config: &ServiceConfig) -> Result<Box<dyn WorkerLauncher>, LaunchError> {
     let run_dir = config.state_dir.join("run");
     let socket_dir = config.runtime_dir.join(GATEWAY_SOCKET_DIR);
-    let built = std::fs::DirBuilder::new()
+    std::fs::DirBuilder::new()
         .recursive(true)
         .create(&run_dir)
         .map_err(LaunchError::Io)
@@ -235,12 +334,23 @@ fn make_launcher(config: &ServiceConfig) -> Arc<dyn WorkerLauncher> {
                 test_fixture_provider: config.test_fixture_provider,
                 ..launcher
             })
-        });
-    match built {
+        })
+}
+
+fn make_launcher(config: &ServiceConfig) -> Arc<dyn WorkerLauncher> {
+    match build_launcher(config) {
         Ok(launcher) => Arc::from(launcher),
         Err(e) => {
-            eprintln!("laded: worker launcher unavailable ({e}); execution is blocked");
-            Arc::new(Unavailable(e.to_string()))
+            eprintln!(
+                "laded: worker launcher unavailable ({}); execution is blocked \
+                 (built again at each request until it can be)",
+                Unavailable::new(e).0
+            );
+            let config = config.clone();
+            Arc::new(RetriedLauncher {
+                build: Box::new(move || build_launcher(&config)),
+                built: OnceLock::new(),
+            })
         }
     }
 }
@@ -292,7 +402,7 @@ fn parse_args(args: &[OsString], allowed: &[&str], positional: bool) -> Option<A
         limits: ResourceLimits::default(),
     };
     let mut seen = Vec::new();
-    let mut iter = args.iter().peekable();
+    let mut iter = args.iter();
     if positional {
         let first = iter.next()?;
         if first.to_str().is_some_and(|s| s.starts_with("--")) {
@@ -348,11 +458,7 @@ fn usage() -> ExitCode {
     ExitCode::from(64)
 }
 
-fn serve(parsed: &Args) -> ExitCode {
-    let config = match config(parsed) {
-        Ok(config) => config,
-        Err(code) => return code,
-    };
+fn serve(config: ServiceConfig) -> ExitCode {
     rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o077));
     let capture = match diagnostics::capture_stderr(config.state_dir.clone()) {
         Ok(capture) => Some(capture),
@@ -363,7 +469,7 @@ fn serve(parsed: &Args) -> ExitCode {
     };
     let config = ServiceConfig {
         cgroups: delegated_cgroups(),
-        test_fixture_provider: fixture_switch_on(),
+        test_fixture_provider: std::env::var_os(FIXTURE_SWITCH).is_some_and(|v| v == "1"),
         ..config
     };
     if config.test_fixture_provider {
@@ -386,10 +492,6 @@ fn serve(parsed: &Args) -> ExitCode {
             running.wait();
             ExitCode::SUCCESS
         }
-        Err(e @ StartError::InvalidPath(_)) => {
-            eprintln!("laded: {e}");
-            ExitCode::from(64)
-        }
         Err(e) => {
             eprintln!("laded: refused to start: {e}");
             ExitCode::from(78)
@@ -401,12 +503,7 @@ fn serve(parsed: &Args) -> ExitCode {
     code
 }
 
-fn store_info(parsed: &Args) -> ExitCode {
-    let config = match config(parsed) {
-        Ok(config) => config,
-        Err(code) => return code,
-    };
-    let state = &config.state_dir;
+fn store_info(state: &Path) -> ExitCode {
     let db = state.join(backup::DATABASE);
     println!("supported_schema={}", storage::SCHEMA_VERSION);
     println!("database={}", db.display());
@@ -438,16 +535,12 @@ fn store_info(parsed: &Args) -> ExitCode {
     }
 }
 
-fn store_restore(parsed: &Args) -> ExitCode {
-    let Some(schema) = parsed.schema else {
+fn store_restore(state: &Path, schema: Option<i64>) -> ExitCode {
+    let Some(schema) = schema else {
         return usage();
     };
-    let config = match config(parsed) {
-        Ok(config) => config,
-        Err(code) => return code,
-    };
     rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o077));
-    match backup::restore(&config.state_dir, schema) {
+    match backup::restore(state, schema) {
         Ok(restored) => {
             println!(
                 "restored schema {} backup taken {} (database was schema {})",
@@ -469,15 +562,11 @@ fn store_restore(parsed: &Args) -> ExitCode {
     }
 }
 
-fn diagnostics_export(parsed: &Args) -> ExitCode {
-    let Some(out) = parsed.out.as_deref() else {
+fn diagnostics_export(state: &Path, out: Option<&Path>) -> ExitCode {
+    let Some(out) = out else {
         return usage();
     };
-    let config = match config(parsed) {
-        Ok(config) => config,
-        Err(code) => return code,
-    };
-    match diagnostics::export(&config.state_dir, out) {
+    match diagnostics::export(state, out) {
         Ok(summary) => {
             println!(
                 "wrote {} ({} bytes, mode 0600)",
@@ -556,17 +645,26 @@ fn main() -> ExitCode {
     if args.first().is_some_and(|a| a == "credentials") {
         return credentials_command(&args[1..]);
     }
-    match route(&args) {
-        Some((Command::Serve, parsed)) => serve(&parsed),
-        Some((Command::StoreInfo, parsed)) => store_info(&parsed),
-        Some((Command::StoreRestore, parsed)) => store_restore(&parsed),
-        Some((Command::DiagnosticsExport, parsed)) => diagnostics_export(&parsed),
-        None => usage(),
+    let Some((command, parsed)) = route(&args) else {
+        return usage();
+    };
+    let config = match config(&parsed) {
+        Ok(config) => config,
+        Err(code) => return code,
+    };
+    let state = &config.state_dir;
+    match command {
+        Command::Serve => serve(config),
+        Command::StoreInfo => store_info(state),
+        Command::StoreRestore => store_restore(state, parsed.schema),
+        Command::DiagnosticsExport => diagnostics_export(state, parsed.out.as_deref()),
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use super::*;
 
     fn args(words: &[&str]) -> Vec<OsString> {
@@ -686,6 +784,55 @@ mod tests {
         assert!(parse(&["set", "bad id!"]).is_err());
         assert!(parse(&["rotate", "anthropic"]).is_err());
         assert!(parse(&["set"]).is_err());
+    }
+
+    #[test]
+    fn an_unavailable_launcher_repeats_its_reason_for_every_request() {
+        let launcher = Unavailable::new(LaunchError::SandboxUnavailable("node is missing".into()));
+        for error in [
+            launcher.preflight("openai").expect_err("preflight"),
+            launcher
+                .catalog(Path::new("/tmp"), None)
+                .expect_err("catalog"),
+        ] {
+            assert_eq!(
+                error.detail(),
+                "worker sandbox unavailable: node is missing"
+            );
+        }
+    }
+
+    #[test]
+    fn a_launcher_that_cannot_be_built_is_retried_until_it_can_and_then_kept() {
+        struct Ready;
+        impl WorkerLauncher for Ready {
+            fn launch(
+                &self,
+                _request: LaunchRequest,
+                _events: SyncSender<SupervisorEvent>,
+            ) -> Result<Box<dyn WorkerControl>, LaunchError> {
+                Err(LaunchError::ProviderUnavailable("not launched here".into()))
+            }
+        }
+        let builds = Arc::new(AtomicUsize::new(0));
+        let launcher = RetriedLauncher {
+            build: Box::new({
+                let builds = builds.clone();
+                move || match builds.fetch_add(1, Ordering::SeqCst) {
+                    0 => Err(LaunchError::SandboxUnavailable("bwrap is missing".into())),
+                    _ => Ok(Box::new(Ready)),
+                }
+            }),
+            built: OnceLock::new(),
+        };
+        let error = launcher.preflight("openai").expect_err("not installed");
+        assert_eq!(
+            error.detail(),
+            "worker sandbox unavailable: bwrap is missing"
+        );
+        launcher.preflight("openai").expect("installed");
+        launcher.preflight("openai").expect("still installed");
+        assert_eq!(builds.load(Ordering::SeqCst), 2);
     }
 
     #[test]

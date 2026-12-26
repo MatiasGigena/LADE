@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+pub use lade_protocol::client::StopReason;
+
 use crate::presentation::state::agent_session::{ForkPosition, ThinkingLevel, UiAnswer};
 use crate::presentation::state::model::{
     ApprovalId, Basis, CandidateId, DeliveryMode, DraftId, GitId, Intent as ObjectiveIntent,
@@ -18,12 +20,6 @@ pub enum StartPoint {
 pub struct DraftRevisionRef {
     pub draft_id: DraftId,
     pub revision: u64,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StopReason {
-    Exit,
-    Logout,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,6 +99,13 @@ pub enum Intent {
         reference: Reference,
         body: String,
     },
+    RetargetDraft {
+        objective_id: ObjectiveId,
+        draft_id: DraftId,
+        expected_revision: u64,
+        destination_session_id: SessionId,
+        association_revision: u64,
+    },
     DeleteDraft {
         draft_id: DraftId,
         expected_revision: u64,
@@ -113,7 +116,6 @@ pub enum Intent {
         association_revision: u64,
         drafts: Vec<DraftRevisionRef>,
         mode: DeliveryMode,
-        note: Option<String>,
     },
     Freeze {
         objective_id: ObjectiveId,
@@ -156,6 +158,10 @@ pub enum Intent {
     },
     UpdateSettings {
         default_model: ModelRef,
+    },
+    /// Replaces the verification commands with this list of argument vectors.
+    SaveVerificationCommands {
+        commands: Vec<Vec<String>>,
     },
     LoadModels {
         provider: Option<String>,
@@ -250,6 +256,7 @@ impl Intent {
             Self::Resume { .. } => "Resume",
             Self::SendMessage { .. } => "Send message",
             Self::SaveDraft { .. } => "Save draft",
+            Self::RetargetDraft { .. } => "Address draft to current session",
             Self::DeleteDraft { .. } => "Delete draft",
             Self::SubmitFeedback { .. } => "Submit feedback",
             Self::Freeze { .. } => "Freeze for review",
@@ -263,6 +270,7 @@ impl Intent {
             Self::Cleanup { .. } => "Clean up",
             Self::DeleteHistory { .. } => "Delete Git history",
             Self::UpdateSettings { .. } => "Save default model",
+            Self::SaveVerificationCommands { .. } => "Save verification commands",
             Self::LoadModels { .. } => "Load models",
             Self::LoadSessionTree { .. } => "Load session tree",
             Self::NavigateSession { .. } => "Go to session entry",
@@ -292,16 +300,6 @@ impl Intent {
         }
     }
 
-    pub fn is_terminal(&self) -> bool {
-        matches!(
-            self,
-            Self::OpenTerminal { .. }
-                | Self::TerminalInput { .. }
-                | Self::ResizeTerminal { .. }
-                | Self::CloseTerminal { .. }
-        )
-    }
-
     pub fn terminal_objective(&self) -> Option<&ObjectiveId> {
         match self {
             Self::OpenTerminal { objective_id, .. }
@@ -310,24 +308,6 @@ impl Intent {
             | Self::CloseTerminal { objective_id, .. } => Some(objective_id),
             _ => None,
         }
-    }
-
-    #[cfg(test)]
-    pub fn is_query(&self) -> bool {
-        matches!(
-            self,
-            Self::LoadObjective { .. }
-                | Self::LoadActivity { .. }
-                | Self::LoadChanges { .. }
-                | Self::LoadDiff { .. }
-                | Self::OpenFile { .. }
-                | Self::LoadDrafts { .. }
-                | Self::LoadInputs { .. }
-                | Self::Search { .. }
-                | Self::LoadModels { .. }
-                | Self::LoadSessionTree { .. }
-                | Self::LoadResources
-        )
     }
 }
 

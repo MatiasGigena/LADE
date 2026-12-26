@@ -13,15 +13,7 @@ use super::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Branch {
     pub name: String,
-    pub raw: Vec<u8>,
     pub commit: GitId,
-}
-
-impl Branch {
-    #[must_use]
-    pub fn is_utf8(&self) -> bool {
-        std::str::from_utf8(&self.raw).is_ok()
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -63,11 +55,9 @@ impl Repository {
             };
             branches.push(Branch {
                 name: escape_branch_name(short),
-                raw: short.to_vec(),
                 commit: self.parse_id("for-each-ref", id)?,
             });
         }
-        branches.sort_by(|a, b| a.raw.cmp(&b.raw));
         Ok(branches)
     }
 
@@ -114,6 +104,31 @@ impl Repository {
                 exit_code: out.status.code(),
                 stderr: out.stderr,
             })
+        }
+    }
+
+    /// Whether `ancestor` is `commit` or in its history.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GitError::InvalidId`] when an id has another object format than the repository, or
+    /// a command error when `git merge-base` fails.
+    pub fn is_ancestor(&self, ancestor: &GitId, commit: &GitId) -> Result<bool> {
+        self.check_id(ancestor)?;
+        self.check_id(commit)?;
+        let out = self
+            .git("merge-base")
+            .read_only()
+            .args(["merge-base", "--is-ancestor", ancestor.hex(), commit.hex()])
+            .output()?;
+        match out.status.code() {
+            Some(0) => Ok(true),
+            Some(1) => Ok(false),
+            exit_code => Err(GitError::Failed {
+                op: "merge-base",
+                exit_code,
+                stderr: out.stderr,
+            }),
         }
     }
 
@@ -270,15 +285,6 @@ impl Repository {
             }
             other => other.map(|()| refname),
         }
-    }
-
-    /// Deletes the retention ref for `id` if it still points at `expected`.
-    ///
-    /// # Errors
-    ///
-    /// Fails as [`Repository::retention_ref`] and [`Repository::delete_ref_cas`] do.
-    pub fn release_retention(&self, id: &str, expected: &GitId) -> Result<()> {
-        self.delete_ref_cas(&Self::retention_ref(id)?, expected)
     }
 }
 

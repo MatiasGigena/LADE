@@ -21,7 +21,7 @@ use crate::presentation::state::model::{
 use crate::presentation::state::store::{Change, MainView, StoreUpdate};
 use crate::presentation::terminal::{
     MAX_COLS, MAX_ROWS, MIN_COLS, MIN_ROWS, Mods, TermKey, TerminalMode, TerminalSession,
-    TerminalStatus, awaits_first_start, encode_key, paste_text,
+    TerminalStatus, awaits_first_start, encode_key,
 };
 
 const SCOPE_LINE: &str = "Sandboxed, with no network or credentials.";
@@ -149,7 +149,6 @@ impl TerminalPane {
             .hexpand(true)
             .min_content_height(160)
             .build();
-        scroll.add_css_class("terminal-frame");
         let body = gtk::Stack::new();
         body.add_named(&empty, Some("empty"));
         body.add_named(&scroll, Some("terminal"));
@@ -157,7 +156,6 @@ impl TerminalPane {
         probe.set_hexpand(true);
         probe.set_vexpand(true);
         probe.set_can_target(false);
-        probe.set_focusable(false);
         let overlay = gtk::Overlay::new();
         overlay.set_child(Some(&probe));
         overlay.add_overlay(&body);
@@ -234,7 +232,6 @@ impl TerminalPane {
         let mods = Mods {
             control: state.contains(gdk::ModifierType::CONTROL_MASK),
             alt: state.contains(gdk::ModifierType::ALT_MASK),
-            shift: state.contains(gdk::ModifierType::SHIFT_MASK),
         };
         let application_cursor = self.with_session(|s| s.screen.application_cursor);
         let Some(bytes) = encode_key(term, mods, application_cursor.unwrap_or(false)) else {
@@ -304,18 +301,22 @@ impl TerminalPane {
     }
 
     pub fn paste(self: &Rc<Self>) {
+        let Some(objective_id) = self.selected() else {
+            return;
+        };
+        let terminal_id = self.with_session(|s| s.terminal_id.clone()).flatten();
         let weak = Rc::downgrade(self);
         self.view
             .clipboard()
             .read_text_async(None::<&gtk::gio::Cancellable>, move |text| {
                 let Some(pane) = weak.upgrade() else { return };
                 let Ok(Some(text)) = text else { return };
-                let bracketed = pane
-                    .with_session(|s| s.screen.bracketed_paste)
-                    .unwrap_or(false);
-                let pasted = paste_text(&text, bracketed)
-                    .and_then(|data| pane.controller.terminal_input(&data));
-                if let (Err(message), Some(objective_id)) = (pasted, pane.selected()) {
+                let pasted = pane.controller.paste_into_terminal(
+                    &objective_id,
+                    terminal_id.as_deref(),
+                    &text,
+                );
+                if let Err(message) = pasted {
                     pane.controller.store.apply(StoreUpdate::TerminalProblem {
                         objective_id,
                         message,
@@ -366,11 +367,15 @@ impl TerminalPane {
         let id = glib::timeout_add_local_once(Duration::from_millis(150), move || {
             if let Some(pane) = weak.upgrade() {
                 pane.resize_timer.borrow_mut().take();
-                let (cols, rows) = pane.size.get();
-                pane.controller.resize_terminal(cols, rows);
+                pane.send_size();
             }
         });
         *self.resize_timer.borrow_mut() = Some(id);
+    }
+
+    fn send_size(&self) {
+        let (cols, rows) = self.size.get();
+        self.controller.resize_terminal(cols, rows);
     }
 
     pub fn refresh(self: &Rc<Self>, changes: &[Change]) {
@@ -384,6 +389,10 @@ impl TerminalPane {
             let weak = Rc::downgrade(self);
             glib::idle_add_local_once(move || {
                 if let Some(pane) = weak.upgrade() {
+                    // A terminal selected or opened just now may still have an earlier size.
+                    if pane.resize_timer.borrow().is_none() {
+                        pane.send_size();
+                    }
                     pane.render_pending.set(false);
                     pane.render();
                 }
@@ -504,7 +513,6 @@ impl TerminalPane {
         let opening = session
             .as_ref()
             .is_some_and(|s| s.status == TerminalStatus::Opening);
-        let exists = session.is_some() && !opening;
         let enabled = availability == Some(ActionAvailability::Enabled);
         let can_open = connected && enabled && !open && !opening;
         let unavailable = match availability {
@@ -513,7 +521,7 @@ impl TerminalPane {
             Some(ActionAvailability::NotOffered) => Some(NOT_OFFERED.to_owned()),
             Some(ActionAvailability::Enabled) | None => None,
         };
-        if !exists {
+        let Some(session) = session.filter(|_| !opening) else {
             self.show_problem(refusal.filter(|_| unavailable.is_none()));
             self.show_header(None, false, false);
             self.set_text("");
@@ -528,17 +536,16 @@ impl TerminalPane {
                 None => Empty::CanOpen { note },
             });
             return;
-        }
+        };
         self.show_problem(refusal);
         self.shown_empty.replace(None);
         self.body.set_visible_child_name("terminal");
-        let status = session
-            .as_ref()
-            .map_or_else(String::new, |s| match &s.status {
-                TerminalStatus::Opening => "Opening the sandboxed shell…".to_owned(),
-                TerminalStatus::Open => s.mode.map_or("Open", TerminalMode::label).to_owned(),
-                TerminalStatus::Ended(end) => end.message(),
-            });
+        let status = match &session.status {
+            TerminalStatus::Opening | TerminalStatus::Open => {
+                session.mode.map_or("Open", TerminalMode::label).to_owned()
+            }
+            TerminalStatus::Ended(end) => end.message(),
+        };
         self.show_header(Some(&status), !open, can_open);
         let hint = unavailable.or(note).unwrap_or_default();
         self.reopen_button
@@ -546,7 +553,7 @@ impl TerminalPane {
         set_accessible_description(&self.reopen_button, &hint);
         set_accessible_label(
             &self.view,
-            &match session.as_ref().and_then(|s| s.mode) {
+            &match session.mode {
                 Some(TerminalMode::ReadOnly) => {
                     format!("Terminal output, read-only, {}", summary.title)
                 }
@@ -554,13 +561,16 @@ impl TerminalPane {
                 None => "Terminal output".to_owned(),
             },
         );
-        self.show_screen(session.as_ref(), open);
+        self.show_screen(&session, open);
     }
 
-    /// Shows the session's screen and, while it is open, keeps its cursor in view.
-    fn show_screen(&self, session: Option<&TerminalSession>, open: bool) {
-        let (text, cursor) = session.map(|s| s.screen.render()).unwrap_or_default();
+    /// Shows the session's screen and, while it is open, keeps its cursor in view unless the
+    /// program hid it. An ended terminal always has one, to read and select with the keyboard.
+    fn show_screen(&self, session: &TerminalSession, open: bool) {
+        let (text, cursor) = session.screen.render();
         self.set_text(&text);
+        self.view
+            .set_cursor_visible(!open || session.screen.cursor_visible);
         if open {
             let buffer = self.view.buffer();
             let at_cursor = buffer.iter_at_offset(i32::try_from(cursor).unwrap_or(i32::MAX));

@@ -3,12 +3,14 @@ use std::os::unix::fs::PermissionsExt;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use lade_protocol::client::{ErrorCode, Event, NoticeCode, ReplyData};
 use lade_protocol::client::{
-    ExecutionStartCommand, ObjectiveSelector, Request, SessionConfigureCommand,
-    SessionImportCommand, UiRespondCommand,
+    Basis, ChangesListQuery, DraftRetargetCommand, DraftRevision, DraftSaveCommand,
+    ExecutionStartCommand, FeedbackSubmitCommand, FileReadQuery, ObjectiveSelector, Reference,
+    ReferenceVersion, Request, SessionConfigureCommand, SessionImportCommand, SessionInfo, Side,
+    UiRespondCommand,
 };
-use lade_protocol::types::{UiAnswer, UiCloseReason, UiPrompt, WirePath};
+use lade_protocol::client::{ErrorCode, Event, NoticeCode, ReplyData};
+use lade_protocol::types::{DeliveryMode, ReadLimit, UiAnswer, UiCloseReason, UiPrompt, WirePath};
 use lade_protocol::worker::{LoadStatus, LoadedKind, LoadedResource, ResourceSource};
 use lade_protocol::worker::{SessionCommand, WorkerBody};
 
@@ -232,7 +234,7 @@ fn a_pending_command_times_out() {
 fn dialogs_are_answered_once_and_only_for_the_current_generation() {
     let mut harness = Harness::new("session-dialogs");
     let (id, oid, log) = ready(&mut harness, "Dialogs");
-    harness.worker_event(oid, changed(1, SessionChangeReason::Start, "anthropic"));
+    harness.worker_event(oid, changed(2, SessionChangeReason::Start, "anthropic"));
     let ui_id = Id::from_random_bytes([5; 16]);
     let open = |generation: u64| {
         WorkerEvent::Body(WorkerBody::UiRequest {
@@ -244,12 +246,12 @@ fn dialogs_are_answered_once_and_only_for_the_current_generation() {
             },
         })
     };
-    harness.worker_event(oid, open(7));
+    harness.worker_event(oid, open(1));
     assert!(
         harness.service.live(oid).ui.is_empty(),
-        "another generation's dialog is dropped"
+        "an earlier generation's dialog is dropped"
     );
-    harness.worker_event(oid, open(1));
+    harness.worker_event(oid, open(2));
     assert!(
         harness
             .take_events()
@@ -264,10 +266,10 @@ fn dialogs_are_answered_once_and_only_for_the_current_generation() {
             answer: UiAnswer::Confirm { confirmed: true },
         })
     };
-    let stale = harness.call(respond(0)).expect_err("stale");
+    let stale = harness.call(respond(1)).expect_err("stale");
     assert_eq!(stale.code, ErrorCode::StaleExecution);
     assert!(matches!(
-        harness.call(respond(1)),
+        harness.call(respond(2)),
         Ok(ReplyData::UiRespond(_))
     ));
     assert!(matches!(
@@ -281,8 +283,53 @@ fn dialogs_are_answered_once_and_only_for_the_current_generation() {
         e,
         Event::UiClosed(c) if c.reason == UiCloseReason::Answered
     )));
-    let again = harness.call(respond(1)).expect_err("already answered");
+    let again = harness.call(respond(2)).expect_err("already answered");
     assert_eq!(again.code, ErrorCode::NotFound);
+}
+
+#[test]
+fn a_dialog_opened_before_its_session_is_reported_can_be_answered() {
+    let mut harness = Harness::new("session-early-dialogs");
+    let (id, oid, log) = ready(&mut harness, "Early");
+    let mut answer = |generation: u64| {
+        let ui_id = Id::from_random_bytes([5; 16]);
+        harness.worker_event(
+            oid,
+            WorkerEvent::Body(WorkerBody::UiRequest {
+                ui_id: ui_id.clone(),
+                generation: Counter::new(generation),
+                prompt: UiPrompt::Confirm {
+                    title: "Start?".into(),
+                    message: "from session_start".into(),
+                },
+            }),
+        );
+        assert!(
+            harness
+                .take_events()
+                .iter()
+                .any(|e| matches!(e, Event::UiRequest(_))),
+            "the dialog of generation {generation} is shown"
+        );
+        harness
+            .call(Request::UiRespond(UiRespondCommand {
+                objective_id: id.clone(),
+                ui_id,
+                generation: Counter::new(generation),
+                answer: UiAnswer::Confirm { confirmed: true },
+            }))
+            .expect("answered");
+        assert!(matches!(
+            log.lock().expect("log").sent.last(),
+            Some(WorkerBody::UiRespond { generation: g, .. }) if g.value() == generation
+        ));
+        harness.worker_event(
+            oid,
+            changed(generation, SessionChangeReason::Reload, "anthropic"),
+        );
+    };
+    answer(1);
+    answer(2);
 }
 
 #[test]
@@ -338,6 +385,101 @@ fn a_fork_rebinds_the_objective_to_a_new_agent_session() {
     );
     harness.worker_event(oid, changed(3, SessionChangeReason::Navigate, "anthropic"));
     assert_eq!(session(&harness), after, "navigation keeps the session");
+}
+
+/// Feedback written before a fork stays addressed to the old session until the developer sends it
+/// to the new one.
+#[test]
+fn a_draft_from_before_a_fork_is_submitted_once_it_is_readdressed() {
+    let mut harness = Harness::new("session-fork-draft");
+    let (id, oid, _) = ready(&mut harness, "Fork draft");
+    let working = ChangesListQuery {
+        objective_id: id.clone(),
+        basis: Basis::Working,
+    };
+    let Ok(ReplyData::ChangesList(list)) = harness.call(Request::ChangesList(working)) else {
+        panic!("changes");
+    };
+    let path = WirePath::from_bytes(b"README".to_vec()).expect("path");
+    let Ok(ReplyData::FileRead(file)) = harness.call(Request::FileRead(FileReadQuery {
+        objective_id: id.clone(),
+        basis: Basis::Working,
+        path: path.clone(),
+        side: Side::New,
+        offset: Counter::new(0),
+        limit: ReadLimit::parse("4").expect("limit"),
+    })) else {
+        panic!("file");
+    };
+    let draft_id = Id::from_random_bytes([7; 16]);
+    harness
+        .call(Request::DraftSave(DraftSaveCommand {
+            draft_id: draft_id.clone(),
+            objective_id: id.clone(),
+            expected_revision: Counter::new(0),
+            reference: Reference {
+                artifact_digest: file.artifact_digest,
+                path,
+                version: ReferenceVersion::Working {
+                    capture_id: list.capture_id.expect("capture"),
+                },
+                side: Side::New,
+                byte_start: Counter::new(0),
+                byte_end: Counter::new(4),
+                selected_text: file.text.expect("text"),
+                line_hint: None,
+            },
+            body: "note".into(),
+        }))
+        .expect("saved");
+    let session = |harness: &mut Harness| {
+        let Ok(ReplyData::ObjectiveGet(detail)) =
+            harness.call(Request::ObjectiveGet(ObjectiveSelector {
+                objective_id: id.clone(),
+            }))
+        else {
+            panic!("detail");
+        };
+        detail.session.expect("session")
+    };
+    let submit = |harness: &mut Harness, revision: u64| {
+        let current = session(harness);
+        harness.call(Request::FeedbackSubmit(FeedbackSubmitCommand {
+            objective_id: id.clone(),
+            destination_session_id: current.session_id,
+            association_revision: current.association_revision,
+            drafts: vec![DraftRevision {
+                draft_id: draft_id.clone(),
+                revision: Counter::new(revision),
+            }],
+            mode: DeliveryMode::Prompt,
+            note: None,
+        }))
+    };
+    let retarget = |harness: &mut Harness, session: &SessionInfo| {
+        harness.call(Request::DraftRetarget(DraftRetargetCommand {
+            draft_id: draft_id.clone(),
+            expected_revision: Counter::new(1),
+            destination_session_id: session.session_id.clone(),
+            association_revision: session.association_revision.clone(),
+        }))
+    };
+    let before = session(&mut harness);
+    harness.worker_event(oid, changed(2, SessionChangeReason::Fork, "anthropic"));
+    let after = session(&mut harness);
+    let stale = submit(&mut harness, 1).expect_err("addressed to the old session");
+    assert_eq!(stale.code, ErrorCode::StaleAssociation);
+
+    let replaced = retarget(&mut harness, &before).expect_err("not the current session");
+    assert_eq!(replaced.code, ErrorCode::StaleAssociation);
+    let Ok(ReplyData::DraftRetarget(draft)) = retarget(&mut harness, &after) else {
+        panic!("readdressed");
+    };
+    assert_eq!(draft.destination_session_id, after.session_id);
+    assert_eq!((draft.revision.value(), draft.body.as_str()), (2, "note"));
+    let stored = storage::load_drafts(harness.service.store.conn()).expect("drafts");
+    assert_eq!(stored, harness.service.objectives[&oid].drafts);
+    submit(&mut harness, 2).expect("submitted to the new session");
 }
 
 #[test]

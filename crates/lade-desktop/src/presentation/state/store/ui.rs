@@ -24,9 +24,8 @@ pub enum InspectorTab {
     Feedback,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ViewerMode {
-    #[default]
     Diff,
     FullFile,
 }
@@ -78,8 +77,9 @@ pub struct ViewerKey {
     pub side: Side,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub enum ViewerContent {
+    #[default]
     Empty,
     Loading,
     Diff(FileDiff),
@@ -87,7 +87,7 @@ pub enum ViewerContent {
     Failed(String),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct ViewerState {
     pub key: Option<ViewerKey>,
     pub content: ViewerContent,

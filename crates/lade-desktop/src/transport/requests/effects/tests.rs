@@ -6,7 +6,7 @@ use crate::presentation::state::agent_session::ProviderStatus;
 use crate::presentation::state::model::{ModelRef, Refusal, ReportCode};
 use crate::presentation::terminal::TerminalMode;
 use crate::transport::convert;
-use crate::transport::core::event_updates;
+use crate::transport::core::event_update;
 use crate::transport::requests::tests::*;
 use crate::transport::requests::*;
 
@@ -48,7 +48,7 @@ fn query_replies_carry_their_request_context() {
     assert!(diff.hunks[0].lines[0].no_newline);
 
     let page = reply_effects(
-        &Context::File(oid(), Basis::Working, path.clone(), Side::New),
+        &Context::File(oid(), Basis::Working, path.clone(), Side::New, 0),
         &ReplyData::FileRead(wire::FileContent {
             artifact_digest: Digest::from_bytes([1; 32]),
             total_bytes: Counter::new(3),
@@ -84,8 +84,6 @@ fn objective_create_selects_and_loads_the_new_objective() {
         basis: Basis::Working
     }));
 }
-
-/// The context `request` builds for `intent`.
 
 #[test]
 fn settings_offer_known_models_with_the_default_selected() {
@@ -171,14 +169,12 @@ fn agent_session_replies_and_events_reach_the_store() {
             .iter()
             .any(|i| matches!(i, Intent::LoadSessionTree { .. }))
     );
-    let changed = event_updates(wire::Event::SessionChanged(state));
+    let changed = event_update(wire::Event::SessionChanged(state));
     assert!(matches!(
-        changed.as_slice(),
-        [StoreUpdate::AgentSession(
-            AgentSessionUpdate::Session { .. }
-        )]
+        changed,
+        StoreUpdate::AgentSession(AgentSessionUpdate::Session { .. })
     ));
-    let opened = event_updates(wire::Event::UiRequest(wire::UiRequest {
+    let opened = event_update(wire::Event::UiRequest(wire::UiRequest {
         objective_id: Id::parse(O).unwrap(),
         ui_id: Id::parse(D).unwrap(),
         generation: Counter::new(2),
@@ -188,22 +184,10 @@ fn agent_session_replies_and_events_reach_the_store() {
         },
     }));
     assert!(matches!(
-        opened.as_slice(),
-        [StoreUpdate::AgentSession(AgentSessionUpdate::DialogOpened(d))] if d.generation == 2
+        opened,
+        StoreUpdate::AgentSession(AgentSessionUpdate::DialogOpened(d)) if d.generation == 2
     ));
-    let snapshot = reply_effects(
-        &Context::Snapshot,
-        &ReplyData::Snapshot(wire::SnapshotData {
-            service_epoch: Id::parse(O).unwrap(),
-            sequence: Counter::new(0),
-            workspaces: Vec::new(),
-            objectives: Vec::new(),
-            settings: wire::Settings {
-                verification_commands: Vec::new(),
-                default_model: None,
-            },
-        }),
-    );
+    let snapshot = reply_effects(&Context::Snapshot, &snapshot_data(0));
     assert!(
         snapshot
             .follow_ups
@@ -260,7 +244,7 @@ fn terminal_replies_and_refusals_land_in_the_terminal_pane() {
     );
     let stopped = reply_effects(&Context::Stop, &ReplyData::ServiceStop(wire::Empty {}));
     assert_eq!(stopped.updates, vec![StoreUpdate::ServiceStopped]);
-    let closed = event_updates(wire::Event::TerminalClosed(wire::TerminalClosed {
+    let closed = event_update(wire::Event::TerminalClosed(wire::TerminalClosed {
         objective_id: Id::parse(O.to_owned()).unwrap(),
         terminal_id: Id::parse(T.to_owned()).unwrap(),
         reason: wire::TerminalCloseReason::ReviewFreeze,
@@ -269,10 +253,10 @@ fn terminal_replies_and_refusals_land_in_the_terminal_pane() {
     }));
     assert_eq!(
         closed,
-        vec![StoreUpdate::TerminalClosed {
+        StoreUpdate::TerminalClosed {
             terminal_id: T.into(),
             end: TerminalEnd::ReviewFreeze,
-        }]
+        }
     );
 }
 
@@ -397,7 +381,7 @@ fn accepted_feedback_reloads_the_drafts_it_consumed() {
 }
 
 #[test]
-fn an_oversized_terminal_size_is_clamped_and_a_stop_is_reported() {
+fn an_oversized_terminal_size_is_clamped() {
     let info = wire::TerminalInfo {
         terminal_id: Id::parse(T).unwrap(),
         objective_id: Id::parse(O).unwrap(),
@@ -421,6 +405,4 @@ fn an_oversized_terminal_size_is_clamped_and_a_stop_is_reported() {
             ..
         }]
     ));
-    let effects = reply_effects(&Context::Stop, &ReplyData::ServiceStop(wire::Empty {}));
-    assert_eq!(effects.updates, [StoreUpdate::ServiceStopped]);
 }

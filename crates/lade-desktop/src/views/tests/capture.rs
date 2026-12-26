@@ -1,41 +1,19 @@
-use crate::presentation::controller::intents::RecordingSink;
 use crate::presentation::layout::Region;
 use crate::presentation::state::model::ConnectionState;
 use crate::presentation::state::model::{
     ActivityItem, ActivityItemId, ActivityRole, Basis, ChangeList, ChangeStatus, ChangedFile,
-    DiffHunk, DiffLine, DiffLineKind, FileDiff, ObjectiveId, RepoPath, Timestamp,
+    DiffHunk, DiffLine, DiffLineKind, FileDiff, ObjectiveId, RepoPath,
 };
-use crate::presentation::state::store::{InspectorTab, MainView, PresentationState};
+use crate::presentation::state::store::{InspectorTab, MainView};
 use crate::presentation::test_fixture;
-use crate::views::tests::settle;
+use crate::views::tests::{build, button_named, settle, toplevel};
 use crate::views::*;
 
 /// How long each step lets GTK lay out and draw before it is checked.
 const SETTLE: Duration = Duration::from_millis(400);
 
 fn app(width: i32, height: i32) -> Rc<App> {
-    load_css();
-    let application = gtk::Application::builder()
-        .application_id(format!(
-            "dev.lade.Desktop.Capture{}",
-            glib::uuid_string_random().replace('-', "")
-        ))
-        .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
-        .build();
-    application
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
-    let mut state = PresentationState::default();
-    for update in test_fixture::fixture_updates() {
-        state.apply(update);
-    }
-    state.apply(StoreUpdate::Connection(ConnectionState::Connected));
-    let app = App::new(
-        &application,
-        Store::new(state),
-        Rc::new(RecordingSink::default()),
-        Environment::default(),
-    );
+    let (app, _) = build(ConnectionState::Connected);
     app.window.set_default_size(width, height);
     app.present();
     settle(SETTLE);
@@ -53,7 +31,7 @@ fn populate(app: &App) {
 }
 
 /// A working Change Set of five files against the main Objective's target.
-fn populate_changes(app: &App) {
+pub(super) fn populate_changes(app: &App) {
     let target = app
         .store
         .state()
@@ -76,7 +54,6 @@ fn populate_changes(app: &App) {
         basis_label: "Working inspection".into(),
         target,
         capture_id: None,
-        candidate_id: None,
         files: vec![
             file("src/net/retry.ts", ChangeStatus::Modified, 18, 6),
             file("src/net/errors.ts", ChangeStatus::Added, 24, 0),
@@ -85,6 +62,7 @@ fn populate_changes(app: &App) {
             file("docs/networking.md", ChangeStatus::Modified, 6, 1),
         ],
         truncated: false,
+        total_files: 5,
         total_added: 83,
         total_removed: 12,
         notices: vec![],
@@ -172,7 +150,6 @@ fn populate_activity(app: &App) {
     let item = |seq: u64, role, title: &str, text: &str, tool: Option<&str>| ActivityItem {
         item_id: ActivityItemId::new(format!("capture-{seq}")),
         seq,
-        at: Timestamp(1_790_000_000_000 - (10 - i64::try_from(seq).unwrap()) * 60_000),
         role,
         title: title.into(),
         text: text.into(),
@@ -244,12 +221,17 @@ fn capture_fixture_views() {
             if width > 1000 {
                 dialogs::new_objective(&app.window, &app.controller);
                 settle(SETTLE);
-                let dialog = gtk::Window::list_toplevels()
-                    .into_iter()
-                    .filter_map(|w| w.downcast::<gtk::Window>().ok())
-                    .find(|w| w.title().as_deref() == Some("New Objective"))
-                    .expect("Objective form");
+                let dialog = toplevel("New Objective").expect("Objective form");
                 shoot(&dialog, &dir, "new-objective");
+                dialog.close();
+                app.controller.set_inspector_tab(InspectorTab::Evidence);
+                settle(SETTLE);
+                button_named(&app.inspector.root, "Edit verification commands…")
+                    .expect("edit action")
+                    .emit_clicked();
+                settle(SETTLE);
+                let dialog = toplevel("Verification commands").expect("commands form");
+                shoot(&dialog, &dir, "verification-commands");
                 dialog.close();
             }
             app.window.close();

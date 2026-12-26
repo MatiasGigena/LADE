@@ -1,4 +1,4 @@
-use crate::{MAX_CHUNK, WireError};
+use crate::WireError;
 use serde_json::Value;
 use std::sync::LazyLock;
 
@@ -9,7 +9,7 @@ pub enum Contract {
 }
 
 // The checked-in schemas are compiled in. Should one ever fail to parse, every frame of that
-// contract is refused rather than accepted unchecked; the tests below keep that from shipping.
+// contract is refused rather than accepted unchecked; the contract corpus catches that.
 static CLIENT: LazyLock<Option<Value>> =
     LazyLock::new(|| serde_json::from_str(include_str!("../../../contracts/v1/schema.json")).ok());
 static WORKER: LazyLock<Option<Value>> = LazyLock::new(|| {
@@ -170,12 +170,6 @@ pub(crate) fn format(s: &str, kind: &str) -> bool {
         "read-limit" => canonical_decimal(s).is_some_and(|n| (1..=262_144).contains(&n)),
         "sha256" | "capability" => s.len() == 64 && s.bytes().all(lower_hex),
         "git-sha1" => s.len() == 40 && s.bytes().all(lower_hex),
-        "chunk-hex" => {
-            !s.is_empty()
-                && s.len() <= MAX_CHUNK * 2
-                && s.len().is_multiple_of(2)
-                && s.bytes().all(lower_hex)
-        }
         "timestamp" => timestamp_parts(s).is_some(),
         "path-b64" => crate::base64::decode(s)
             .is_some_and(|b| (1..=crate::types::MAX_PATH_BYTES).contains(&b.len())),
@@ -211,12 +205,6 @@ pub(crate) fn client_enum(pointer: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn embedded_schemas_parse() {
-        assert!(CLIENT.is_some(), "contracts/v1/schema.json");
-        assert!(WORKER.is_some(), "contracts/v1/worker-schema.json");
-    }
 
     #[test]
     fn timestamp_parts_read_every_field() {

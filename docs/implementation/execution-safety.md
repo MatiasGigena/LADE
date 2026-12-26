@@ -1,10 +1,11 @@
 # Execution safety: worker sandbox, egress gateway, credentials, sweep (WP-F2)
 
-Status: implementation record for `crates/lade-system/src/supervision/{launcher,gateway,credentials,secret_service,sweep,terminal}.rs`.
+Status: implementation record for `launcher/`, `gateway/` and `{credentials,secret_service,sweep,terminal}.rs` in
+`crates/lade-system/src/supervision/`.
 It implements the execution boundary in [architecture §5](../../architecture.md#5-host-authority-and-protected-git).
 The service (`laded`) consumes it through the `supervision` contract (`WorkerLauncher`, `WorkerControl`,
-`SupervisorEvent`); it never runs a worker outside this path. The "Not enforced" list at the end feeds
-`limitations.md`.
+`SupervisorEvent`); it never runs a worker outside this path. What it does not enforce is
+listed in [limitations.md](limitations.md#execution-sandbox-and-resources).
 
 ## Launch sequence
 
@@ -45,10 +46,11 @@ gateway is stopped (all tunnels closed) and the pidfile removed. `terminate` nev
 events, so it is safe to call from the event-draining thread.
 
 Workers and terminals share one sandboxed-child teardown (`supervision/child.rs`): kill, wait up to 10 s for the
-reap, at most three kills; then the cgroup leaf is released (its `cgroup.kill` ends whatever is left in it). The
-pidfile is removed once the sandbox is reaped; a sandbox that was not reaped after the third kill keeps its pidfile
-for the next start's sweep, and `laded` logs it. A worker reported as `Exited` without a reap has neither code nor
-signal.
+reap of bwrap and the end of the namespace init, at most three kills. The init is killed even when bwrap has already
+exited, because a bwrap that died before it armed the init's parent-death signal leaves the init running. Then the
+cgroup leaf is released (its `cgroup.kill` ends whatever is left in it). The pidfile is removed once both ended; a
+sandbox that was not gone after the third kill keeps its pidfile for the next start's sweep, and `laded` logs it. A worker reported as
+`Exited` without a reap has neither code nor signal.
 
 `LauncherConfig` fields: `node` (`LADE_NODE`, an absolute path, else `node` on `PATH`), `worker_dir`
 (`LADE_WORKER_DIR`, else the bundle layout `<executable dir>/../lib/lade/pi-worker`, else — debug builds only —
@@ -56,7 +58,7 @@ the repository's `packages/pi-worker`; release builds never use the compiled-in 
 `entry` (default `<worker_dir>/src/worker.ts`; tests point it at probe scripts), `node_args` (default
 `NODE_ARGS`), `run_dir`, `socket_dir`, `limits` (default `WORKER_LIMITS`), `policies` (default `default_policies()`),
 `credentials` (default `CredentialSource::from_process()`), `upstream_proxy` (default `UpstreamProxy::from_env()`),
-`extra_ro`, `cgroups` (default none; `laded` passes the delegated subtree, see [cgroups](#cgroup-v2-placement)).
+`cgroups` (default none; `laded` passes the delegated subtree, see [cgroups](#cgroup-v2-placement)).
 
 ## Sandbox layout
 
@@ -65,7 +67,7 @@ From `adapters::sandbox::worker_spec` (WP-C), per launch:
 | Path | Access |
 | --- | --- |
 | `/usr`, `/bin`, `/sbin`, `/lib*` (binds or symlinks), `/etc/{ssl,ca-certificates,resolv.conf,hosts,passwd,group,alternatives,nsswitch.conf,ld.so.cache}` | read-only |
-| Node installation prefix (`<prefix>` of the canonical `node`) | read-only |
+| `bin`, `lib` and `include` of the Node installation prefix (`<prefix>/bin/node`, canonical), or only the binary when it is not in a `bin` directory | read-only; the rest of the prefix, which can be the home directory, is not visible |
 | worker package (`packages/pi-worker`, including `node_modules`) | read-only |
 | repository Git common dir (`.git`) | read-only — the worker cannot commit; Rust captures |
 | Objective worktree | read-write, working directory |
@@ -89,24 +91,20 @@ descriptor from its parent or a concurrent spawn leaked one (CI observed two for
 gate therefore needs bash, which is Essential on Debian, Ubuntu and Mint, for multi-digit redirections). Evidence:
 `adapters_sandbox.rs::only_stdio_reaches_the_sandboxed_program` and
 `concurrent_sandboxes_get_only_their_own_stdio` (16 sandboxes at once while the test process holds a descriptor
-without close-on-exec: each program sees only 0, 1, 2). A host helper (Git, `kill`) that `laded` starts in the spawn
-instant may still inherit a copy of the read ends; they hold only the public filter program and the gate byte.
+without close-on-exec: each program sees only 0, 1, 2). A host helper (Git, `secret-tool`) that `laded` starts in the
+spawn instant may still inherit a copy of the read ends; they hold only the public filter program and the gate byte.
 
-Two minimal changes to the WP-C sandbox adapter were needed:
+Credential variables (`SandboxSpec::secret_env`, which `worker_spec` uses for `credentials`) reach bwrap through the
+cleared, then explicitly populated process environment of `prlimit`/`bwrap`, not through `--setenv` arguments:
+`/proc/<pid>/cmdline` is readable by every local user, `/proc/<pid>/environ` is not. With secrets present
+`--clearenv` is omitted, because the outer environment holds only the secrets. `Debug` redacts the values.
 
-- `SandboxSpec::secret_env`: credential variables reach bwrap through the (cleared, then explicitly populated)
-  process environment of `prlimit`/`bwrap` instead of `--setenv` arguments, because `/proc/<pid>/cmdline` is
-  readable by every local user while `/proc/<pid>/environ` is not. With secrets present `--clearenv` is omitted
-  (the outer environment holds only the secrets); `Debug` redacts the values. `worker_spec` uses it for
-  `credentials`.
-- `WorkerLaunch::node_args`: Node options before the entry script (see limits below).
-
-## Limits (§7)
+## Limits
 
 All values are constants in `crates/lade-system/src/adapters/sandbox/limits.rs`, the single place to change them;
 they are proposed implementation defaults and their approval is the maintainer's decision.
 
-| Limit | Worker (launcher) | §7 default | Note |
+| Limit | Worker (launcher) | Proposed default | Note |
 | --- | --- | --- | --- |
 | address space (`RLIMIT_AS`) | **8 GiB** | 4 GiB | Node 22 cannot start under 4 GiB: V8 reserves heap and code ranges up front. With the default trap-handler WebAssembly bounds checking, every WebAssembly instance (Node's type stripper, undici's HTTP parser) reserves ~10 GiB of guard regions, which fails even at 16 GiB; `--disable-wasm-trap-handler` (explicit bounds checks) avoids this. `RLIMIT_AS` bounds virtual memory, not resident memory. |
 | processes (`RLIMIT_NPROC`) | 512 | 512 | set by the launch gate inside the sandbox (see below), so it counts only the sandbox's own processes and threads; not enforced for root |
@@ -132,9 +130,10 @@ namespace (all capabilities are dropped in any case), every descendant inherits 
 bwrap from `prlimit`, and nested user namespaces are disabled (`--disable-userns`, seccomp). Each sandbox gets its
 own 512; the Objective-wide cap is `pids.max`, applied only with a delegated cgroup. Evidence:
 `adapters_sandbox.rs::probe_succeeds_while_the_user_runs_more_processes_than_the_limit` (the probe runs while the test
-process holds 576 extra threads; no `--nproc` reaches `prlimit`) and
-`process_limit_is_enforced_inside_the_sandbox_and_cannot_be_raised` (limit 32 with 64 extra host threads: soft and
-hard are 32, forks stop with `EAGAIN` below 32, raising it fails).
+process holds 576 extra threads), `limits.rs::prlimit_arguments_name_each_limit_and_cpu_only_when_set` (no `--nproc`)
+and `process_limit_is_enforced_inside_the_sandbox_and_cannot_be_raised` (limits 1 and 32 with 64 extra host
+threads: soft and hard equal the limit, the program starts, forks stop with `EAGAIN` below the limit, raising it
+fails).
 
 ### cgroup v2 placement
 
@@ -244,9 +243,8 @@ gate, so:
 signals; half the runs never open the gate, half do. Result on the development host: none of the never-opened
 sandboxes ran its program; all 20 opened ones kept running unsupervised (the worst case); after the sweep **0 of 40
 survive**. `adapters_sandbox.rs::the_program_waits_for_the_gate_and_a_lost_gate_runs_nothing` checks the gate
-itself. The earlier WP-C observation (about 9 of 40 forced races surviving unrecorded) is closed by these two
-mechanisms; such a survivor still runs until the next `laded` start (outside systemd) or until the unit stops
-(`KillMode=control-group`).
+itself. A sandbox that outlives its supervisor this way runs until the next `laded` start (outside systemd) or until
+the unit stops (`KillMode=control-group`).
 
 ## Egress gateway
 
@@ -273,8 +271,8 @@ HTTP `CONNECT` proxy on the per-launch Unix socket; the worker's undici dispatch
   only through `NODE_EXTRA_CA_CERTS`: `fetch`, `https.get` and a `wss://` WebSocket echo complete over TLS; a port
   outside the policy is refused for all three), `packages/pi-worker/test/worker-gateway.test.ts` (`node:http`
   through the agent, a `ws://` echo through the tunnel, refusal, no network for `fetch`, `http` and `WebSocket`),
-  `supervision_launcher.rs::probe_sees_only_allowlisted_env_files_and_network` (inside the sandbox a raw socket and
-  Node's WebSocket without the gateway installed cannot connect).
+  `supervision_launcher.rs::probe_sees_only_allowlisted_env_files_and_network` (inside the sandbox a direct
+  connection fails with `ENETUNREACH`; Node's WebSocket would use the same network namespace).
 - WebSockets in the pinned provider contract: in pi-ai 1.11.0 only the `openai-codex-responses` API (provider
   `openai-codex`, ChatGPT Plus/Pro, an interactive OAuth login and therefore restricted) opens a WebSocket, through
   `globalThis.WebSocket` (undici's after `install()`), falling back to SSE over `fetch`. No supported provider
@@ -287,7 +285,10 @@ HTTP `CONNECT` proxy on the per-launch Unix socket; the worker's undici dispatch
   locally, so the private-address check applies only to IP literals (the proxy resolves). A proxy failure is
   `502` with its cause as the decision code: `proxy_resolution_failed`, `proxy_unreachable`,
   `proxy_handshake_failed`, or `proxy_refused` (a non-2xx answer, whose status is logged as `proxy_status`; the
-  credentials never are). Evidence: `supervision_gateway.rs::upstream_proxy_failures_name_their_cause`.
+  credentials never are). Any other value (another scheme such as `socks5://` or `https://`, a bad port) blocks
+  execution with the reason instead of connecting directly. Evidence:
+  `supervision_gateway.rs::upstream_proxy_failures_name_their_cause` and
+  `laded_cli.rs::an_unusable_worker_configuration_is_logged_with_its_reason`.
 - At most 32 concurrent connections per gateway (`503`). Bytes are copied by two threads with 16 KiB buffers.
 - `Gateway::stop` (on worker exit, on `terminate`, on drop) removes the socket and shuts down every handshaking
   and open tunnel: revocation closes access that was already granted.
@@ -351,7 +352,8 @@ Secret Service lookups:
 - **When:** only for the selected provider, when a worker launches (`resolve`), and in the synchronous start
   preflight (`check`) only when neither the environment nor the file already satisfies the provider. Describing
   providers in the model picker (`is_available`) never asks the keyring — reading every provider's key to draw a
-  list is not acceptable — so a key kept only in the keyring shows *needs credentials* until a start looks it up.
+  list is not acceptable. With a usable keyring, a provider whose key is in neither other source is therefore shown
+  as available, noting that LADE looks for its key when the agent starts; without one it *needs credentials*.
 - **How:** `secret-tool lookup service lade provider <id> variable <NAME>`: only attributes on the command line
   (visible to other local users, like any argument), the value on secret-tool's stdout pipe (64 KiB bound; one
   trailing newline tolerated). secret-tool runs with `env_clear` plus `HOME`, `XDG_RUNTIME_DIR`,
@@ -370,12 +372,14 @@ Secret Service lookups:
   fallback is created).
 - **Storing:** `laded credentials set <provider> [--variable NAME]` reads the key from stdin (a terminal: one line
   with echo off; otherwise everything piped in, one trailing newline dropped), refuses empty or multi-line values and
-  ones over 64 KiB (exit 65), and runs `secret-tool store --label "LADE <provider> <NAME>" service lade provider
+  ones over 64 KiB (exit 65; a terminal line of 4,095 bytes or more too, because the kernel cuts it), and runs `secret-tool store --label "LADE <provider> <NAME>" service lade provider
   <id> variable <NAME>` with the key on its stdin (60 s bound for a possible unlock prompt). The variable defaults
   to the provider's first one and must be one of the provider's variables (or a `LADE_PROVIDER_*` name for a
-  custom provider, where `--variable` is required). `laded credentials clear <provider> [--variable NAME]` removes
-  the provider's items (all of them without `--variable`). When the Secret Service is unavailable, either command
-  exits 69 with the reason and the credentials-file alternative; it never writes the file itself.
+  custom provider, where `--variable` is required). Ctrl-C at the prompt restores the terminal and exits 130 without
+  storing anything. `laded credentials clear <provider> [--variable NAME]` removes
+  the provider's items (all of them without `--variable`). When the Secret Service is unavailable or the keyring is
+  locked, either command exits 69 with the reason and the credentials-file alternative; it never writes the file
+  itself.
 
 Evidence: `tests/supervision_secret_service.rs` with a fake `secret-tool` (`tests/fixtures/fake-secret-tool`):
 precedence environment > Secret Service > file, attribute-only command lines and the minimal environment, preflight
@@ -383,10 +387,12 @@ and picker not asking the keyring when unnecessary, custom providers, a hung sec
 and killed, unavailable and locked reasons with the file still applying, missing tool / missing bus without any
 call, and the CLI (stdin only, refusals, clear, unavailable → exit 69 and no file); and
 `real_secret_service_round_trip_lock_and_clear`, which starts a private `dbus-daemon` and GNOME Keyring in a
-disposable HOME and runs `laded credentials set`, a launch-path lookup, a locked collection (lookup and store report
-the lock), unlock, and `laded credentials clear` against the real `secret-tool` (skipped with the reason when
-`secret-tool`, `gnome-keyring-daemon`, `dbus-daemon` or `dbus-send` is missing; it ran on the development host).
-The terminal echo-off path was checked by hand on a pseudo-terminal, not by a test.
+disposable HOME and runs `laded credentials set`, a launch-path lookup, a locked collection (lookup, store and clear
+report the lock), unlock, and `laded credentials clear` against the real `secret-tool` (skipped with the reason when
+`secret-tool`, `gnome-keyring-daemon`, `dbus-daemon` or `dbus-send` is missing; with `LADE_REQUIRE_KEYRING=1`, which
+CI sets, it fails instead).
+`an_interrupt_at_the_hidden_key_prompt_restores_the_terminal_echo` and
+`a_key_the_terminal_cut_short_is_refused` cover the terminal prompt on a pseudo-terminal.
 
 The released key is readable by the worker process and every tool it runs inside the sandbox (in-process exposure
 accepted by the permissions decision): the Secret Service protects the key **at rest**, not inside the sandbox.
@@ -408,9 +414,9 @@ variables can be kept in the Secret Service; LADE never refreshes them.
 (rustix, no `unsafe`) to every live process of the service user whose command line carries the run directory's
 [marker](#launch-gate-and-supervisor-loss) as a whole argument (outer `prlimit`/`bwrap` and bwrap's forks, the
 namespace init among them), repeating for up to 3 s until none is left. Then, for every `worker-*.pid` and
-`terminal-*.pid`, it sends `SIGKILL` (via `kill`, no `unsafe`) to each recorded process whose pid **and** start time
+`terminal-*.pid`, it sends `SIGKILL` (rustix, no `unsafe`) to each recorded process whose pid **and** start time
 still match a live, non-zombie process — namespace init first — and skips the rest (pid reuse); then it removes
-all worker pidfiles and legacy `gw-*.sock` files. The report lists killed and skipped pids and the removed counts.
+all worker and terminal pidfiles. The report lists killed and skipped pids and the removed count.
 `sweep_sockets(socket_dir)` then removes the gateway sockets left in `$RUNTIME/g`.
 
 ## Contained terminal (IMP-012)
@@ -456,53 +462,3 @@ worker limits, no credentials/network/host paths, job control, writes land in th
 cannot change or create worktree files, `kill` ends a `setsid nohup` double-forked daemon and removes the pidfile,
 exit status, resize (`stty size`), and a `/dev/zero` flood that overflows the ring and is counted while `^C` still
 interrupts it.
-
-## Not enforced (feeds limitations.md)
-
-- **Disk usage**: the 2 GiB writable-storage limit is a periodic monitor (every 5 s), not a quota: a burst between two
-  checks can exceed it, and nothing reserves disk for `~/.local/state/lade`. True quotas remain an installation gate.
-- **Memory**: without a delegated cgroup only `RLIMIT_AS` (8 GiB virtual for the worker, 4 GiB for terminals)
-  applies; resident memory and `/tmp` tmpfs pages are then not capped per Objective or in aggregate. With delegation
-  the per-Objective `memory.max` applies; no aggregate limit across Objectives is set.
-- **Process count**: without delegation only `RLIMIT_NPROC` applies, per sandbox (512 processes/threads each, so
-  an Objective with a worker, terminals and checks can hold several times 512) and not for root; the per-Objective
-  `pids.max` applies only with delegation.
-- **CPU**: no CPU ceiling for workers or terminals (§7 proposes none; `cpu.max` is configurable).
-- **Delegated cgroup path partly executed**: the real placement and `pids.max` test passes on the development host
-  in transient delegated units (`systemd-run --user`); CI has no delegated cgroup v2, the installed unit has not been
-  run, and `memory.max` enforcement is untested.
-- **Supervisor-loss window**: a sandbox whose supervisor died after opening the gate but before bwrap armed its
-  parent-death signals keeps running until the next `laded` start (startup sweep by marker) or until the unit stops.
-- **Seccomp scope**: a denylist; `ptrace` and `io_uring` are not filtered; the remaining kernel attack surface is that
-  of an unprivileged user namespace.
-- **Service loss with four executions**: killing `laded` with four running workers and four terminals (each
-  with a `setsid nohup` daemon) leaves no process behind (`service_crash.rs`, IMP-013).
-- **Network scope**: the allowlist is per provider host, not per request; any code in the sandbox (tools,
-  extensions) can use the provider tunnel with the released key. Destination filtering is not data-loss
-  prevention: content sent to an allowed host is not inspected. Through an upstream proxy, DNS-based
-  private-address checks are delegated to the proxy.
-- **Per-extension secrecy**: none; every process in the sandbox can read the credential variables.
-- **Key at rest**: with the Secret Service the key rests encrypted in the user's keyring, but the Secret Service
-  has no per-application access control: any process of the user's unlocked desktop session can read LADE's items.
-  The environment and `credentials.env` remain plaintext options; there is no LADE-managed memory-only mode (a
-  variable set only in the service's environment, for example `systemctl --user set-environment`, stays out of
-  files but lives in the user manager). A key kept only in the keyring shows *needs credentials* in the picker
-  until a start looks it up, and a locked keyring can delay the synchronous start preflight by up to 5 s.
-- **Credential refresh**: interactive OAuth logins and refresh-token custody are restricted pending the maintainer's decision (see
-  [credential refresh flows](#credential-refresh-flows-restricted)).
-- **Tool network**: `fetch`/undici, the global `WebSocket` and `node:http(s)` clients using the global agents are
-  tunnelled; clients with their own agent or sockets (the `ws` package), raw sockets, other runtimes (Python, curl)
-  and UDP have no network at all (not a bypass, a functional limitation).
-- **Worker output**: frames are schema-validated; content of valid frames (activity text) is untrusted and not
-  otherwise filtered.
-- **Terminal quotas**: without delegation the terminal gets the per-process `prlimit` values and its own
-  `RLIMIT_NPROC` budget (root: not enforced), not an aggregate per-Objective budget. With delegation the terminal
-  shares the Objective's cgroup limits with the agent. IMP-013 adds **counting** across Objectives in the
-  service (`--max-workers`, `--max-terminals`, a free-space reserve on the state filesystem that refuses new
-  writers; see [service.md](service.md#aggregate-limits-and-storage-pressure-imp-013)) — that bounds how many
-  sandboxes exist, not what each may consume.
-- **Terminal and agent write concurrently** while the Objective is active: the terminal is a second writer of the
-  worktree until a freeze excludes both. Changes a terminal makes appear in the Change Set like the agent's (and
-  count toward the writable-storage budget).
-- **Terminal output** is untrusted bytes shown as text; escape sequences are interpreted by the client's minimal
-  VT parser only (no clipboard, title or hyperlink effects).

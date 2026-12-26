@@ -4,8 +4,6 @@ use lade_protocol::client::{ErrorCode, Rejection, ReplyData, SafeAction};
 use lade_protocol::types::Id;
 
 use crate::presentation::state::model::{ModelRef, NoticeScope, Refusal, ReportCode};
-use crate::transport::convert;
-use crate::transport::requests::rejection::refusal;
 use crate::transport::requests::tests::*;
 use crate::transport::requests::*;
 
@@ -124,10 +122,7 @@ fn refusals_are_plain_sentences_with_the_code_kept_apart() {
         lower.message,
         "Couldn't send terminal input. Terminal not found."
     );
-    assert_eq!(
-        rejection_message("check the outcome of “Approve”", &stale_rejection()),
-        "Couldn't check the outcome of “Approve”. The Integration Target moved. Refresh and try again."
-    );
+    assert_eq!(lower.details, "not_found: terminal not found");
     // Every code reads without its spelling.
     for code in [
         ErrorCode::Unauthorized,
@@ -136,14 +131,10 @@ fn refusals_are_plain_sentences_with_the_code_kept_apart() {
         ErrorCode::Conflict,
         ErrorCode::VersionMismatch,
     ] {
-        let message = rejection_message("approve", &Rejection::new(code, SafeAction::None, ""));
-        assert!(!message.contains(convert::error_code(code)), "{message}");
+        let message = refusal("approve", &Rejection::new(code, SafeAction::None, "")).message;
+        assert!(!message.contains(code.as_str()), "{message}");
         assert!(!message.contains('_'), "{message}");
     }
-}
-
-fn stale_rejection() -> Rejection {
-    Rejection::new(ErrorCode::StaleTarget, SafeAction::Refresh, "")
 }
 
 #[test]
@@ -157,6 +148,25 @@ fn commands_without_an_objective_still_use_the_notice() {
     assert!(matches!(
         effects.updates.as_slice(),
         [StoreUpdate::Notice(n)] if n.message == "Couldn't save default model. Unknown model."
+    ));
+}
+
+#[test]
+fn refused_verification_commands_go_to_the_dialog_that_sent_them() {
+    let effects = rejection_effects(
+        &context_of(&Intent::SaveVerificationCommands {
+            commands: Vec::new(),
+        }),
+        &Rejection::new(
+            ErrorCode::InvalidRequest,
+            SafeAction::None,
+            "verification commands need a program and no NUL bytes",
+        ),
+    );
+    assert!(matches!(
+        effects.updates.as_slice(),
+        [StoreUpdate::VerificationCommandsRefused { refusal: r, .. }]
+            if r.message == "Couldn't save verification commands. Verification commands need a program and no NUL bytes."
     ));
 }
 
@@ -295,23 +305,6 @@ fn rejection(code: ErrorCode, detail: &str) -> Rejection {
 }
 
 #[test]
-fn a_rejection_without_detail_falls_back_to_the_codes_reason() {
-    let refused = refusal("approve", &rejection(ErrorCode::InvalidLifecycle, ""));
-    assert!(
-        refused.message.starts_with("Couldn't approve. "),
-        "{}",
-        refused.message
-    );
-    assert!(refused.message.len() > "Couldn't approve. ".len());
-    assert_eq!(refused.details, "invalid_lifecycle");
-    let detailed = refusal(
-        "approve",
-        &rejection(ErrorCode::InvalidLifecycle, "the candidate moved"),
-    );
-    assert_eq!(detailed.details, "invalid_lifecycle: the candidate moved");
-}
-
-#[test]
 fn view_queries_fail_on_the_view_that_asked() {
     let refused = rejection(ErrorCode::InvalidRequest, "gone");
     let effects = rejection_effects(&Context::Objective(oid()), &refused);
@@ -328,37 +321,24 @@ fn view_queries_fail_on_the_view_that_asked() {
         }]
     ));
     let path = RepoPath::utf8("a.txt");
-    for context in [
-        Context::Diff(oid(), Basis::Working, path.clone()),
-        Context::File(oid(), Basis::Working, path.clone(), Side::New),
-    ] {
-        let effects = rejection_effects(&context, &refused);
-        assert!(matches!(
-            effects.updates.as_slice(),
-            [StoreUpdate::ViewerFailed { path: p, .. }] if p == &path
-        ));
-    }
+    let diff = Context::Diff(oid(), Basis::Working, path.clone());
+    assert!(matches!(
+        rejection_effects(&diff, &refused).updates.as_slice(),
+        [StoreUpdate::DiffFailed { basis: Basis::Working, path: p, .. }] if p == &path
+    ));
+    let file = Context::File(oid(), Basis::Working, path.clone(), Side::Old, 7);
+    assert!(matches!(
+        rejection_effects(&file, &refused).updates.as_slice(),
+        [StoreUpdate::FilePageFailed { path: p, side: Side::Old, offset: 7, .. }] if p == &path
+    ));
     let search = Context::Search {
         scope: view::SearchScope::Content,
         query: "q".into(),
-        objective_id: None,
         basis: None,
     };
     assert!(matches!(
         rejection_effects(&search, &refused).updates.as_slice(),
         [StoreUpdate::SearchFailed { .. }]
-    ));
-    assert!(matches!(
-        rejection_effects(
-            &Context::Terminal {
-                label: "Open terminal",
-                objective_id: oid(),
-            },
-            &refused
-        )
-        .updates
-        .as_slice(),
-        [StoreUpdate::TerminalRefused { .. }]
     ));
     for context in [&Context::Objective(oid()), &search] {
         assert!(rejection_effects(context, &refused).follow_ups.is_empty());

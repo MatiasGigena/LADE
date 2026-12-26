@@ -52,11 +52,6 @@ impl EgressPolicy {
     }
 
     #[must_use]
-    pub fn rules(&self) -> &[EgressRule] {
-        &self.rules
-    }
-
-    #[must_use]
     pub fn allows(&self, host: &str, port: u16) -> Option<&EgressRule> {
         let host = normalize_host(host);
         self.rules.iter().find(|r| r.host == host && r.port == port)
@@ -73,12 +68,7 @@ pub fn default_policies() -> BTreeMap<String, EgressPolicy> {
 }
 
 pub(super) fn normalize_host(host: &str) -> String {
-    let host = host.strip_suffix('.').unwrap_or(host);
-    let host = host
-        .strip_prefix('[')
-        .and_then(|h| h.strip_suffix(']'))
-        .unwrap_or(host);
-    host.to_ascii_lowercase()
+    host.strip_suffix('.').unwrap_or(host).to_ascii_lowercase()
 }
 
 #[cfg(test)]
@@ -95,6 +85,6 @@ mod tests {
         assert!(policy.allows("api.anthropic.com", 80).is_none());
         assert!(policy.allows("evil.api.anthropic.com", 443).is_none());
         assert!(policy.allows("extra.example", 443).is_some());
-        assert!(default_policies()["lade-fixture"].rules().is_empty());
+        assert!(default_policies()["lade-fixture"].rules.is_empty());
     }
 }

@@ -60,10 +60,6 @@ pub(super) fn decode(value: &Value) -> Option<Reference> {
         _ => return None,
     };
     let path = base64::decode(&text(fields.get("path")?.as_object()?, "b64")?)?;
-    let line_hint = match fields.get("line_hint") {
-        None | Some(Value::Null) => 1,
-        Some(_) => u32::try_from(number("line_hint")?).ok()?.max(1),
-    };
     Reference::new(
         ArtifactDigest::parse(&text(fields, "artifact_digest")?).ok()?,
         RepoPath::new(path).ok()?,
@@ -71,7 +67,7 @@ pub(super) fn decode(value: &Value) -> Option<Reference> {
         side,
         ByteRange::new(number("byte_start")?, number("byte_end")?).ok()?,
         text(fields, "selected_text")?,
-        line_hint,
+        u32::try_from(number("line_hint")?).ok()?,
     )
     .ok()
 }
@@ -117,6 +113,7 @@ mod tests {
             "byte_start": "0",
             "byte_end": "3",
             "selected_text": "abc",
+            "line_hint": "1",
         });
         assert!(decode(&good).is_some_and(|r| r.line_hint() == 1));
         for (field, bad) in [
@@ -126,6 +123,7 @@ mod tests {
             ("version", json!({"kind": "draft"})),
             ("path", json!({"b64": "not base64", "display": "x"})),
             ("path", json!("src/a.rs")),
+            ("line_hint", Value::Null),
         ] {
             let mut value = good.clone();
             value[field] = bad;

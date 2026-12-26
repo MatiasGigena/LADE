@@ -5,7 +5,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use super::spec::{ENV_PROGRAMS, SANDBOX_PATH};
-use super::{FIXTURE_SWITCH, Limits, SandboxError, SandboxSpec};
+use super::{FIXTURE_SWITCH, Limits, SandboxError, SandboxSpec, TERMINAL_LIMITS, first_file};
 
 #[derive(Clone)]
 pub struct WorkerLaunch {
@@ -13,14 +13,12 @@ pub struct WorkerLaunch {
     pub worker_dir: PathBuf,
     pub entry: PathBuf,
     pub node_args: Vec<OsString>,
-    pub args: Vec<OsString>,
     pub worktree: PathBuf,
     pub repo_common_dir: PathBuf,
     pub session_dir: PathBuf,
     pub gateway_socket: PathBuf,
     pub pi_env: Vec<(String, OsString)>,
     pub credentials: Vec<(String, OsString)>,
-    pub extra_ro: Vec<PathBuf>,
     pub limits: Limits,
     pub test_fixture_provider: bool,
 }
@@ -33,18 +31,36 @@ impl fmt::Debug for WorkerLaunch {
             .field("worker_dir", &self.worker_dir)
             .field("entry", &self.entry)
             .field("node_args", &self.node_args)
-            .field("args", &self.args)
             .field("worktree", &self.worktree)
             .field("repo_common_dir", &self.repo_common_dir)
             .field("session_dir", &self.session_dir)
             .field("gateway_socket", &self.gateway_socket)
             .field("pi_env", &self.pi_env)
             .field("credentials", &credentials)
-            .field("extra_ro", &self.extra_ro)
             .field("limits", &self.limits)
             .field("test_fixture_provider", &self.test_fixture_provider)
             .finish()
     }
+}
+
+/// Makes the Node installation of the canonical `node` binary visible read-only: the program
+/// directories next to its `bin`, or only the binary when it is not in one. The rest of the
+/// prefix stays hidden, because for `~/bin/node` that is the home directory.
+///
+/// # Errors
+///
+/// Returns [`SandboxError::InvalidSpec`] when `node` is relative or does not exist.
+pub fn bind_node(spec: &mut SandboxSpec, node: &Path) -> Result<(), SandboxError> {
+    let Some(bin) = node.parent().filter(|dir| dir.ends_with("bin")) else {
+        return spec.ro_bind(node).map(drop);
+    };
+    spec.ro_bind(bin)?;
+    for dir in ["lib", "include"].map(|name| bin.with_file_name(name)) {
+        if dir.is_dir() {
+            spec.ro_bind(&dir)?;
+        }
+    }
+    Ok(())
 }
 
 /// The sandbox for a pi worker: Node and the worker read-only, the worktree, session
@@ -59,25 +75,20 @@ pub fn worker_spec(launch: &WorkerLaunch) -> Result<SandboxSpec, SandboxError> {
         .node
         .canonicalize()
         .map_err(|_| SandboxError::InvalidSpec { what: "node" })?;
-    let prefix = node
+    let node_dir = node
         .parent()
-        .and_then(Path::parent)
         .ok_or(SandboxError::InvalidSpec { what: "node" })?;
     let mut argv = vec![node.clone().into_os_string()];
     argv.extend(launch.node_args.iter().cloned());
     argv.push(launch.entry.clone().into());
-    argv.extend(launch.args.iter().cloned());
     let mut spec = SandboxSpec::new(argv, &launch.worktree, launch.limits)?;
-    spec.ro_bind(prefix)?
-        .ro_bind(&launch.worker_dir)?
-        .ro_bind(&launch.repo_common_dir)?;
-    for path in &launch.extra_ro {
-        spec.ro_bind(path)?;
-    }
-    spec.rw_bind(&launch.worktree)?
+    bind_node(&mut spec, &node)?;
+    spec.ro_bind(&launch.worker_dir)?
+        .ro_bind(&launch.repo_common_dir)?
+        .rw_bind(&launch.worktree)?
         .rw_bind(&launch.session_dir)?
         .rw_bind(&launch.gateway_socket)?;
-    let mut path = prefix.join("bin").into_os_string();
+    let mut path = node_dir.as_os_str().to_os_string();
     path.push(":");
     path.push(SANDBOX_PATH);
     spec.env("HOME", &launch.session_dir)?
@@ -105,18 +116,16 @@ pub struct VerificationLaunch {
     pub work_dir: PathBuf,
     pub argv: Vec<OsString>,
     pub extra_ro: Vec<PathBuf>,
-    pub env: Vec<(String, OsString)>,
-    pub limits: Limits,
 }
 
 /// The sandbox for a verification command, with only its work directory writable.
 ///
 /// # Errors
 ///
-/// Returns the errors of [`SandboxSpec::new`], [`SandboxSpec::ro_bind`], [`SandboxSpec::rw_bind`]
-/// and [`SandboxSpec::env`] for an invalid command, path or variable.
+/// Returns the errors of [`SandboxSpec::new`], [`SandboxSpec::ro_bind`] and
+/// [`SandboxSpec::rw_bind`] for an invalid command or path.
 pub fn verification_spec(launch: &VerificationLaunch) -> Result<SandboxSpec, SandboxError> {
-    let mut spec = SandboxSpec::new(launch.argv.clone(), &launch.work_dir, launch.limits)?;
+    let mut spec = SandboxSpec::new(launch.argv.clone(), &launch.work_dir, Limits::VERIFICATION)?;
     for path in &launch.extra_ro {
         spec.ro_bind(path)?;
     }
@@ -125,9 +134,6 @@ pub fn verification_spec(launch: &VerificationLaunch) -> Result<SandboxSpec, San
         .env("PATH", SANDBOX_PATH)?
         .env("LANG", "C.UTF-8")?
         .env("TERM", "dumb")?;
-    for (name, value) in &launch.env {
-        spec.env(name, value)?;
-    }
     Ok(spec)
 }
 
@@ -138,7 +144,6 @@ pub struct TerminalLaunch {
     pub worktree: PathBuf,
     pub repo_common_dir: PathBuf,
     pub writable: bool,
-    pub limits: Limits,
 }
 
 /// The sandbox for an interactive terminal on an Objective's worktree, writable only when
@@ -154,11 +159,7 @@ pub fn terminal_spec(launch: &TerminalLaunch) -> Result<SandboxSpec, SandboxErro
     } else {
         ("read_only", "[lade read-only] \\W\\$ ")
     };
-    let env_program = ENV_PROGRAMS
-        .iter()
-        .map(PathBuf::from)
-        .find(|path| path.is_file())
-        .ok_or(SandboxError::ToolMissing { tool: "env" })?;
+    let env_program = first_file(ENV_PROGRAMS).ok_or(SandboxError::ToolMissing { tool: "env" })?;
     let mut argv = Vec::new();
     if let Some(setsid) = &launch.setsid {
         argv.extend([
@@ -173,7 +174,7 @@ pub fn terminal_spec(launch: &TerminalLaunch) -> Result<SandboxSpec, SandboxErro
         launch.shell.clone().into_os_string(),
         "-i".into(),
     ]);
-    let mut spec = SandboxSpec::new(argv, &launch.worktree, launch.limits)?;
+    let mut spec = SandboxSpec::new(argv, &launch.worktree, TERMINAL_LIMITS)?;
     spec.ro_bind(&launch.repo_common_dir)?;
     if launch.writable {
         spec.rw_bind(&launch.worktree)?;

@@ -7,12 +7,12 @@ use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
 use lade_core::domain::ids::GitId;
-use lade_core::domain::inspection::{CurrentContent, Reference, Side};
+use lade_core::domain::inspection::{ArtifactDigest, Reference, Side};
 use lade_core::domain::review::ChangeCounts;
 use lade_protocol::client::Rejection;
 use sha2::{Digest as _, Sha256};
 
-use crate::adapters::artifacts::{ArtifactDigest, ArtifactStore};
+use crate::adapters::artifacts::ArtifactStore;
 use crate::adapters::git::{self, ChangedFile, GitError, Repository};
 
 use crate::service::convert::{artifact_rejection, git_rejection, not_found};
@@ -116,7 +116,7 @@ impl LargeBlobs {
             .unwrap_or_else(PoisonError::into_inner)
             .iter()
             .find(|(blob, _)| blob == id)
-            .map(|(_, digest)| *digest);
+            .map(|(_, digest)| digest.clone());
         if let Some(digest) = remembered.filter(|d| artifacts.contains(d)) {
             return Ok(digest);
         }
@@ -126,7 +126,7 @@ impl LargeBlobs {
             .map_err(artifact_rejection("content could not be retained"))?;
         let mut memory = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         memory.retain(|(blob, _)| blob != id);
-        memory.push_back((id.clone(), digest));
+        memory.push_back((id.clone(), digest.clone()));
         if memory.len() > LARGE_BLOB_MEMORY {
             memory.pop_front();
         }
@@ -147,7 +147,7 @@ pub fn reference_stale(repo: &Repository, old: &GitId, new: &GitId, reference: &
         Side::New => new,
     };
     match read_file_bytes(repo, tree, &path) {
-        Ok(None) => reference.staleness(CurrentContent::Missing).is_stale(),
+        Ok(None) => true,
         Ok(Some(FileBytes::Large { blob })) => {
             let digest = repo.with_blob_reader(&blob, |reader| {
                 let mut hasher = Sha256::new();
@@ -175,17 +175,10 @@ pub fn reference_stale(repo: &Repository, old: &GitId, new: &GitId, reference: &
                 })
         }
         Ok(Some(FileBytes::Whole(bytes))) => {
-            let Ok(digest) =
-                lade_core::domain::inspection::ArtifactDigest::parse(&sha256_hex(&bytes))
-            else {
+            let Ok(digest) = ArtifactDigest::parse(&sha256_hex(&bytes)) else {
                 return true;
             };
-            reference
-                .staleness(CurrentContent::Present {
-                    digest: &digest,
-                    bytes: &bytes,
-                })
-                .is_stale()
+            reference.is_stale(&digest, &bytes)
         }
         Err(_) => true,
     }

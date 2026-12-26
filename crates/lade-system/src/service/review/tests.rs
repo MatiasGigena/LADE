@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
 use std::fs;
 
+use lade_core::domain::review::{VerificationEnd, VerificationOutcome};
 use lade_protocol::client::{
     CandidateSummary, ObjectiveCleanupCommand, ObjectiveDeleteHistoryCommand, ObjectiveSelector,
     Request, ReviewIntegrateCommand,
@@ -214,6 +215,56 @@ fn verification_is_refused_while_storage_is_critical() {
         }))
         .expect_err("storage critical");
     assert_eq!(refused.code, ErrorCode::LimitReached);
+}
+
+#[test]
+fn a_check_result_that_could_not_be_saved_is_saved_later() {
+    let mut harness = Harness::new("review-verify-unsaved");
+    let (_, oid, _) = harness.frozen("Check", "check.txt");
+    let mut st = harness.service.objectives[&oid].clone();
+    let verification_id = VerificationId::new(new_uuid());
+    let candidate_id = st.review.current_candidate().expect("candidate").id;
+    st.review
+        .start_verification(
+            &st.row.objective,
+            NewVerification {
+                id: verification_id,
+                candidate_id,
+                argv: vec!["true".into()],
+                cwd_label: "copy".into(),
+            },
+            ts_now(),
+        )
+        .expect("start");
+    harness.service.commit_obj(None, None, st).expect("running");
+
+    let store = |harness: &Harness, sql: &str| {
+        harness.service.store.conn().execute_batch(sql).expect(sql);
+    };
+    store(&harness, "PRAGMA query_only = 1");
+    harness.service.on_job(Completed::Verify {
+        oid,
+        verification_id,
+        out: jobs::VerifyOut {
+            end: VerificationEnd::Exited { code: 0 },
+            artifact: None,
+            truncated: false,
+            tail: "done".into(),
+        },
+    });
+    let outcome =
+        |harness: &Harness| harness.service.objectives[&oid].review.verifications()[0].outcome;
+    assert_eq!(outcome(&harness), VerificationOutcome::Running);
+
+    store(&harness, "PRAGMA query_only = 0");
+    for _ in 0..10 {
+        harness.service.on_tick();
+    }
+    assert_eq!(outcome(&harness), VerificationOutcome::Passed);
+    assert_eq!(
+        harness.service.objectives[&oid].tails[&verification_id],
+        "done"
+    );
 }
 
 #[test]

@@ -10,6 +10,7 @@ pub enum BlockedReason {
     ExecutionUnavailable,
     StaleAssociation,
     StaleReference,
+    UncheckedReference,
     InvalidLifecycle,
 }
 
@@ -20,9 +21,25 @@ impl BlockedReason {
             Self::ExecutionUnavailable => "execution_unavailable",
             Self::StaleAssociation => "stale_association",
             Self::StaleReference => "stale_reference",
+            Self::UncheckedReference => "unchecked_reference",
             Self::InvalidLifecycle => "invalid_lifecycle",
         }
     }
+
+    /// Whether Resume queues the input again: nothing was found wrong with the input itself.
+    #[must_use]
+    pub const fn cleared_by_resume(self) -> bool {
+        matches!(self, Self::ExecutionUnavailable | Self::UncheckedReference)
+    }
+}
+
+/// How the code an input refers to compares with the current code just before dispatch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum References {
+    Current,
+    Stale,
+    /// The current code could not be read.
+    Unchecked,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,7 +95,7 @@ impl AcceptedInput {
     pub fn dispatch(
         &mut self,
         objective: &Objective,
-        references_stale: bool,
+        references: References,
     ) -> Result<DispatchDecision, DomainError> {
         if self.delivery != DeliveryState::Queued {
             return Err(DomainError::Conflict("input is not queued"));
@@ -94,8 +111,10 @@ impl AcceptedInput {
             Some(BlockedReason::StaleAssociation)
         } else if objective.lifecycle() != Lifecycle::Active {
             Some(BlockedReason::InvalidLifecycle)
-        } else if references_stale {
+        } else if references == References::Stale {
             Some(BlockedReason::StaleReference)
+        } else if references == References::Unchecked {
+            Some(BlockedReason::UncheckedReference)
         } else if *execution.state() == ExecutionState::Starting {
             return Ok(DispatchDecision::Wait);
         } else if !execution.state().accepts_dispatch() {
@@ -158,7 +177,6 @@ impl AcceptedInput {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::execution::ModelRef;
     use crate::domain::feedback::accept_message;
     use crate::domain::feedback::fixtures::acceptance;
     use crate::domain::objectives::BranchName;
@@ -171,26 +189,25 @@ mod tests {
     #[test]
     fn delivery_transitions() {
         let (mut objective, generation) = active_objective();
-        let mut input = accept_message(&objective, acceptance(&objective), "go".into(), ts(5))
-            .expect("accepted");
+        let mut input = queued(&objective);
         assert_eq!(
-            input.dispatch(&objective, false),
+            input.dispatch(&objective, References::Current),
             Ok(DispatchDecision::Dispatch { generation })
         );
         assert!(
-            input.dispatch(&objective, false).is_err(),
+            input.dispatch(&objective, References::Current).is_err(),
             "already dispatched"
         );
         assert_eq!(input.mark_received(generation), Ok(()));
         assert_eq!(input.delivery, DeliveryState::Received { generation });
 
-        let mut lost = accept_message(&objective, acceptance(&objective), "go".into(), ts(5))
-            .expect("accepted");
-        lost.dispatch(&objective, false).expect("dispatch");
+        let mut lost = queued(&objective);
+        lost.dispatch(&objective, References::Current)
+            .expect("dispatch");
         assert!(lost.mark_worker_lost());
         assert_eq!(lost.delivery, DeliveryState::Uncertain { generation });
         assert!(
-            lost.dispatch(&objective, false).is_err(),
+            lost.dispatch(&objective, References::Current).is_err(),
             "never redispatched automatically"
         );
         assert!(lost.requeue().is_err(), "uncertain is not blocked");
@@ -207,19 +224,24 @@ mod tests {
     #[test]
     fn dispatch_revalidates_and_blocks() {
         let (mut objective, generation) = active_objective();
-        let mut stale = accept_message(&objective, acceptance(&objective), "go".into(), ts(5))
-            .expect("accepted");
+        let mut stale = queued(&objective);
         assert_eq!(
-            stale.dispatch(&objective, true),
+            stale.dispatch(&objective, References::Stale),
             Ok(DispatchDecision::Blocked {
                 reason: BlockedReason::StaleReference
             })
         );
-        let mut queued = accept_message(&objective, acceptance(&objective), "go".into(), ts(5))
-            .expect("accepted");
+        let mut unchecked = queued(&objective);
+        assert_eq!(
+            unchecked.dispatch(&objective, References::Unchecked),
+            Ok(DispatchDecision::Blocked {
+                reason: BlockedReason::UncheckedReference
+            })
+        );
+        let mut queued = queued(&objective);
         objective.request_stop(ts(6)).expect("stop");
         assert_eq!(
-            queued.dispatch(&objective, false),
+            queued.dispatch(&objective, References::Current),
             Ok(DispatchDecision::Blocked {
                 reason: BlockedReason::ExecutionUnavailable
             })
@@ -230,38 +252,14 @@ mod tests {
         let next = objective.resume_execution(ts(7)).expect("resume");
         queued.requeue().expect("explicit continuation");
         assert_eq!(
-            queued.dispatch(&objective, false),
+            queued.dispatch(&objective, References::Current),
             Ok(DispatchDecision::Wait)
         );
         assert_eq!(queued.delivery, DeliveryState::Queued);
         objective.observe_worker_ready(next, ts(8)).expect("ready");
         assert_eq!(
-            queued.dispatch(&objective, false),
+            queued.dispatch(&objective, References::Current),
             Ok(DispatchDecision::Dispatch { generation: next })
-        );
-    }
-
-    #[test]
-    fn dispatch_blocks_on_replaced_association() {
-        let (mut objective, generation) = active_objective();
-        let mut input = accept_message(&objective, acceptance(&objective), "go".into(), ts(5))
-            .expect("accepted");
-        objective.request_stop(ts(6)).expect("stop");
-        objective
-            .observe_stopped(generation, ts(6))
-            .expect("stopped");
-        objective
-            .replace_session(
-                session_id(3),
-                ModelRef::new("p", "m").expect("model"),
-                ts(7),
-            )
-            .expect("replace");
-        assert_eq!(
-            input.dispatch(&objective, false),
-            Ok(DispatchDecision::Blocked {
-                reason: BlockedReason::StaleAssociation
-            })
         );
     }
 
@@ -296,12 +294,12 @@ mod tests {
     fn dispatch_refuses_another_objective_and_leaves_the_input_queued() {
         let (objective, _) = active_objective();
         let mut input = queued(&objective);
-        let mut record = defined_objective().into_record();
+        let mut record = defined_objective().record().clone();
         record.id = objective_id(9);
         record.branch = BranchName::for_objective(record.id);
         let other = Objective::restore(record).expect("restore");
         assert_eq!(
-            input.dispatch(&other, false),
+            input.dispatch(&other, References::Current),
             Err(DomainError::InvalidRequest("input objective mismatch"))
         );
         assert_eq!(input.delivery, DeliveryState::Queued);
@@ -311,19 +309,15 @@ mod tests {
     fn stale_association_is_reported_before_lifecycle_and_references() {
         let (mut objective, generation) = active_objective();
         let mut input = queued(&objective);
-        objective.request_stop(ts(6)).expect("stop");
         objective
-            .observe_stopped(generation, ts(6))
+            .rebind_live_session(generation, session_id(2), ts(6))
+            .expect("rebind");
+        objective.request_stop(ts(7)).expect("stop");
+        objective
+            .observe_stopped(generation, ts(7))
             .expect("stopped");
-        objective
-            .replace_session(
-                session_id(2),
-                ModelRef::new("p", "m").expect("model"),
-                ts(7),
-            )
-            .expect("replace");
         assert_eq!(
-            input.dispatch(&objective, true),
+            input.dispatch(&objective, References::Stale),
             Ok(DispatchDecision::Blocked {
                 reason: BlockedReason::StaleAssociation
             })
@@ -339,7 +333,9 @@ mod tests {
             Err(DomainError::Conflict("input was not dispatched"))
         );
         assert!(!input.mark_worker_lost(), "nothing was in flight");
-        input.dispatch(&objective, false).expect("dispatch");
+        input
+            .dispatch(&objective, References::Current)
+            .expect("dispatch");
         input.mark_received(generation).expect("received");
         assert_eq!(input.mark_received(generation), Ok(()));
         assert!(!input.mark_worker_lost(), "received input is not in doubt");
@@ -367,6 +363,7 @@ mod tests {
                 BlockedReason::ExecutionUnavailable,
                 BlockedReason::StaleAssociation,
                 BlockedReason::StaleReference,
+                BlockedReason::UncheckedReference,
                 BlockedReason::InvalidLifecycle,
             ]
             .map(BlockedReason::code),
@@ -374,6 +371,7 @@ mod tests {
                 "execution_unavailable",
                 "stale_association",
                 "stale_reference",
+                "unchecked_reference",
                 "invalid_lifecycle"
             ]
         );

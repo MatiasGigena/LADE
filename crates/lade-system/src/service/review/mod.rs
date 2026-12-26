@@ -7,16 +7,15 @@ mod integrate;
 #[cfg(test)]
 mod tests;
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use lade_core::DomainError;
 use lade_core::domain::execution::ExecutionState;
-use lade_core::domain::ids::{ApprovalId, CandidateId, ObjectiveId, VerificationId};
+use lade_core::domain::ids::{ApprovalId, CandidateId, ObjectiveId, Timestamp, VerificationId};
 use lade_core::domain::inspection::ArtifactDigest;
 use lade_core::domain::objectives::Lifecycle;
-use lade_core::domain::review::{
-    ApproveCandidate, NewCandidate, NewVerification, RefreshOutcome, RefreshResult,
-};
+use lade_core::domain::review::{ApproveCandidate, NewCandidate, NewVerification, RefreshOutcome};
 use lade_protocol::client::{
     CandidateCommand, ErrorCode, Event, NoticeCode, NoticeLevel, Rejection, ReplyData,
     ReviewApproveCommand, ReviewVerifyCommand, SafeAction,
@@ -38,6 +37,14 @@ use crate::supervision::sweep::sandbox_marker;
 use crate::support::{new_uuid, ts_now};
 
 pub(crate) use integrate::Integrations;
+
+/// The result of a check that ended, kept until it is saved.
+pub(crate) struct FinishedCheck {
+    pub oid: ObjectiveId,
+    pub verification_id: VerificationId,
+    pub out: jobs::VerifyOut,
+    pub at: Timestamp,
+}
 
 impl Service {
     fn candidate_id(id: &Id) -> Result<CandidateId, Rejection> {
@@ -287,6 +294,7 @@ impl Service {
             objective: oid.to_string(),
             marker: sandbox_marker(&self.paths.run),
             cgroups: self.cgroups.clone(),
+            stop: Arc::clone(&self.pools.stop_checks),
         };
         self.commit_obj(Some(ctx), Some(&data), st)?;
         self.emit(Event::VerificationChanged(summary));
@@ -299,12 +307,15 @@ impl Service {
         Ok(data)
     }
 
-    pub(crate) fn verify_done(
-        &mut self,
-        oid: ObjectiveId,
-        verification_id: VerificationId,
-        out: &jobs::VerifyOut,
-    ) {
+    /// Records the result of a check. When it cannot be saved it is kept for [`Self::save_checks`]:
+    /// the check would otherwise count as running until the next start.
+    pub(crate) fn verify_done(&mut self, check: FinishedCheck) {
+        let FinishedCheck {
+            oid,
+            verification_id,
+            ref out,
+            at,
+        } = check;
         let Some(mut st) = self.objectives.get(&oid).cloned() else {
             return;
         };
@@ -314,7 +325,7 @@ impl Service {
             .and_then(|hex| ArtifactDigest::parse(hex).ok());
         if st
             .review
-            .finish_verification(verification_id, out.end, artifact, out.truncated, ts_now())
+            .finish_verification(verification_id, out.end, artifact, out.truncated, at)
             .is_err()
         {
             return;
@@ -330,12 +341,19 @@ impl Service {
             storage::set_verification_tail(tx, verification_id, &out.tail)
         });
         if !Self::persisted("the verification result", oid, committed) {
+            self.unsaved_checks.push(check);
             return;
         }
         if let Some(summary) = summary {
             self.emit(Event::VerificationChanged(summary));
         }
         self.emit_objective(oid);
+    }
+
+    pub(crate) fn save_checks(&mut self) {
+        for check in std::mem::take(&mut self.unsaved_checks) {
+            self.verify_done(check);
+        }
     }
 
     pub(crate) fn review_approve(
@@ -464,8 +482,7 @@ impl Service {
                     counts,
                     manifest_digest,
                 } => {
-                    let result = st
-                        .review
+                    st.review
                         .refresh(
                             &mut st.row.objective,
                             candidate_id,
@@ -482,12 +499,9 @@ impl Service {
                             now,
                         )
                         .map_err(domain_rejection)?;
-                    let RefreshResult::Refreshed { candidate_id } = result else {
-                        return Err(conflict("refresh did not produce a candidate"));
-                    };
                     let fresh = st
                         .review
-                        .candidate(candidate_id)
+                        .candidate(new_id)
                         .ok_or_else(|| not_found("candidate"))?;
                     let data = ReplyData::ReviewRefresh(wire_candidate(fresh));
                     st.row.integration_conflict = false;

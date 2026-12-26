@@ -4,7 +4,8 @@ use crate::presentation::state::agent_session::AgentSessionUpdate;
 use crate::presentation::state::model::{
     ActionSurface, ActivityItem, ActivityItemId, Basis, ChangeList, ConnectionState, Draft,
     DraftId, FileDiff, FilePage, InputSummary, ObjectiveDetail, ObjectiveId, ObjectiveSummary,
-    Refusal, RepoPath, SearchResults, ServiceNotice, Settings, VerificationSummary, Workspace,
+    Refusal, RepoPath, SearchResults, ServiceNotice, Settings, Side, VerificationSummary,
+    Workspace,
 };
 use crate::presentation::terminal::{TerminalEnd, TerminalMode};
 
@@ -21,7 +22,7 @@ pub enum StoreUpdate {
     ObjectiveDetail(Box<ObjectiveDetail>),
     ObjectiveLoadFailed {
         objective_id: ObjectiveId,
-        message: String,
+        refusal: Refusal,
     },
     ActivityPage {
         objective_id: ObjectiveId,
@@ -46,11 +47,25 @@ pub enum StoreUpdate {
     WorktreeChanged {
         objective_id: ObjectiveId,
     },
+    /// Events were lost with the connection or in a gap. The transport queries `reloading` again
+    /// itself; what is held of every other Objective may be out of date.
+    EventsMissed {
+        reloading: Option<ObjectiveId>,
+    },
     Diff(FileDiff),
     FilePage(FilePage),
-    ViewerFailed {
+    DiffFailed {
         objective_id: ObjectiveId,
+        basis: Basis,
         path: RepoPath,
+        message: String,
+    },
+    FilePageFailed {
+        objective_id: ObjectiveId,
+        basis: Basis,
+        path: RepoPath,
+        side: Side,
+        offset: u64,
         message: String,
     },
     Drafts {
@@ -88,6 +103,12 @@ pub enum StoreUpdate {
     },
     Notice(ServiceNotice),
     Settings(Settings),
+    /// The service stored this list.
+    VerificationCommandsSaved(Vec<Vec<String>>),
+    VerificationCommandsRefused {
+        commands: Vec<Vec<String>>,
+        refusal: Refusal,
+    },
     Select(ObjectiveId),
     CommandStatus {
         objective_id: ObjectiveId,
@@ -129,9 +150,8 @@ pub enum StoreUpdate {
         refusal: Refusal,
     },
     ServiceStopped,
-    NotificationsUnavailable {
-        reason: String,
-    },
+    /// Desktop notifications stopped working, for this reason, or work again.
+    Notifications(Result<(), String>),
 }
 
 /// Merges consecutive text deltas for the same activity item, so a burst of streamed text
@@ -212,6 +232,5 @@ mod tests {
             merged,
             vec![delta("o", "a", "1"), between, delta("o", "a", "2")]
         );
-        assert!(coalesce(Vec::new()).is_empty());
     }
 }

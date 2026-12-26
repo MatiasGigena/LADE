@@ -4,18 +4,20 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use gtk::gio;
 use gtk::prelude::*;
+use gtk::{gio, glib};
 use gtk4 as gtk;
 
-use super::widgets::{self, Dialog, LimitedInput, label, set_accessible_label, space, vbox};
+use super::widgets::{
+    self, Dialog, LimitedInput, MessageKind, label, set_accessible_label, space, vbox,
+};
 use crate::presentation::controller::intents::StartPoint;
 use crate::presentation::controller::{
     Controller, FeedbackBatch, MAX_FEEDBACK_BATCH, UnsavedDraft,
 };
 use crate::presentation::keys::{self, AppAction, Keymap};
 use crate::presentation::state::model::{
-    Intent as ObjectiveIntent, NoticeLevel, NoticeScope, ReportCode, ServiceNotice,
+    Intent as ObjectiveIntent, NoticeLevel, NoticeScope, ObjectiveDetail, ReportCode, ServiceNotice,
 };
 use crate::presentation::state::store::StoreUpdate;
 use crate::presentation::text::bound::{OVERRIDE_REASON_LIMIT, TEXT_LIMIT};
@@ -34,6 +36,15 @@ fn reference_line(text: &str, details: &str) -> gtk::Label {
     line.set_tooltip_text(Some(details));
     widgets::set_accessible_description(&line, details);
     line
+}
+
+/// Presents `dialog`, whose `ok` button runs `action` and closes it, or shows why that failed.
+fn submit(dialog: Dialog, ok: &gtk::Button, action: impl Fn() -> Result<(), String> + 'static) {
+    dialog.present();
+    ok.connect_clicked(move |_| match action() {
+        Ok(()) => dialog.window.close(),
+        Err(message) => dialog.show_error(&message),
+    });
 }
 
 pub fn confirm(
@@ -55,14 +66,7 @@ pub fn confirm(
             "primary"
         }],
     );
-    let window = dialog.window.clone();
-    let dialog = Rc::new(dialog);
-    let d = dialog.clone();
-    ok.connect_clicked(move |_| match on_confirm() {
-        Ok(()) => window.close(),
-        Err(message) => d.show_error(&message),
-    });
-    dialog.present();
+    submit(dialog, &ok, on_confirm);
 }
 
 pub fn unsaved_drafts(
@@ -85,9 +89,11 @@ pub fn unsaved_drafts(
     } else {
         "The service is not reachable, so it cannot be saved now"
     };
-    dialog.body.append(&widgets::warning_line(&format!(
-        "{count} feedback draft{plural} not saved. {why}."
-    )));
+    dialog.body.append(&widgets::inline_message(
+        MessageKind::Warning,
+        &format!("{count} feedback draft{plural} not saved. {why}."),
+        None,
+    ));
     let items = vbox(space::ITEM);
     for draft in drafts {
         let entry = vbox(space::TIGHT);
@@ -122,7 +128,11 @@ pub fn unsaved_drafts(
     dialog.window
 }
 
-pub fn approve_with_override(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller>) {
+pub fn approve_with_override(
+    opener: &impl IsA<gtk::Widget>,
+    controller: &Rc<Controller>,
+    detail: ObjectiveDetail,
+) {
     let dialog = Dialog::new(opener, "Approve with an override reason", 480);
     dialog.body.append(&label(
         "Checks for this candidate are missing or did not all pass. Your reason is recorded with the approval.",
@@ -136,29 +146,21 @@ pub fn approve_with_override(opener: &impl IsA<gtk::Widget>, controller: &Rc<Con
         96,
         200,
     ));
-    set_accessible_label(&reason, "Override reason");
     dialog.add_cancel();
     let ok = dialog.add_button("Approve candidate", &["primary"]);
-    let window = dialog.window.clone();
     let controller = controller.clone();
-    let dialog = Rc::new(dialog);
-    let d = dialog.clone();
-    ok.connect_clicked(
-        move |_| match controller.approve(Some(reason_input.text())) {
-            Ok(()) => window.close(),
-            Err(message) => d.show_error(&message),
-        },
-    );
-    dialog.present();
+    submit(dialog, &ok, move || {
+        controller.approve(&detail, Some(reason_input.text()))
+    });
     reason.grab_focus();
 }
 
 pub fn cleanup(
     opener: &impl IsA<gtk::Widget>,
     controller: &Rc<Controller>,
-    branch: &str,
-    unsent: u64,
+    detail: ObjectiveDetail,
 ) {
+    let (branch, unsent) = (&detail.branch, detail.unsent_drafts);
     let dialog = Dialog::new(opener, "Clean up branch and worktree", 480);
     dialog.body.append(&label(
         &format!(
@@ -167,10 +169,14 @@ pub fn cleanup(
         &[],
     ));
     if unsent > 0 {
-        dialog.body.append(&widgets::warning_line(&format!(
-            "{unsent} unsent draft{} still reference this work.",
-            if unsent == 1 { "" } else { "s" }
-        )));
+        dialog.body.append(&widgets::inline_message(
+            MessageKind::Warning,
+            &format!(
+                "{unsent} unsent draft{} still reference this work.",
+                if unsent == 1 { "" } else { "s" }
+            ),
+            None,
+        ));
     }
     let check = gtk::CheckButton::with_label(
         "Also remove uncommitted or unretained data in the worktree (cannot be undone)",
@@ -178,22 +184,22 @@ pub fn cleanup(
     dialog.body.append(&check);
     dialog.add_cancel().grab_focus();
     let ok = dialog.add_button("Clean up", &["destructive"]);
-    let window = dialog.window.clone();
     let controller = controller.clone();
-    let dialog = Rc::new(dialog);
-    let d = dialog.clone();
-    ok.connect_clicked(move |_| match controller.cleanup(check.is_active()) {
-        Ok(()) => window.close(),
-        Err(message) => d.show_error(&message),
+    submit(dialog, &ok, move || {
+        controller.cleanup(&detail, check.is_active())
     });
-    dialog.present();
 }
 
-pub fn delete_history(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller>, title: &str) {
+pub fn delete_history(
+    opener: &impl IsA<gtk::Widget>,
+    controller: &Rc<Controller>,
+    detail: ObjectiveDetail,
+) {
     let dialog = Dialog::new(opener, "Delete Git history", 500);
     dialog.body.append(&label(
         &format!(
-            "You will no longer be able to inspect the captures and candidates of “{title}”, or check feedback against them. Its lade/ branch is deleted too."
+            "You will no longer be able to inspect the captures and candidates of “{}”, or check feedback against them. Its lade/ branch is deleted too.",
+            detail.summary.title
         ),
         &[],
     ));
@@ -217,12 +223,24 @@ pub fn delete_history(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller
         if !check.is_active() {
             return;
         }
-        match controller.delete_history() {
+        match controller.delete_history(&detail) {
             Ok(()) => window.close(),
             Err(message) => d.show_error(&message),
         }
     });
     dialog.present();
+}
+
+/// The Agent Session `batch` goes to, with its exact identity in the tooltip.
+pub fn destination_field(batch: &FeedbackBatch) -> gtk::Box {
+    let (destination, details) = batch.destination.as_ref().map_or_else(
+        || ("No Agent Session".to_owned(), String::new()),
+        format::destination_label,
+    );
+    let destination = label(&destination, &[]);
+    destination.set_tooltip_text((!details.is_empty()).then_some(details.as_str()));
+    widgets::set_accessible_description(&destination, &details);
+    widgets::field("Destination", &destination)
 }
 
 pub fn submit_feedback(
@@ -231,16 +249,7 @@ pub fn submit_feedback(
     batch: FeedbackBatch,
 ) {
     let dialog = Dialog::new(opener, "Submit feedback to the agent", 560);
-    let (destination, details) = batch.destination.as_ref().map_or_else(
-        || ("No Agent Session".to_owned(), String::new()),
-        format::destination_label,
-    );
-    let destination = label(&destination, &[]);
-    destination.set_tooltip_text((!details.is_empty()).then_some(details.as_str()));
-    widgets::set_accessible_description(&destination, &details);
-    dialog
-        .body
-        .append(&widgets::field("Destination", &destination));
+    dialog.body.append(&destination_field(&batch));
     dialog.body.append(&widgets::field(
         "Delivery",
         &label(format::mode_label(batch.mode), &[]),
@@ -282,125 +291,23 @@ pub fn submit_feedback(
         ),
         &["primary"],
     );
-    let window = dialog.window.clone();
     let controller = controller.clone();
-    let dialog = Rc::new(dialog);
-    let d = dialog.clone();
-    ok.connect_clicked(move |_| match controller.submit_feedback(&batch) {
-        Ok(()) => window.close(),
-        Err(message) => d.show_error(&message),
-    });
-    dialog.present();
+    submit(dialog, &ok, move || controller.submit_feedback(&batch));
 }
 
-pub fn new_objective(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller>) {
-    let (branches, default_branch) = {
-        let state = controller.store.state();
-        state.active_workspace().map_or_else(
-            || (Vec::new(), String::new()),
-            |w| {
-                (
-                    w.branches.clone(),
-                    w.default_branch.clone().unwrap_or_default(),
-                )
-            },
-        )
-    };
-    let dialog = Dialog::new(opener, "New Objective", 560);
-    let entry = |name: &str, placeholder: &str| {
-        let e = gtk::Entry::builder().placeholder_text(placeholder).build();
-        set_accessible_label(&e, name);
-        dialog.body.append(&labelled(name, &e));
-        e
-    };
-    let title = entry("Title", "A short name, e.g. Retry failed uploads");
-    let area = |name: &str, placeholder: &str| {
-        let view = gtk::TextView::new();
-        let input = LimitedInput::new(&view, TEXT_LIMIT, &name.to_lowercase());
-        dialog
-            .body
-            .append(&input.labelled(name, placeholder, 56, 140));
-        input
-    };
-    let outcome = area("Expected outcome", "What should be true when this is done?");
-    let constraints = area("Constraints", "Limits the agent must respect (optional)");
-    let acceptance = area(
-        "Acceptance criteria",
-        "How the result will be checked (optional)",
-    );
-    let refs: Vec<&str> = branches.iter().map(String::as_str).collect();
-    let target = widgets::dropdown_or(&refs, "No branches found in this repository");
-    target.set_hexpand(false);
-    if let Some(index) = branches
-        .iter()
-        .position(|b| b == &default_branch)
-        .and_then(|i| u32::try_from(i).ok())
-    {
-        target.set_selected(index);
-    }
-    set_accessible_label(&target, "Integration target");
-    let receives = "The branch that receives the approved changes";
-    widgets::set_accessible_description(&target, receives);
-    let target_field = labelled("Integration target", &target);
-    target_field.set_tooltip_text(Some(receives));
-    dialog.body.append(&target_field);
-    let start = entry(
-        "Start point",
-        "Leave empty to start from the target's current commit, or enter a commit",
-    );
-    dialog.add_cancel();
-    let ok = dialog.add_button("Create Objective", &["primary"]);
-    let window = dialog.window.clone();
-    let controller = controller.clone();
-    let dialog = Rc::new(dialog);
-    let d = dialog.clone();
-    let text = |input: &LimitedInput| input.text();
-    let title_entry = title.clone();
-    ok.connect_clicked(move |_| {
-        let branch = branches
-            .get(target.selected() as usize)
-            .cloned()
-            .unwrap_or_default();
-        let start_text = start.text().trim().to_owned();
-        let start_point = if start_text.is_empty() {
-            StartPoint::Target
-        } else {
-            StartPoint::Commit(start_text)
-        };
-        let intent = ObjectiveIntent {
-            outcome: text(&outcome),
-            constraints: text(&constraints),
-            acceptance: text(&acceptance),
-        };
-        match controller.create_objective(&title_entry.text(), intent, &branch, start_point) {
-            Ok(()) => window.close(),
-            Err(message) => d.show_error(&message),
-        }
-    });
-    dialog.present();
-    title.grab_focus();
-}
-
-pub fn edit_intent(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller>) {
-    let Some((revision, current)) = controller
-        .store
-        .state()
-        .selected_detail()
-        .map(|d| (d.intent_revision, d.intent.clone()))
-    else {
-        return;
-    };
-    let dialog = Dialog::new(opener, "Edit intent", 560);
-    dialog.body.append(&label(
-        "If you change the scope, tell the agent and review the work again.",
-        &["secondary"],
-    ));
+/// Adds the three parts of an intent to `dialog`, filled from `current`. Returns the first part's
+/// view, for the focus, and a reader of what they hold.
+fn intent_fields(
+    dialog: &Dialog,
+    current: &ObjectiveIntent,
+    max_height: i32,
+) -> (gtk::TextView, impl Fn() -> ObjectiveIntent + use<>) {
     let area = |name: &str, placeholder: &str, text: &str| {
         let view = gtk::TextView::new();
         let input = LimitedInput::new(&view, TEXT_LIMIT, &name.to_lowercase());
         dialog
             .body
-            .append(&input.labelled(name, placeholder, 56, 160));
+            .append(&input.labelled(name, placeholder, 56, max_height));
         input.set_text(text);
         input
     };
@@ -419,57 +326,158 @@ pub fn edit_intent(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller>) 
         "How the result will be checked (optional)",
         &current.acceptance,
     );
+    let first = outcome.view.clone();
+    let read = move || ObjectiveIntent {
+        outcome: outcome.text(),
+        constraints: constraints.text(),
+        acceptance: acceptance.text(),
+    };
+    (first, read)
+}
+
+pub fn new_objective(opener: &impl IsA<gtk::Widget>, controller: &Rc<Controller>) {
+    let Some(workspace) = controller.store.state().active_workspace().cloned() else {
+        return;
+    };
+    let branches = workspace.branches;
+    let dialog = Dialog::new(opener, "New Objective", 560);
+    let entry = |name: &str, placeholder: &str| {
+        let e = gtk::Entry::builder().placeholder_text(placeholder).build();
+        set_accessible_label(&e, name);
+        dialog.body.append(&labelled(name, &e));
+        e
+    };
+    let title = entry("Title", "A short name, e.g. Retry failed uploads");
+    let (_, intent) = intent_fields(&dialog, &ObjectiveIntent::default(), 140);
+    let refs: Vec<&str> = branches.iter().map(String::as_str).collect();
+    let target = widgets::dropdown_or(&refs, "No branches found in this repository");
+    target.set_hexpand(false);
+    if let Some(index) = branches
+        .iter()
+        .position(|b| Some(b) == workspace.default_branch.as_ref())
+        .and_then(|i| u32::try_from(i).ok())
+    {
+        target.set_selected(index);
+    }
+    set_accessible_label(&target, "Integration target");
+    let receives = "The branch that receives the approved changes";
+    widgets::set_accessible_description(&target, receives);
+    let target_field = labelled("Integration target", &target);
+    target_field.set_tooltip_text(Some(receives));
+    dialog.body.append(&target_field);
+    let start = entry(
+        "Start point",
+        "Leave empty to start from the target's current commit, or enter a commit",
+    );
+    dialog.add_cancel();
+    let ok = dialog.add_button("Create Objective", &["primary"]);
+    let controller = controller.clone();
+    let title_entry = title.clone();
+    submit(dialog, &ok, move || {
+        let branch = branches
+            .get(target.selected() as usize)
+            .cloned()
+            .unwrap_or_default();
+        let start_text = start.text().trim().to_owned();
+        let start_point = if start_text.is_empty() {
+            StartPoint::Target
+        } else {
+            StartPoint::Commit(start_text)
+        };
+        controller.create_objective(
+            workspace.id.clone(),
+            &title_entry.text(),
+            intent(),
+            &branch,
+            start_point,
+        )
+    });
+    title.grab_focus();
+}
+
+pub fn edit_intent(
+    opener: &impl IsA<gtk::Widget>,
+    controller: &Rc<Controller>,
+    detail: ObjectiveDetail,
+) {
+    let dialog = Dialog::new(opener, "Edit intent", 560);
+    dialog.body.append(&label(
+        "If you change the scope, tell the agent and review the work again.",
+        &["secondary"],
+    ));
+    let (first, intent) = intent_fields(&dialog, &detail.intent, 160);
     dialog.add_cancel();
     let ok = dialog.add_button("Save intent", &["primary"]);
-    let window = dialog.window.clone();
     let controller = controller.clone();
-    let dialog = Rc::new(dialog);
-    let d = dialog.clone();
-    let text = |input: &LimitedInput| input.text();
-    let first = outcome.view.clone();
-    ok.connect_clicked(move |_| {
-        let intent = ObjectiveIntent {
-            outcome: text(&outcome),
-            constraints: text(&constraints),
-            acceptance: text(&acceptance),
-        };
-        match controller.update_intent(revision, intent) {
-            Ok(()) => window.close(),
-            Err(message) => d.show_error(&message),
-        }
+    submit(dialog, &ok, move || {
+        controller.update_intent(&detail, intent())
     });
-    dialog.present();
     first.grab_focus();
 }
 
-pub fn open_workspace(window: &gtk::Window, controller: &Rc<Controller>) {
+/// The local path picked in a file dialog for a `what`, or why there is none. `None` when the
+/// reader closed the dialog.
+pub fn picked_path(
+    result: Result<gio::File, glib::Error>,
+    what: &str,
+) -> Option<Result<PathBuf, String>> {
+    match result {
+        Ok(file) => {
+            Some(file.path().ok_or_else(|| {
+                format!("That {what} is not on this machine. Choose a local {what}.")
+            }))
+        }
+        Err(e)
+            if e.matches(gtk::DialogError::Dismissed) || e.matches(gtk::DialogError::Cancelled) =>
+        {
+            None
+        }
+        Err(e) => Some(Err(format!("The {what} picker failed: {}", e.message()))),
+    }
+}
+
+/// Lets the reader pick a folder for `use_folder`, and says in a notice when that fails.
+pub fn pick_folder(
+    window: &gtk::Window,
+    controller: &Rc<Controller>,
+    title: &str,
+    accept: &str,
+    failure_scope: NoticeScope,
+    use_folder: impl FnOnce(&Controller, PathBuf) + 'static,
+) {
     let chooser = gtk::FileDialog::builder()
-        .title("Choose the repository folder")
-        .accept_label("Choose folder")
+        .title(title)
+        .accept_label(accept)
         .modal(true)
         .build();
     let controller = controller.clone();
-    chooser.select_folder(Some(window), None::<&gio::Cancellable>, move |result| {
-        let message = match result {
-            Ok(folder) => match folder.path() {
-                Some(path) => return controller.open_workspace(path),
-                None => "That folder is not on this machine. Choose a local folder.".to_owned(),
-            },
-            Err(e)
-                if e.matches(gtk::DialogError::Dismissed)
-                    || e.matches(gtk::DialogError::Cancelled) =>
-            {
-                return;
+    chooser.select_folder(
+        Some(window),
+        None::<&gio::Cancellable>,
+        move |result| match picked_path(result, "folder") {
+            Some(Ok(path)) => use_folder(&controller, path),
+            Some(Err(message)) => {
+                controller.store.apply(StoreUpdate::Notice(ServiceNotice {
+                    level: NoticeLevel::Warning,
+                    code: ReportCode::NotSent,
+                    message,
+                    scope: failure_scope,
+                }));
             }
-            Err(e) => format!("The folder picker failed: {}", e.message()),
-        };
-        controller.store.apply(StoreUpdate::Notice(ServiceNotice {
-            level: NoticeLevel::Warning,
-            code: ReportCode::NotSent,
-            message,
-            scope: NoticeScope::WorkspaceOpen,
-        }));
-    });
+            None => {}
+        },
+    );
+}
+
+pub fn open_workspace(window: &gtk::Window, controller: &Rc<Controller>) {
+    pick_folder(
+        window,
+        controller,
+        "Choose the repository folder",
+        "Choose folder",
+        NoticeScope::WorkspaceOpen,
+        Controller::open_workspace,
+    );
 }
 
 pub fn costs_and_data(opener: &impl IsA<gtk::Widget>) {
@@ -563,7 +571,7 @@ pub fn shortcuts(
         .child(&grid)
         .build();
     dialog.body.append(&scroll);
-    let status = label("", &["meta", "dialog-status"]);
+    let status = label("", &["meta"]);
     status.set_visible(false);
     dialog.body.append(&status);
     let reset = dialog.add_button("Reset to defaults", &[]);
@@ -602,16 +610,10 @@ pub fn shortcuts(
             })
             .collect();
         match Keymap::propose(&proposal) {
-            Err(errors) => {
+            Err(mut errors) => {
                 status.set_visible(false);
-                let mut shown = errors.clone();
-                shown.push("Nothing was changed; the current shortcuts still apply.".to_owned());
-                dialog.show_errors(&shown);
-                widgets::announce(
-                    button,
-                    &errors.join(" "),
-                    gtk::AccessibleAnnouncementPriority::Medium,
-                );
+                errors.push("Nothing was changed; the current shortcuts still apply.".to_owned());
+                dialog.show_errors(&errors);
             }
             Ok(keymap) => {
                 widgets::clear(&dialog.error);
@@ -640,5 +642,32 @@ pub fn shortcuts(
     shown.present();
     if let Some(first) = first {
         first.grab_focus();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picked_path_is_local_or_says_why_there_is_none() {
+        let pick = |result| picked_path(result, "file");
+        assert_eq!(
+            pick(Ok(gio::File::for_path("/tmp/session.jsonl"))),
+            Some(Ok(PathBuf::from("/tmp/session.jsonl")))
+        );
+        assert_eq!(
+            pick(Ok(gio::File::for_uri("remote://host/session.jsonl"))),
+            Some(Err(
+                "That file is not on this machine. Choose a local file.".to_owned()
+            ))
+        );
+        let failed = |kind| pick(Err(glib::Error::new(kind, "no portal")));
+        assert_eq!(
+            failed(gtk::DialogError::Failed),
+            Some(Err("The file picker failed: no portal".to_owned()))
+        );
+        assert_eq!(failed(gtk::DialogError::Dismissed), None);
+        assert_eq!(failed(gtk::DialogError::Cancelled), None);
     }
 }

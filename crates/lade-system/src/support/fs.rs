@@ -1,9 +1,10 @@
-//! The one trusted way to create a directory that holds private service state.
+//! The one trusted way to create a directory that holds private service state, and the guard
+//! that removes temporary files.
 
 use std::fs;
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The effective user id, which owns every file and directory the service creates.
 #[must_use]
@@ -44,6 +45,29 @@ pub fn ensure_private_dir(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Treats a missing file as success, for a removal or rename that is done when nothing is there.
+///
+/// # Errors
+///
+/// Returns every error in `result` except `NotFound`.
+pub fn ignore_missing(result: io::Result<()>) -> io::Result<()> {
+    match result {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    }
+}
+
+/// Removes the files when dropped, ignoring errors.
+pub(crate) struct RemoveOnDrop(pub(crate) Vec<PathBuf>);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::symlink;
@@ -66,7 +90,6 @@ mod tests {
         assert_eq!(meta.permissions().mode() & 0o777, 0o700);
         assert_eq!(meta.uid(), service_uid());
         ensure_private_dir(&dir).expect("an existing private directory is accepted");
-        assert_eq!(service_uid(), rustix::process::geteuid().as_raw());
     }
 
     #[test]

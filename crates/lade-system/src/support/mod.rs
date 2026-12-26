@@ -1,16 +1,19 @@
 //! Primitives shared by every layer of the service crate: clock, randomness, hex encoding and
 //! private-directory handling. Nothing here knows about requests, storage rows or the wire.
 
+pub mod accept;
 pub mod fs;
 pub mod process;
 
-use std::fmt::Write as _;
 use std::fs::File;
-use std::io::Read;
+use std::io::{self, Read};
+use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use lade_core::domain::ids::{self as core_ids, Uuid};
 use lade_protocol::types::Timestamp;
+pub use lade_protocol::types::lower_hex as hex;
+use sha2::{Digest as _, Sha256};
 
 #[must_use]
 pub fn now_ms() -> i64 {
@@ -42,12 +45,20 @@ pub fn wire_ts(ms: i64) -> Timestamp {
         .expect("epoch is representable")
 }
 
+/// The directory the environment variable `name` holds, unless it is unset or not absolute.
+#[must_use]
+pub fn env_dir(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+}
+
 /// Fills `buf` from the kernel's random source.
 ///
 /// # Errors
 ///
 /// Returns the error from opening or reading `/dev/urandom`.
-pub fn random_fill(buf: &mut [u8]) -> std::io::Result<()> {
+pub fn random_fill(buf: &mut [u8]) -> io::Result<()> {
     File::open("/dev/urandom")?.read_exact(buf)
 }
 
@@ -68,14 +79,18 @@ pub fn new_uuid() -> Uuid {
     Uuid::from_random_bytes(bytes)
 }
 
-#[must_use]
-pub fn hex(bytes: &[u8]) -> String {
-    bytes
-        .iter()
-        .fold(String::with_capacity(bytes.len() * 2), |mut out, b| {
-            let _ = write!(out, "{b:02x}");
-            out
-        })
+/// A SHA-256 hasher fed with everything `reader` yields.
+pub(crate) fn sha256_reader(mut reader: impl Read) -> io::Result<Sha256> {
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 64 << 10];
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) => return Ok(hasher),
+            Ok(n) => hasher.update(&buf[..n]),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 #[must_use]
@@ -95,10 +110,5 @@ mod tests {
         assert!(constant_time_eq(b"abc", b"abc"));
         assert!(!constant_time_eq(b"abc", b"abd"));
         assert!(!constant_time_eq(b"abc", b"ab"));
-    }
-
-    #[test]
-    fn hex_is_lowercase_and_padded() {
-        assert_eq!(hex(&[0x00, 0x0f, 0xab]), "000fab");
     }
 }

@@ -117,7 +117,7 @@ fn target_move_invalidates_and_refresh_builds_new_candidate() {
         ),
         Err(DomainError::StaleTarget)
     );
-    let result = review
+    review
         .refresh(
             &mut objective,
             candidate_id(1),
@@ -127,10 +127,8 @@ fn target_move_invalidates_and_refresh_builds_new_candidate() {
         )
         .expect("refresh");
     assert_eq!(
-        result,
-        RefreshResult::Refreshed {
-            candidate_id: candidate_id(2)
-        }
+        review.current_candidate().map(|c| c.id),
+        Some(candidate_id(2))
     );
     assert_eq!(objective.lifecycle(), Lifecycle::Frozen);
     assert_eq!(review.candidates()[0].status, CandidateStatus::Historical);
@@ -164,7 +162,7 @@ fn target_move_invalidates_and_refresh_builds_new_candidate() {
 fn refresh_from_approved_and_conflict_returns_for_revision() {
     let (mut objective, mut review, _) = approved();
     let moved = git(2);
-    let result = review
+    review
         .refresh(
             &mut objective,
             candidate_id(1),
@@ -173,7 +171,6 @@ fn refresh_from_approved_and_conflict_returns_for_revision() {
             ts(20),
         )
         .expect("refresh");
-    assert_eq!(result, RefreshResult::Conflicted);
     assert_eq!(objective.lifecycle(), Lifecycle::Active);
     assert!(review.valid_approval().is_none());
     assert!(review.current_candidate().is_none());
@@ -245,10 +242,7 @@ fn each_freeze_takes_the_next_ordinal_and_a_fresh_id() {
         ]
     );
     let current = review.current_candidate().expect("current");
-    assert_eq!(
-        (current.objective_id, current.created_at),
-        (objective.id(), ts(12))
-    );
+    assert_eq!(current.created_at, ts(12));
     assert_eq!(review.latest_candidate(), Some(current));
 }
 
@@ -290,7 +284,7 @@ fn a_conflicted_refresh_of_a_frozen_candidate_returns_it_for_revision() {
             RefreshOutcome::Conflict,
             ts(11)
         ),
-        Ok(RefreshResult::Conflicted)
+        Ok(())
     );
     assert_eq!(objective.lifecycle(), Lifecycle::Active);
     assert_eq!(review.candidates()[0].status, CandidateStatus::Historical);

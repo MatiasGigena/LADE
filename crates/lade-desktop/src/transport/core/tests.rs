@@ -4,11 +4,14 @@ use lade_protocol::client::{self as wire, Empty, ErrorCode, EventFrame, Rejectio
 use lade_protocol::types::{Counter, Id};
 
 use super::*;
+use crate::presentation::controller::intents::StartPoint;
 use crate::presentation::state::model::Basis;
 use crate::presentation::state::model::{
-    ArtifactDigest, CaptureId, DeliveryMode, DraftId, Reference, ReferenceVersion, RepoPath, Side,
+    DeliveryMode, DraftId, Intent as ObjectiveIntent, WorkspaceId,
 };
-use crate::transport::requests::tests::{O, epoch, event, input_summary, oid, snapshot_data};
+use crate::transport::requests::tests::{
+    O, epoch, event, input_summary, oid, reference, snapshot_data, wire_detail,
+};
 
 pub(super) fn ids() -> impl FnMut() -> Id + Send + 'static {
     static NEXT: AtomicU8 = AtomicU8::new(1);
@@ -43,7 +46,7 @@ pub(super) fn send_message() -> Intent {
 #[test]
 fn welcome_requests_a_snapshot_and_reports_connected() {
     let (core, step) = connected();
-    assert!(core.is_connected());
+    assert!(core.connected);
     assert_eq!(names(&step), ["snapshot"]);
     assert_eq!(
         step.updates,
@@ -137,21 +140,124 @@ fn sequence_gap_triggers_resnapshot_and_requery_of_the_open_objective() {
         objective_id: oid(),
     });
     core.on_reply(ok(&snapshot, snapshot_data(10)));
-    assert_eq!(core.last_sequence(), Some(10));
+    assert_eq!(core.last_sequence, Some(10));
     let step = core.on_event(event(11));
     assert!(step.frames.is_empty());
     assert_eq!(step.updates.len(), 1);
-    assert_eq!(core.last_sequence(), Some(11));
+    assert_eq!(core.last_sequence, Some(11));
     assert!(core.on_event(event(11)).updates.is_empty());
     let step = core.on_event(event(13));
     assert_eq!(
         names(&step),
         ["snapshot", "objective.get", "drafts.list", "inputs.list"]
     );
+    let missed = StoreUpdate::EventsMissed {
+        reloading: Some(oid()),
+    };
+    assert!(step.updates.contains(&missed));
     assert!(step.updates.contains(&StoreUpdate::WorktreeChanged {
         objective_id: oid()
     }));
+    core.on_link_lost();
+    assert!(core.on_welcome(epoch()).updates.contains(&missed));
     assert!(!names(&core.on_event(event(20))).contains(&"snapshot"));
+}
+
+fn other() -> ObjectiveId {
+    ObjectiveId::new("5d1c2d3e-4f50-4a61-8b72-839405a6b7c8")
+}
+
+fn select(core: &mut Core, objective_id: ObjectiveId) -> Step {
+    core.submit(Intent::LoadObjective { objective_id })
+}
+
+/// The Objectives a reconnect reloads and the one whose worktree it flags as changed.
+fn reloaded(step: &Step) -> (Vec<&str>, Vec<&ObjectiveId>) {
+    let details = step.frames.iter().filter_map(|f| match &f.request {
+        Request::ObjectiveGet(q) => Some(q.objective_id.as_str()),
+        _ => None,
+    });
+    let worktrees = step.updates.iter().filter_map(|u| match u {
+        StoreUpdate::WorktreeChanged { objective_id } => Some(objective_id),
+        _ => None,
+    });
+    (details.collect(), worktrees.collect())
+}
+
+#[test]
+fn a_created_objective_is_the_one_reloaded_after_a_reconnect() {
+    let (mut core, _) = connected();
+    let opened = select(&mut core, other()).frames.remove(0);
+    core.on_reply(ok(
+        &opened,
+        ReplyData::ObjectiveGet(Box::new(wire_detail(other().as_str()))),
+    ));
+    let create = core
+        .submit(Intent::CreateObjective {
+            workspace_id: WorkspaceId::new(O),
+            title: "Say hello".into(),
+            intent: ObjectiveIntent {
+                outcome: "hello.txt contains hi".into(),
+                constraints: String::new(),
+                acceptance: String::new(),
+            },
+            integration_target: "main".into(),
+            start: StartPoint::Target,
+        })
+        .frames
+        .remove(0);
+    core.on_reply(ok(
+        &create,
+        ReplyData::ObjectiveCreate(Box::new(wire_detail(O))),
+    ));
+    core.on_link_lost();
+    assert_eq!(reloaded(&core.on_welcome(epoch())), (vec![O], vec![&oid()]));
+}
+
+#[test]
+fn a_refresh_of_another_objective_does_not_move_the_reconnect_reload_to_it() {
+    let (mut core, _) = connected();
+    let command = core.submit(send_message()).frames.remove(0);
+    let opened = select(&mut core, other()).frames.remove(0);
+    core.on_reply(ok(
+        &opened,
+        ReplyData::ObjectiveGet(Box::new(wire_detail(other().as_str()))),
+    ));
+    let rejected = core.on_reply(Reply::rejected(
+        command.request_id,
+        Some(wire::RequestName::MessageSend),
+        Rejection::new(ErrorCode::InvalidLifecycle, SafeAction::None, "not running"),
+    ));
+    assert_eq!(
+        reloaded(&rejected).0,
+        [O],
+        "the rejection refreshes its own"
+    );
+    core.on_reply(ok(
+        &rejected.frames[0],
+        ReplyData::ObjectiveGet(Box::new(wire_detail(O))),
+    ));
+    core.on_link_lost();
+    assert_eq!(
+        reloaded(&core.on_welcome(epoch())),
+        (vec![other().as_str()], vec![&other()])
+    );
+}
+
+#[test]
+fn an_objective_selected_while_disconnected_replaces_the_one_before_it() {
+    let (mut core, _) = connected();
+    let opened = select(&mut core, oid()).frames.remove(0);
+    core.on_reply(ok(
+        &opened,
+        ReplyData::ObjectiveGet(Box::new(wire_detail(O))),
+    ));
+    core.on_link_lost();
+    assert!(select(&mut core, other()).frames.is_empty());
+    assert_eq!(
+        reloaded(&core.on_welcome(epoch())),
+        (vec![other().as_str()], vec![&other()])
+    );
 }
 
 #[test]
@@ -161,21 +267,6 @@ fn foreign_epoch_event_resyncs() {
     let mut frame = event(2);
     frame.service_epoch = Id::from_random_bytes([9; 16]);
     assert!(names(&core.on_event(frame)).contains(&"snapshot"));
-}
-
-pub(super) fn reference() -> Reference {
-    Reference {
-        artifact_digest: ArtifactDigest::new("a".repeat(64)),
-        path: RepoPath::utf8("hello.txt"),
-        version: ReferenceVersion::Working {
-            capture_id: CaptureId::new("6b1c2d3e-4f50-4a61-8b72-839405a6b7c8"),
-        },
-        side: Side::New,
-        byte_start: 0,
-        byte_end: 2,
-        selected_text: "hi".into(),
-        line_hint: Some(1),
-    }
 }
 
 #[test]
@@ -195,13 +286,7 @@ fn draft_saves_wait_for_drafts_list_on_each_connection() {
         "save deferred until reconciled"
     );
     let list = step.frames[0].clone();
-    let step = core.on_reply(ok(
-        &list,
-        ReplyData::DraftsList(wire::DraftList {
-            drafts: Vec::new(),
-            next_after: None,
-        }),
-    ));
+    let step = core.on_reply(ok(&list, draft_list(Vec::new(), false)));
     assert_eq!(names(&step), ["draft.save"]);
     assert!(step.frames[0].operation_id.is_some());
     assert_eq!(names(&core.submit(save.clone())), ["draft.save"]);
@@ -245,13 +330,7 @@ fn rejected_draft_reconciliation_blocks_saves_and_allows_an_explicit_retry() {
     );
     let retried = core.submit(save);
     assert_eq!(names(&retried), ["drafts.list"]);
-    let reconciled = core.on_reply(ok(
-        &retried.frames[0],
-        ReplyData::DraftsList(wire::DraftList {
-            drafts: Vec::new(),
-            next_after: None,
-        }),
-    ));
+    let reconciled = core.on_reply(ok(&retried.frames[0], draft_list(Vec::new(), false)));
     assert_eq!(names(&reconciled), ["draft.save"]);
 }
 
@@ -273,7 +352,7 @@ fn rejected_query_reaches_its_surface() {
         [StoreUpdate::ChangesFailed { message, .. }]
             if message == "Couldn't load Change Set. No worktree yet."
     ));
-    assert_eq!(core.pending_count(), 1, "only the welcome snapshot remains");
+    assert_eq!(core.pending.len(), 1, "only the welcome snapshot remains");
 }
 
 #[test]
@@ -284,6 +363,22 @@ fn replies_to_unknown_requests_are_ignored() {
         ReplyData::DraftDelete(Empty {}),
     ));
     assert!(step.updates.is_empty() && step.frames.is_empty());
+}
+
+/// Asks for the drafts of [`oid`] and returns the request frame.
+pub(super) fn load_drafts(core: &mut Core) -> RequestFrame {
+    let objective_id = oid();
+    core.submit(Intent::LoadDrafts { objective_id })
+        .frames
+        .remove(0)
+}
+
+/// Asks for the inputs of [`oid`] and returns the request frame.
+pub(super) fn load_inputs(core: &mut Core) -> RequestFrame {
+    let objective_id = oid();
+    core.submit(Intent::LoadInputs { objective_id })
+        .frames
+        .remove(0)
 }
 
 pub(super) fn draft_list(drafts: Vec<wire::Draft>, more: bool) -> ReplyData {

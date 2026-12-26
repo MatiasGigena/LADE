@@ -17,7 +17,7 @@ mod rejection;
 
 pub use effects::{recovered_effects, reply_effects};
 pub use mapping::request;
-pub use rejection::{rejection_effects, rejection_message};
+pub use rejection::{refusal, rejection_effects};
 
 pub const ACTIVITY_PAGE: u32 = 100;
 pub const SEARCH_LIMIT: u32 = 100;
@@ -33,13 +33,13 @@ pub enum Context {
     Activity(ObjectiveId),
     Changes(ObjectiveId, Basis),
     Diff(ObjectiveId, Basis, RepoPath),
-    File(ObjectiveId, Basis, RepoPath, Side),
+    /// The page of the file starting at this byte offset.
+    File(ObjectiveId, Basis, RepoPath, Side, u64),
     Drafts(ObjectiveId),
     Inputs(ObjectiveId),
     Search {
         scope: SearchScope,
         query: String,
-        objective_id: Option<ObjectiveId>,
         basis: Option<Basis>,
     },
     Models(Option<String>),
@@ -50,6 +50,8 @@ pub enum Context {
         objective_id: ObjectiveId,
     },
     Stop,
+    /// Replacing the verification commands with this list; its dialog waits for the outcome.
+    VerificationCommands(Vec<Vec<String>>),
     /// Deleting this draft. A delete names no objective; the draft's own state carries it.
     DraftDelete {
         label: &'static str,
@@ -90,6 +92,7 @@ impl Context {
             | Self::Models(_)
             | Self::Resources
             | Self::DraftDelete { .. }
+            | Self::VerificationCommands(_)
             | Self::Stop => None,
             Self::Tree(o)
             | Self::Terminal {
@@ -124,6 +127,7 @@ impl Context {
             Self::Command { label, .. }
             | Self::Terminal { label, .. }
             | Self::DraftDelete { label, .. } => label,
+            Self::VerificationCommands(_) => "Save verification commands",
             Self::Stop => "Exit and stop the service",
         }
     }
@@ -189,17 +193,9 @@ pub fn inputs_page(objective_id: &ObjectiveId, after: Option<Counter>) -> Result
 pub fn start_point(start: &StartPoint) -> Result<wire::Start, Invalid> {
     match start {
         StartPoint::Target => Ok(wire::Start::Target),
-        StartPoint::Commit(hex) => {
-            let hex = hex.trim().to_ascii_lowercase();
-            if !matches!(hex.len(), 40 | 64) {
-                return Err(Invalid(
-                    "start commit must be 40 or 64 hex characters".into(),
-                ));
-            }
-            GitId::from_hex(&hex)
-                .map(|commit| wire::Start::Commit { commit })
-                .map_err(|_| Invalid("start commit is not hexadecimal".into()))
-        }
+        StartPoint::Commit(hex) => GitId::from_hex(hex)
+            .map(|commit| wire::Start::Commit { commit })
+            .map_err(|_| Invalid::new("start commit")),
     }
 }
 

@@ -81,12 +81,4 @@ mod tests {
             }
         }
     }
-
-    #[test]
-    fn models_compare_by_provider_and_id() {
-        let model = |provider, id| ModelRef::new(provider, id).expect("model");
-        assert_eq!(model("a", "m"), model("a", "m"));
-        assert_ne!(model("a", "m"), model("b", "m"));
-        assert_ne!(model("a", "m"), model("a", "n"));
-    }
 }

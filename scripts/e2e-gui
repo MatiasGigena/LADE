@@ -4,51 +4,14 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${1:-$ROOT/evidence-local/first-release}
 DPY=:${E2E_DISPLAY:-77}
 BIN=$ROOT/target/debug
-W=1440
-H=900
 SCREEN=1600x1100
-for tool in Xvfb xdotool import git bwrap; do
-  command -v "$tool" >/dev/null || { echo "e2e-gui: $tool is required" >&2; exit 2; }
-done
-[ -x "$BIN/laded" ] && [ -x "$BIN/lade-desktop" ] || {
-  echo "e2e-gui: build first: ./scripts/cargo build --workspace --locked" >&2
-  exit 2
-}
+. "$ROOT/scripts/e2e-lib.sh"
 mkdir -p "$OUT"
-T=$(mktemp -d /tmp/le2e.XXXXXX)
-STATE=$T/state
-RUN=$T/run
-REPO=$T/repo
-pids=""
-cleanup() {
-  for pid in $pids; do kill "$pid" 2>/dev/null || true; done
-  wait 2>/dev/null || true
-  [ "${E2E_KEEP:-0}" = 1 ] || rm -rf "$T"
-}
-trap cleanup EXIT INT TERM
-fail() { echo "e2e-gui: FAILED: $*" >&2; import -window root "$T/failed.png" 2>/dev/null || true; [ -f "$T/laded.log" ] && tail -20 "$T/laded.log" >&2; exit 1; }
+fail() { echo "e2e-gui: FAILED: $*" >&2; import -window root "$OUT/e2e-failed.png" 2>/dev/null && echo "e2e-gui: screenshot $OUT/e2e-failed.png" >&2; [ -f "$T/laded.log" ] && tail -20 "$T/laded.log" >&2; exit 1; }
 step() { echo "e2e-gui: $*"; }
-
-export DISPLAY=$DPY
-x() { xdotool "$@"; }
-click() { x mousemove "$1" "$2" click 1; sleep "${3:-1}"; }
-key() { x key "$@"; sleep 1; }
-typ() { x type --delay 8 "$1"; }
-park() { x mousemove 700 880; sleep 0.5; }
 shot() { park; import -window root -crop "${W}x${H}+0+0" +repage "$OUT/e2e-$1.png"; step "screenshot e2e-$1.png"; }
-scroll_inspector() { x mousemove 1280 600; i=0; while [ $i -lt "${1:-12}" ]; do x click 5; i=$((i + 1)); done; sleep 1; }
-find_button() {
-  case $1 in
-    primary) import -window root -depth 8 ppm:- | python3 -I "$ROOT/scripts/e2e-find-button.py" primary 1148 1383 100 900 ;;
-    *) import -window root -depth 8 ppm:- |
-      python3 -I "$ROOT/scripts/e2e-find-button.py" edge "$1" 1124 1411 100 900 ;;
-  esac
-}
-start_button() {
-  import -window root -depth 8 ppm:- | python3 -I "$ROOT/scripts/e2e-find-button.py" box 270 1100 150 750
-}
 reveal() {
-  x mousemove 1280 600; i=0; while [ $i -lt 20 ]; do x click 4; i=$((i + 1)); done; sleep 1
+  scroll_inspector -20
   tries=0
   while ! BUTTON_Y=$(find_button "$1"); do
     tries=$((tries + 1))
@@ -56,35 +19,19 @@ reveal() {
     scroll_inspector 2
   done
 }
-wait_for() {
-  limit=$1; what=$2; shift 2
-  n=0
-  while ! "$@" >/dev/null 2>&1; do
-    n=$((n + 1))
-    [ $n -le $((limit * 4)) ] || fail "timed out waiting for $what"
-    sleep 0.25
-  done
-}
-wt() { for d in "$STATE"/worktrees/*; do [ -d "$d" ] && echo "$d" && return 0; done; return 1; }
 wt_file_is() { d=$(wt) && [ "$(cat "$d/hello.txt" 2>/dev/null)" = "$1" ]; }
 branch_has_candidate() { git -C "$REPO" for-each-ref --format='%(subject)' refs/heads/lade/ | grep -q "LADE candidate"; }
-session_ready() { ls "$STATE"/sessions/*/agent >/dev/null 2>&1; }
 main_integrated() { git -C "$REPO" log -1 --format=%s main | grep -q "Greeting file"; }
 cleaned_up() { ! wt && [ -z "$(git -C "$REPO" branch --list 'lade/*')" ]; }
 
 step "repository with main checked out and clean"
-mkdir -p "$REPO" && mkdir -m 700 "$RUN"
-git -C "$REPO" init -q -b main
-git -C "$REPO" config user.email dev@example.com
-git -C "$REPO" config user.name Developer
+make_repo
 printf '# Demo\n\nA small repository.\n' >"$REPO/README.md"
 git -C "$REPO" add README.md
 git -C "$REPO" commit -q -m initial
 BASE=$(git -C "$REPO" rev-parse main)
 
-Xvfb "$DPY" -screen 0 ${SCREEN}x24 -nolisten tcp >"$T/xvfb.log" 2>&1 &
-pids="$pids $!"
-sleep 1
+start_xvfb "$SCREEN"
 LADE_TEST_FIXTURE_PROVIDER=1 "$BIN/laded" serve --state-dir "$STATE" --runtime-dir "$RUN" >"$T/laded.log" 2>&1 &
 pids="$pids $!"
 wait_for 10 "control socket" test -S "$RUN/control.sock"

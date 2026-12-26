@@ -6,7 +6,7 @@ use crate::presentation::state::model::{
     ReportCode, ServiceNotice,
 };
 use crate::presentation::test_fixture;
-use crate::views::tests::{app, descendants, laid_out, settle_until};
+use crate::views::tests::{app, descendants, laid_out, settle_until, toplevel};
 use crate::views::*;
 
 #[test]
@@ -15,16 +15,10 @@ fn launch_qa_compact_objective_form_keeps_actions_on_screen() {
     gtk::test_synced(|| {
         let app = app(800, 550);
         dialogs::new_objective(&app.window, &app.controller);
-        let form = || {
-            gtk::Window::list_toplevels()
-                .into_iter()
-                .filter_map(|w| w.downcast::<gtk::Window>().ok())
-                .find(|w| w.title().as_deref() == Some("New Objective"))
-        };
         settle_until("the Objective form opens", || {
-            form().is_some_and(|w| laid_out(&w))
+            toplevel("New Objective").is_some_and(|w| laid_out(&w))
         });
-        let dialog = form().expect("Objective form");
+        let dialog = toplevel("New Objective").expect("Objective form");
         let size = (dialog.width(), dialog.height());
         let create = descendants(dialog.upcast_ref())
             .into_iter()
@@ -106,7 +100,6 @@ fn launch_qa_narrow_change_set_heading_stays_readable() {
             basis_label: "Working inspection".into(),
             target,
             capture_id: None,
-            candidate_id: None,
             files: vec![ChangedFile {
                 path: RepoPath::utf8("hello.txt"),
                 old_path: None,
@@ -117,6 +110,7 @@ fn launch_qa_narrow_change_set_heading_stays_readable() {
                 filtered: false,
             }],
             truncated: false,
+            total_files: 1,
             total_added: 1,
             total_removed: 0,
             notices: vec![],

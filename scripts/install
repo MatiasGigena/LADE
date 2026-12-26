@@ -60,7 +60,7 @@ while [ $# -gt 0 ]; do
         --no-sandbox-probe) probe=0 ;;
         --rollback) rollback=1 ;;
         --yes) yes=1 ;;
-        -h|--help) sed -n '2,38p' "$0"; exit 0 ;;
+        -h|--help) sed '1d; /^#/!Q' "$0"; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
     shift
@@ -176,8 +176,10 @@ restore_for_rollback() {
     note "rolling back restores the pre-migration backup taken $taken"
     note "everything recorded since then (Objectives, drafts, inputs, reviews) is NOT in that backup; the current database is kept under $state/backups and is never deleted"
     confirm restore "restoring the pre-migration backup"
+    stopped=
     if systemctl_user is-active --quiet lade.service 2>/dev/null; then
         systemctl_user stop lade.service || die "could not stop lade.service; nothing changed"
+        stopped="; lade.service is stopped (start it with systemctl --user start lade.service)"
         note "stopped lade.service for the restore"
     fi
     set +e
@@ -186,8 +188,8 @@ restore_for_rollback() {
     set -e
     case $rc in
         0) ;;
-        75) die "a LADE service still uses $state (started by hand or by the window?); stop it and retry; nothing changed" ;;
-        *) die "restoring the backup failed (status $rc); nothing changed" ;;
+        75) die "a LADE service still uses $state (started by hand or by the window?); stop it and retry; nothing restored$stopped" ;;
+        *) die "restoring the backup failed (status $rc); $1 stays current and no database was deleted (they are in $state and $state/backups); retry the rollback$stopped" ;;
     esac
     printf '%s restore schema %s (database was %s) for rollback %s -> %s\n' \
         "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$prev_schema" "$db_schema" "$1" "$2" >>"$libdir/install.log"
@@ -201,11 +203,6 @@ set_link() {
 systemctl_user() {
     command -v systemctl >/dev/null 2>&1 && systemctl --user "$@"
 }
-
-version_ge() {
-    printf '%s\n%s\n' "$2" "$1" | sort -V -C
-}
-
 
 activate_service() {
     if [ "$enable" = 1 ]; then
@@ -292,7 +289,7 @@ find_tool prlimit >/dev/null || problem "prlimit not found: install 'util-linux'
 [ -x /usr/bin/bash ] || [ -x /bin/bash ] || problem "bash not found in /usr/bin or /bin: install 'bash' (the sandbox launch gate needs it)"
 if git=$(find_tool git); then
     gv=$("$git" --version | sed -n 's/^git version \([0-9][0-9.]*\).*/\1/p')
-    version_ge "${gv:-0}" 2.38 || problem "git ${gv:-unknown} is too old: 2.38 or newer is required"
+    printf '2.38\n%s\n' "${gv:-0}" | sort -V -C || problem "git ${gv:-unknown} is too old: 2.38 or newer is required"
 else
     problem "git not found"
 fi
@@ -342,6 +339,9 @@ for exe in laded lade-desktop; do
         problem "$launcher exists and was not written by the LADE installer; not replacing it"
     fi
 done
+if [ -L "$unit" ] || { [ -e "$unit" ] && ! head -1 "$unit" | grep -q '^# Installed by LADE scripts/install'; }; then
+    problem "$unit exists and was not written by the LADE installer; not replacing it"
+fi
 
 [ -z "$problems" ] || die "prerequisites not met:$problems"
 

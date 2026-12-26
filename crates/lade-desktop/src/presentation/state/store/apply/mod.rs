@@ -6,10 +6,10 @@ use super::update::StoreUpdate;
 use super::{Change, PresentationState};
 use crate::presentation::state::drafts::DraftEditor;
 use crate::presentation::state::model::{
-    ActionSurface, Basis, ChangeList, ConnectionState, Draft, DraftId, DraftState, FileContent,
-    FileDiff, FilePage, InputSummary, Load, NoticeLevel, NoticeScope, ObjectiveDetail, ObjectiveId,
-    ObjectiveSummary, Refusal, RepoPath, ReportCode, ServiceNotice, Settings, VerificationSummary,
-    Workspace,
+    ActionSurface, Basis, ChangeList, CommandsSave, ConnectionState, Draft, DraftId, DraftState,
+    FileContent, FileDiff, FilePage, InputSummary, Load, NoticeLevel, NoticeScope, ObjectiveDetail,
+    ObjectiveId, ObjectiveSummary, PageError, Refusal, RepoPath, ReportCode, ServiceNotice,
+    Settings, Side, VerificationSummary, Workspace,
 };
 use crate::presentation::terminal::{TerminalEnd, TerminalMode, TerminalSession, TerminalStatus};
 
@@ -20,6 +20,7 @@ pub(super) fn refusal_changes(objective_id: ObjectiveId, surface: ActionSurface)
         ActionSurface::Drafts | ActionSurface::Feedback => {
             changes.push(Change::Drafts(objective_id));
         }
+        ActionSurface::Dialog => changes.push(Change::Dialogs),
         _ => {}
     }
     changes
@@ -64,12 +65,8 @@ impl PresentationState {
             StoreUpdate::ObjectiveDetail(detail) => self.apply_objective_detail(*detail),
             StoreUpdate::ObjectiveLoadFailed {
                 objective_id,
-                message,
-            } => {
-                self.details
-                    .insert(objective_id.clone(), Load::Failed(message));
-                vec![Change::Detail(objective_id)]
-            }
+                refusal,
+            } => self.apply_objective_load_failed(objective_id, refusal),
             StoreUpdate::ActivityPage {
                 objective_id,
                 items,
@@ -105,13 +102,34 @@ impl PresentationState {
                 self.working_updated.insert(objective_id.clone());
                 vec![Change::Changes(objective_id)]
             }
+            StoreUpdate::EventsMissed { reloading } => self.apply_events_missed(reloading.as_ref()),
             StoreUpdate::Diff(diff) => self.apply_diff(diff),
             StoreUpdate::FilePage(page) => self.apply_file_page(page),
-            StoreUpdate::ViewerFailed {
+            StoreUpdate::DiffFailed {
                 objective_id,
+                basis,
                 path,
                 message,
-            } => self.apply_viewer_failed(&objective_id, &path, message),
+            } => {
+                if !self.shows_diff(&objective_id, &basis, &path) {
+                    return Vec::new();
+                }
+                self.viewer.content = ViewerContent::Failed(message);
+                vec![Change::Viewer]
+            }
+            StoreUpdate::FilePageFailed {
+                objective_id,
+                basis,
+                path,
+                side,
+                offset,
+                message,
+            } => {
+                if !self.shows_file(&objective_id, &basis, &path, side) {
+                    return Vec::new();
+                }
+                self.file_page_failed(offset, message)
+            }
             StoreUpdate::Drafts {
                 objective_id,
                 drafts,
@@ -120,6 +138,7 @@ impl PresentationState {
                     self.drafts.entry(objective_id.clone()).or_default(),
                     &drafts,
                 );
+                self.drafts_loaded.insert(objective_id.clone());
                 vec![Change::Drafts(objective_id)]
             }
             StoreUpdate::DraftChanged(draft) => self.apply_draft_changed(&draft),
@@ -138,6 +157,7 @@ impl PresentationState {
                 inputs,
             } => {
                 self.inputs.insert(objective_id.clone(), inputs);
+                self.inputs_loaded.insert(objective_id.clone());
                 vec![Change::Inputs(objective_id)]
             }
             StoreUpdate::InputChanged {
@@ -165,7 +185,21 @@ impl PresentationState {
                 changes.extend(self.ui.selected.clone().map(Change::Detail));
                 changes
             }
-            StoreUpdate::Select(objective_id) => self.apply_select(objective_id),
+            StoreUpdate::VerificationCommandsSaved(commands) => {
+                if self.commands_save != CommandsSave::Saving(commands) {
+                    return Vec::new();
+                }
+                self.commands_save = CommandsSave::Saved;
+                vec![Change::CommandsSave]
+            }
+            StoreUpdate::VerificationCommandsRefused { commands, refusal } => {
+                if self.commands_save != CommandsSave::Saving(commands) {
+                    return self.warn(refusal);
+                }
+                self.commands_save = CommandsSave::Refused(refusal);
+                vec![Change::CommandsSave]
+            }
+            StoreUpdate::Select(objective_id) => self.apply_select(&objective_id),
             StoreUpdate::CommandStatus {
                 objective_id,
                 status,
@@ -182,12 +216,7 @@ impl PresentationState {
                 Some(_) => refusal_changes(objective_id, surface),
                 None => Vec::new(),
             },
-            StoreUpdate::AgentSession(update) => self
-                .agent_session
-                .apply(update)
-                .into_iter()
-                .map(Change::from)
-                .collect(),
+            StoreUpdate::AgentSession(update) => self.agent_session.apply(update),
             StoreUpdate::TerminalOpened {
                 objective_id,
                 terminal_id,
@@ -227,8 +256,8 @@ impl PresentationState {
                 self.service_stopped = true;
                 vec![Change::Lifetime]
             }
-            StoreUpdate::NotificationsUnavailable { reason } => {
-                self.notifications_unavailable = Some(reason);
+            StoreUpdate::Notifications(outcome) => {
+                self.notifications_unavailable = outcome.err();
                 vec![Change::DesktopAttention]
             }
         }
@@ -274,6 +303,38 @@ impl PresentationState {
         vec![Change::Objectives, Change::Detail(id)]
     }
 
+    /// A detail that is already held stays shown when loading it again fails.
+    fn apply_objective_load_failed(
+        &mut self,
+        objective_id: ObjectiveId,
+        refusal: Refusal,
+    ) -> Vec<Change> {
+        if self.detail(&objective_id).is_some() {
+            return self.warn(refusal);
+        }
+        self.details
+            .insert(objective_id.clone(), Load::Failed(refusal.message));
+        vec![Change::Detail(objective_id)]
+    }
+
+    /// Marks everything held of the Objectives other than `reloading` to be queried again when
+    /// they are next selected. The data itself, unsaved drafts included, stays until then.
+    fn apply_events_missed(&mut self, reloading: Option<&ObjectiveId>) -> Vec<Change> {
+        let reloaded = |id: &ObjectiveId| Some(id) == reloading;
+        for (id, log) in &mut self.activity {
+            log.loaded &= reloaded(id);
+        }
+        self.drafts_loaded.retain(reloaded);
+        self.inputs_loaded.retain(reloaded);
+        self.working_updated.extend(self.changes.keys().cloned());
+        match &self.ui.selected {
+            Some(id) if !reloaded(id) => {
+                vec![Change::SelectionOutdated, Change::Changes(id.clone())]
+            }
+            _ => Vec::new(),
+        }
+    }
+
     /// A failed Change Set load only counts for the basis the objective still shows.
     fn apply_changes_failed(
         &mut self,
@@ -289,35 +350,48 @@ impl PresentationState {
         vec![Change::Changes(objective_id)]
     }
 
-    fn apply_diff(&mut self, diff: FileDiff) -> Vec<Change> {
-        let matches = self.viewer.key.as_ref().is_some_and(|k| {
+    fn shows_diff(&self, objective_id: &ObjectiveId, basis: &Basis, path: &RepoPath) -> bool {
+        self.viewer.key.as_ref().is_some_and(|k| {
             k.mode == ViewerMode::Diff
-                && k.objective_id == diff.objective_id
-                && k.basis == diff.basis
-                && k.path == diff.path
-        });
-        if !matches {
+                && &k.objective_id == objective_id
+                && &k.basis == basis
+                && &k.path == path
+        })
+    }
+
+    fn shows_file(
+        &self,
+        objective_id: &ObjectiveId,
+        basis: &Basis,
+        path: &RepoPath,
+        side: Side,
+    ) -> bool {
+        self.viewer.key.as_ref().is_some_and(|k| {
+            k.mode == ViewerMode::FullFile
+                && &k.objective_id == objective_id
+                && &k.basis == basis
+                && &k.path == path
+                && k.side == side
+        })
+    }
+
+    fn apply_diff(&mut self, diff: FileDiff) -> Vec<Change> {
+        if !self.shows_diff(&diff.objective_id, &diff.basis, &diff.path) {
             return Vec::new();
         }
         self.viewer.content = ViewerContent::Diff(diff);
         vec![Change::Viewer]
     }
 
-    fn apply_viewer_failed(
-        &mut self,
-        objective_id: &ObjectiveId,
-        path: &RepoPath,
-        message: String,
-    ) -> Vec<Change> {
-        let matches = self
-            .viewer
-            .key
-            .as_ref()
-            .is_some_and(|k| &k.objective_id == objective_id && &k.path == path);
-        if !matches {
-            return Vec::new();
+    /// A failed later page leaves the text already loaded in place.
+    fn file_page_failed(&mut self, offset: u64, message: String) -> Vec<Change> {
+        match &mut self.viewer.content {
+            content if offset == 0 => *content = ViewerContent::Failed(message),
+            ViewerContent::File(content) if content.loaded_bytes == offset => {
+                content.next_page_error = Some(PageError::Failed(message));
+            }
+            _ => return Vec::new(),
         }
-        self.viewer.content = ViewerContent::Failed(message);
         vec![Change::Viewer]
     }
 
@@ -364,14 +438,14 @@ impl PresentationState {
         vec![Change::Detail(objective_id)]
     }
 
-    fn apply_select(&mut self, objective_id: ObjectiveId) -> Vec<Change> {
-        if self.ui.selected.as_ref() == Some(&objective_id) {
-            return Vec::new();
+    fn apply_select(&mut self, objective_id: &ObjectiveId) -> Vec<Change> {
+        let mut changes = self.select(objective_id);
+        if !changes.is_empty() {
+            self.viewer.key = None;
+            self.viewer.content = ViewerContent::Empty;
+            changes.push(Change::Viewer);
         }
-        self.ui.selected = Some(objective_id);
-        self.viewer.key = None;
-        self.viewer.content = ViewerContent::Empty;
-        vec![Change::Selection, Change::Viewer]
+        changes
     }
 
     fn terminal_changed(
@@ -454,25 +528,27 @@ impl PresentationState {
             Some(existing) => *existing = workspace,
             None => self.workspaces.push(workspace),
         }
-        vec![
+        let mut changes = vec![
             Change::Workspaces,
             Change::WorkspaceOpened,
             Change::Objectives,
-        ]
+        ];
+        if self
+            .selected_summary()
+            .is_some_and(|o| Some(&o.workspace_id) != self.active_workspace.as_ref())
+        {
+            self.ui.selected = None;
+            self.viewer.key = None;
+            self.viewer.content = ViewerContent::Empty;
+            changes.extend([Change::Selection, Change::Viewer]);
+        }
+        changes
     }
 
     fn apply_changes(&mut self, list: ChangeList) -> Vec<Change> {
         let id = list.objective_id.clone();
-        let ui = self.objective_ui_mut(&id);
-        if list.basis != ui.basis {
+        if list.basis != self.objective_ui_mut(&id).basis {
             return Vec::new();
-        }
-        if ui
-            .file
-            .as_ref()
-            .is_some_and(|f| !list.files.iter().any(|c| &c.path == f))
-        {
-            ui.file = None;
         }
         self.working_updated.remove(&id);
         self.changes.insert(id.clone(), Load::Loaded(list));
@@ -500,6 +576,11 @@ impl PresentationState {
         if let Some(objective_id) = self.draft_mut(draft_id).map(|d| d.objective_id.clone()) {
             return self.keep_refusal(objective_id, ActionSurface::Drafts, refusal);
         }
+        self.warn(refusal)
+    }
+
+    /// Reports a refusal that no surface of an Objective can show.
+    fn warn(&mut self, refusal: Refusal) -> Vec<Change> {
         self.push_notice(ServiceNotice {
             level: NoticeLevel::Warning,
             code: refusal.code,
@@ -583,15 +664,7 @@ impl PresentationState {
     }
 
     fn apply_file_page(&mut self, page: FilePage) -> Vec<Change> {
-        let Some(key) = self.viewer.key.as_ref() else {
-            return Vec::new();
-        };
-        if key.mode != ViewerMode::FullFile
-            || key.objective_id != page.objective_id
-            || key.basis != page.basis
-            || key.path != page.path
-            || key.side != page.side
-        {
+        if !self.shows_file(&page.objective_id, &page.basis, &page.path, page.side) {
             return Vec::new();
         }
         let page_len = page.length;
@@ -605,18 +678,21 @@ impl PresentationState {
                     .push_str(page.text.as_deref().unwrap_or_default());
                 content.loaded_bytes += page_len;
                 content.eof = page.eof;
+                content.next_page_error = None;
             }
             ViewerContent::File(content) if content.artifact_digest == page.artifact_digest => {
                 return Vec::new();
+            }
+            ViewerContent::File(content)
+                if page.offset != 0 && page.offset == content.loaded_bytes =>
+            {
+                content.next_page_error = Some(PageError::FileChanged);
             }
             content => {
                 if page.offset != 0 {
                     return Vec::new();
                 }
                 *content = ViewerContent::File(FileContent {
-                    objective_id: page.objective_id,
-                    basis: page.basis,
-                    path: page.path,
                     side: page.side,
                     artifact_digest: page.artifact_digest,
                     total_bytes: page.total_bytes,
@@ -624,6 +700,7 @@ impl PresentationState {
                     text: page.text.unwrap_or_default(),
                     loaded_bytes: page_len,
                     eof: page.eof,
+                    next_page_error: None,
                     version_label: page.version_label,
                 });
             }

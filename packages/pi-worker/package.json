@@ -11,8 +11,7 @@
   "scripts": {
     "check": "tsc --noEmit",
     "lint": "oxlint src test",
-    "test": "node --experimental-strip-types --test test/*.test.ts",
-    "fixtures": "node --experimental-strip-types test/report.ts"
+    "test": "node --experimental-strip-types --test test/*.test.ts"
   },
   "devDependencies": {
     "@oxlint/plugins": "1.83.0",

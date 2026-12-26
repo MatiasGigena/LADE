@@ -14,12 +14,14 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+use super::child::lock;
 use crate::adapters::providers::is_non_public;
-use crate::support::fs::ensure_private_dir;
+use crate::support::accept::accept_client;
+use crate::support::fs::{ensure_private_dir, ignore_missing};
 
 pub use policy::{EgressPolicy, EgressRule, default_policies};
 pub use proxy::UpstreamProxy;
@@ -63,11 +65,7 @@ struct Shared {
 
 impl Shared {
     fn register(&self, id: u64, stream: Box<dyn ShutdownBoth + Send>) -> bool {
-        let mut open = self
-            .connections
-            .open
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut open = lock(&self.connections.open);
         if self.stopped.load(Ordering::SeqCst) {
             stream.shutdown_both();
             return false;
@@ -77,11 +75,7 @@ impl Shared {
     }
 
     fn unregister(&self, id: u64) {
-        self.connections
-            .open
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&id);
+        lock(&self.connections.open).remove(&id);
     }
 
     fn log(&self, target: &str, code: &str) {
@@ -92,7 +86,7 @@ impl Shared {
 pub struct Gateway {
     socket: PathBuf,
     shared: Arc<Shared>,
-    accept: Option<thread::JoinHandle<()>>,
+    accept: Option<(Arc<UnixListener>, thread::JoinHandle<()>)>,
 }
 
 impl fmt::Debug for Gateway {
@@ -136,12 +130,8 @@ impl Gateway {
             .filter(|d| !d.as_os_str().is_empty())
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "gateway socket path"))?;
         ensure_private_dir(dir)?;
-        match fs::remove_file(socket) {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e),
-        }
-        let listener = UnixListener::bind(socket)?;
+        ignore_missing(fs::remove_file(socket))?;
+        let listener = Arc::new(UnixListener::bind(socket)?);
         fs::set_permissions(socket, fs::Permissions::from_mode(0o600))?;
         let label = socket
             .file_stem()
@@ -159,20 +149,16 @@ impl Gateway {
             },
             label,
         });
+        let accept_listener = Arc::clone(&listener);
         let accept_shared = Arc::clone(&shared);
         let accept = thread::Builder::new()
             .name("lade-gateway".into())
-            .spawn(move || accept_loop(&listener, &accept_shared))?;
+            .spawn(move || accept_loop(&accept_listener, &accept_shared))?;
         Ok(Self {
             socket: socket.to_path_buf(),
             shared,
-            accept: Some(accept),
+            accept: Some((listener, accept)),
         })
-    }
-
-    #[must_use]
-    pub fn socket_path(&self) -> &Path {
-        &self.socket
     }
 
     #[must_use]
@@ -181,21 +167,15 @@ impl Gateway {
     }
 
     pub fn stop(&mut self) {
-        let Some(accept) = self.accept.take() else {
+        let Some((listener, accept)) = self.accept.take() else {
             return;
         };
         self.shared.stopped.store(true, Ordering::SeqCst);
-        let _ = UnixStream::connect(&self.socket);
+        // Wakes the accept thread even when the socket file is gone or no descriptor is left.
+        let _ = rustix::net::shutdown(&*listener, rustix::net::Shutdown::Both);
         let _ = accept.join();
         let _ = fs::remove_file(&self.socket);
-        let open = std::mem::take(
-            &mut *self
-                .shared
-                .connections
-                .open
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-        );
+        let open = std::mem::take(&mut *lock(&self.shared.connections.open));
         for stream in open.values().flatten() {
             stream.shutdown_both();
         }
@@ -209,14 +189,10 @@ impl Drop for Gateway {
 }
 
 fn accept_loop(listener: &UnixListener, shared: &Arc<Shared>) {
-    for stream in listener.incoming() {
-        if shared.stopped.load(Ordering::SeqCst) {
-            break;
-        }
-        let Ok(stream) = stream else { continue };
+    let who = format!("lade-gateway[{}]", shared.label);
+    while let Some(mut stream) = accept_client(listener, &shared.stopped, &who) {
         if shared.active.fetch_add(1, Ordering::SeqCst) >= shared.max_tunnels {
             shared.active.fetch_sub(1, Ordering::SeqCst);
-            let mut stream = stream;
             let refusal = Refusal {
                 status: 503,
                 code: "too_many_tunnels",
@@ -338,9 +314,6 @@ fn open_upstream(target: &Target, shared: &Shared) -> Result<TcpStream, Refusal>
             })?
             .collect(),
     };
-    if addrs.is_empty() {
-        return Err(unreachable);
-    }
     if !rule.allow_private && addrs.iter().any(|a| is_non_public(a.ip())) {
         return Err(private);
     }

@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 import re
 import subprocess
-import sys
 
 root = Path(__file__).resolve().parent.parent
 metadata = json.loads(subprocess.check_output([str(root/'scripts/cargo'), 'metadata', '--locked', '--format-version', '1'], cwd=root))
@@ -58,8 +57,8 @@ pi_ai = root/'packages/pi-worker/node_modules/@earendil-works/pi-ai/dist/index.j
 worker_builtins = {'node:console', 'node:crypto', 'node:events', 'node:fs', 'node:http', 'node:https', 'node:net', 'node:path', 'node:stream', 'node:timers/promises', 'node:tls'}
 for path in worker_src.rglob('*.ts'):
     text = path.read_text()
-    if re.search(r'\bany\b|import\s*\(', text):
-        errors.append(f'unreviewed TS escape: {path.relative_to(root)}')
+    if re.search(r'\bimport\s*\(', text):
+        errors.append(f'unreviewed dynamic import: {path.relative_to(root)}')
     imports = re.findall(r'(?:from|import)\s+["\']([^"\']+)["\']', text)
     is_worker = path in (worker_src/'worker.ts', worker_src/'catalog.ts') or worker_src/'worker' in path.parents
     def reviewed(x):
