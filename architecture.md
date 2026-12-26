@@ -132,7 +132,7 @@ GTK work stays on its main context. Heavy capture, search, Git and storage work 
 
 ## 4. Durable commands, artifacts and recovery
 
-Adopt typed commands and queries, explicit operation IDs and an operation journal. This is **not full CQRS infrastructure or event sourcing**: current records remain authoritative; a transient replay cache is not the system of record.
+Adopt typed commands and queries, explicit operation IDs and an operation journal. This is **not full CQRS infrastructure or event sourcing**: current records remain authoritative, and the event stream to the client is not the system of record.
 
 For accepted feedback, require this order:
 
