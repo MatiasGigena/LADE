@@ -275,7 +275,7 @@ client.update({
     'TerminalOutput': obj({**O, 'terminal_id': ID, 'seq': COUNTER, 'data': string(max_length=65536),
                            'dropped_bytes': COUNTER}),
     'TerminalClosed': obj({**O, 'terminal_id': ID,
-                           'reason': enum('exited', 'closed', 'review_freeze', 'lifecycle', 'failed')},
+                           'reason': enum('exited', 'closed', 'review_freeze', 'lifecycle')},
                           {'exit_code': COUNTER, 'signal': COUNTER}),
     'ServiceStopCommand': obj({'reason': enum('exit', 'logout')}),
 })

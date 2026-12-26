@@ -1075,7 +1075,7 @@
       "properties": {
         "objective_id": {"$ref": "#/$defs/Id"},
         "terminal_id": {"$ref": "#/$defs/Id"},
-        "reason": {"enum": ["exited", "closed", "review_freeze", "lifecycle", "failed"]},
+        "reason": {"enum": ["exited", "closed", "review_freeze", "lifecycle"]},
         "exit_code": {"$ref": "#/$defs/Counter"},
         "signal": {"$ref": "#/$defs/Counter"}
       }

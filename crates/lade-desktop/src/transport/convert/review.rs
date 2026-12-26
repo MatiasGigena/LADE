@@ -265,6 +265,5 @@ pub fn terminal_end(c: &wire::TerminalClosed) -> TerminalEnd {
         wire::TerminalCloseReason::Closed => E::Closed,
         wire::TerminalCloseReason::ReviewFreeze => E::ReviewFreeze,
         wire::TerminalCloseReason::Lifecycle => E::Lifecycle,
-        wire::TerminalCloseReason::Failed => E::Failed,
     }
 }

@@ -144,7 +144,6 @@ wire_enum!(TerminalCloseReason {
     Closed,
     ReviewFreeze,
     Lifecycle,
-    Failed,
 });
 wire_enum!(StopReason { Exit, Logout });
 wire_enum!(NoticeLevel {
