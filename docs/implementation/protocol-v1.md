@@ -14,7 +14,7 @@ Concrete application protocol for the first release. It supersedes the IMP-001 f
 | `packages/pi-worker/src/{dto,json,schema}.ts`, `src/worker/contract.ts` | TypeScript generated DTOs (`scripts/generate-dtos.py`, both schemas), bounded parser and the worker validator. |
 | `packages/pi-worker/test/reference/{protocol,framing}.ts` | Test-only TypeScript reference of the client contract (validation, framing) for the shared fixtures. |
 
-`scripts/verify` checks schema, DTO and fixture drift (`--check`), runs the corpus in both languages and compares the outcomes (`scripts/compare-fixtures.py`).
+`scripts/verify` checks schema, DTO and fixture drift (`--check`) and runs the corpus in both languages, each against its recorded outcomes.
 
 ## Envelope, limits, framing
 

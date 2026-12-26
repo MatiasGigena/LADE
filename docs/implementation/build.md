@@ -16,7 +16,7 @@ The tracked pre-commit hook runs only the worker's anti-slop lint command agains
 ./scripts/verify
 ```
 
-This runs locked workspace build/tests, formatting and Clippy, crate/source architecture checks, TypeScript linting/checking/tests, byte-fragmented common fixtures and cross-language comparison, and executable version/fail-closed smoke checks. Individual commands:
+This runs locked workspace build/tests, formatting and Clippy, crate/source architecture checks, TypeScript linting/checking/tests, byte-fragmented common fixtures in both languages, and executable version/fail-closed smoke checks. Individual commands:
 
 ```sh
 ./scripts/cargo build --workspace --locked
@@ -28,7 +28,6 @@ npm --prefix packages/pi-worker run check
 npm --prefix packages/pi-worker test
 python3 scripts/check-architecture.py
 python3 scripts/check-contrast.py
-python3 scripts/compare-fixtures.py
 ```
 
 `scripts/check-contrast.py` (part of `scripts/verify`, no display needed) reads the desktop stylesheet

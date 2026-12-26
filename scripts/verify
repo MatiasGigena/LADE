@@ -19,7 +19,6 @@ npm --prefix packages/pi-worker run lint
 python3 scripts/check-worker-lint.py
 npm --prefix packages/pi-worker run check
 npm --prefix packages/pi-worker test
-python3 scripts/compare-fixtures.py
 for script in scripts/bundle scripts/sign-bundle scripts/install scripts/uninstall scripts/test-install scripts/verify; do
     sh -n "$script"
 done

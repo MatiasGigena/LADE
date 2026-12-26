@@ -163,13 +163,3 @@ pub fn run(case: &Value) -> Result<(), WireError> {
         _ => panic!("unknown fixture mode"),
     }
 }
-pub fn report() -> Vec<Value> {
-    corpus()
-        .iter()
-        .map(|case| {
-            let actual = run(case).map_or_else(WireError::as_str, |()| "ok");
-            assert_eq!(actual, case["expected"].as_str().unwrap(), "{}", case["id"]);
-            json!({"id":case["id"], "outcome":actual})
-        })
-        .collect()
-}

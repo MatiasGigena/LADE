@@ -38,7 +38,7 @@ enabled automatically; the `git config` line above opts in.
 
 `./scripts/verify` is the gate: it must pass before a pull request is merged, and CI runs it. It covers pin checks,
 schema/DTO/fixture generation drift, `cargo fmt`, locked build and tests, Clippy with `-D warnings`, architecture and
-contrast checks, the license inventory, worker lint/type-check/tests, cross-language fixture comparison, the
+contrast checks, the license inventory, worker lint/type-check/tests, the
 installer tests and executable smoke checks. Individual commands are listed in
 [build.md](docs/implementation/build.md#verification). The long native, load and resilience scripts
 (`scripts/e2e-*`, `scripts/load`) are not part of it.
