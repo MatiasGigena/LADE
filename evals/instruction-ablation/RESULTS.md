@@ -3,6 +3,9 @@
 Protocol: [`PREREGISTRATION.md`](PREREGISTRATION.md). Raw data: [`results/`](results/) (`scorecard.json`
 with every run's probe score, blinded judge verdicts in `judge/` with the id key in `judge/key.json`).
 
+The experiment is finished. The harness, hidden probes and task prompts that the protocol names (`harness.py`,
+`probes/`, `tasks/`) were removed afterwards; commit `6353b70` is the last one that has them.
+
 ## Canary
 
 Headless `claude -p` loads `CLAUDE.md`, not `AGENTS.md`. Run in this repository without a `CLAUDE.md`, the agent never
