@@ -89,6 +89,25 @@ submodule, where the filters of that repository's own configuration, which the a
 names that are not UTF-8 are listed in a lossless escaped form (`\xHH` per invalid byte; Git forbids `\` in ref names)
 and refused as integration targets (`unsupported_content`).
 
+#### Nested repositories
+
+A capture records a nested repository or submodule only as a commit id, and `git worktree remove` deletes it, with the
+Git directories of the worktree's submodules (`worktrees/<id>/modules`). Before an unconfirmed `objective.cleanup`,
+`check_nested_saved` therefore checks every directory in the worktree with a `.git` entry, ignored ones included:
+
+- its files equal its `HEAD`, shown by a capture of that repository, which index flags cannot mislead;
+- a remote-tracking ref reaches every commit its refs, `HEAD`, stash and reflogs name. LADE does not contact the
+  remote. A tag no remote-tracking ref reaches counts as work, because Git does not record where a tag came from.
+  This check is left out for a Git directory below the main repository's `modules`, which stays.
+
+A submodule that is no longer checked out but whose Git directory remains needs only the second check, also when the
+worktree's directory was deleted by hand. So does a bare repository in the worktree whose files the capture leaves
+out, such as an ignored one that serves as the remote of another. Whatever cannot be checked needs the confirmation:
+a repository without a commit, one with linked worktrees, a Git directory outside the worktree and the main
+repository's `modules`, files in the directory of a submodule that is not checked out, an unreadable directory, or a
+failed command. The agent can write the configuration of these repositories, so they are read only while it is
+stopped and through the same builder, which scans and overrides that configuration.
+
 ## Storage
 
 One connection, opened and owned by the service thread: `journal_mode=WAL`, `synchronous=FULL`, `foreign_keys=ON`,
@@ -333,12 +352,13 @@ different content is `duplicate_conflict`):
   target the first one moved — normally `stale_target` with the approval invalidated, so a stale frozen review is
   never integrated and the developer refreshes and re-approves. Integrations into other targets or repositories do
   not wait. The Git CAS (`update-ref` with the expected old value) remains the final guard.
-- `objective.complete`: requires an empty Change Set (captured on the pool) and no nested repository left out of
-  that capture; `objective.discard`: core discard.
+- `objective.complete`: requires an empty Change Set (captured on the pool), no nested repository left out of
+  that capture, and no submodule with uncommitted files, which the capture cannot show; `objective.discard`: core
+  discard.
 - `objective.cleanup`: core cleanup rules; removes the worktree (without confirmation only when its content equals
-  the branch commit and the capture left out no nested repository; a non-empty directory Git no longer registers as a
-  worktree always needs it), or only its Git record when its directory was deleted by hand, and CAS-deletes the
-  branch; records, retention refs, artifacts and session files stay.
+  the branch commit and the [nested repositories](#nested-repositories) hold no work of their own; a non-empty
+  directory Git no longer registers as a worktree always needs it), or only its Git record when its directory was
+  deleted by hand, and CAS-deletes the branch; records, retention refs, artifacts and session files stay.
 - `objective.delete_history`: only for a cleaned-up Objective whose history was not deleted yet, and only with
   `confirm_history_loss: true` (`invalid_request` otherwise; the client sends it only from a confirmation dialog with
   an explicit acknowledgement). On the pool it CAS-deletes every capture retention ref recorded for the Objective,

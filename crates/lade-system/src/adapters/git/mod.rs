@@ -6,6 +6,7 @@ mod error;
 mod fixtures;
 mod ids;
 mod integrate;
+mod nested;
 mod refs;
 mod tree;
 mod worktree;

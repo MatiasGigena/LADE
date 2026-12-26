@@ -833,7 +833,7 @@ fn filtered_paths_name_files_with_a_filter_driver() {
 }
 
 #[test]
-fn capture_never_runs_the_filters_of_a_checked_out_submodule() {
+fn configuration_of_a_checked_out_submodule_never_executes() {
     let tmp = TempDir::new("submodule-filters");
     let repo_dir = init_repo(tmp.path(), "sha1");
     let repo = Repository::open(&repo_dir).unwrap();
@@ -855,6 +855,12 @@ fn capture_never_runs_the_filters_of_a_checked_out_submodule() {
         assert_eq!(paths, expected);
     };
     changes(&[]);
+    let capture = repo.capture_working_tree(&wt, &scratch).unwrap();
+    let modified = Err(lib.clone());
+    let saved = repo.check_nested_saved(&wt, &capture, &scratch);
+    assert_eq!(saved, modified);
+    let committed = repo.check_submodules_committed(&wt, &capture, &scratch);
+    assert_eq!(committed, modified);
     assert_eq!(fs::read_dir(&markers).unwrap().count(), 0);
 
     git(&lib, &["checkout", "-q", "-f", "--detach", "HEAD~1"]);

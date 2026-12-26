@@ -8,7 +8,7 @@ use std::path::Path;
 use lade_core::domain::ids::GitId;
 use lade_protocol::client::Rejection;
 
-use crate::adapters::git::{GitError, Repository};
+use crate::adapters::git::{GitError, Repository, Worktree};
 
 use crate::service::convert::{conflict, git_rejection, io_rejection};
 
@@ -34,6 +34,12 @@ pub fn change_set_empty(
                     nested.display()
                 )));
             }
+            if let Err(nested) = repo.check_submodules_committed(&wt, &captured, scratch) {
+                return Err(conflict(&format!(
+                    "A nested repository has files that are not part of the changes. Commit them inside it or undo them: {}",
+                    within(&wt, &nested)
+                )));
+            }
             captured.tree
         }
         None => start_commit.clone(),
@@ -53,19 +59,23 @@ pub fn cleanup(
         match repo.open_worktree(path) {
             Ok(wt) => {
                 let mut force = force;
-                if !force && let Some(branch) = git_branch {
-                    let head = repo
-                        .resolve_ref(&format!("refs/heads/{branch}"))
-                        .map_err(git_rejection)?;
+                if !force {
                     let captured = repo
                         .capture_working_tree(&wt, scratch)
                         .map_err(git_rejection)?;
+                    repo.check_nested_saved(&wt, &captured, scratch)
+                        .map_err(|nested| unsaved_nested(&within(&wt, &nested)))?;
+                    let head = match git_branch {
+                        Some(branch) => repo
+                            .resolve_ref(&format!("refs/heads/{branch}"))
+                            .map_err(git_rejection)?,
+                        None => None,
+                    };
                     if let Some(head) = head {
-                        force = captured.skipped_nested.is_empty()
-                            && repo
-                                .diff_numstat(&head, &captured.tree)
-                                .map_err(git_rejection)?
-                                .is_empty();
+                        force = repo
+                            .diff_numstat(&head, &captured.tree)
+                            .map_err(git_rejection)?
+                            .is_empty();
                     }
                 }
                 match repo.worktree_remove(&wt, force) {
@@ -83,6 +93,10 @@ pub fn cleanup(
                     return Err(conflict(
                         "Git no longer knows this worktree, so its files can't be checked; confirm data loss to remove them",
                     ));
+                }
+                if !force {
+                    repo.check_missing_worktree_saved(path)
+                        .map_err(|nested| unsaved_nested(&nested.display().to_string()))?;
                 }
                 if let Err(e) = fs::remove_dir_all(path)
                     && e.kind() != ErrorKind::NotFound
@@ -102,6 +116,19 @@ pub fn cleanup(
         }
     }
     Ok(())
+}
+
+fn unsaved_nested(path: &str) -> Rejection {
+    conflict(&format!(
+        "A nested repository has work that may exist nowhere else; confirm data loss to remove it: {path}"
+    ))
+}
+
+fn within(worktree: &Worktree, path: &Path) -> String {
+    path.strip_prefix(worktree.path())
+        .unwrap_or(path)
+        .display()
+        .to_string()
 }
 
 pub fn delete_refs(repo: &Repository, refs: &[String]) -> Result<(), Rejection> {

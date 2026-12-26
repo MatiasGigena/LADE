@@ -162,7 +162,11 @@ you integrate into a checked-out target branch (§7).
   notice above the file list.
 - A nested repository without any commit inside the Objective's worktree is left out of the Change Set and named in a
   notice (commit inside it, or move it out). Until then the Objective cannot be completed without changes, and Clean
-  up asks you to confirm the data loss. A nested repository with a commit is recorded as a submodule entry.
+  up asks you to confirm the data loss. A nested repository with a commit, or a submodule, is recorded only as
+  that commit: files not committed inside it are not in the Change Set, and an Objective whose submodule has such
+  files cannot be completed without changes. Clean up asks you to confirm the data loss when a nested repository
+  has uncommitted files, or commits or stashes that are on none of its remote-tracking branches, or when LADE cannot
+  check it.
 - Ignore rules are the repository's `.gitignore` files and `.git/info/exclude` plus **your own global excludes
   file** (`core.excludesFile` in `~/.gitconfig` or `~/.config/git/config`, else `~/.config/git/ignore`). A
   `core.excludesFile` set in the repository's own configuration is ignored. File modes and symlinks are always
