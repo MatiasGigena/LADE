@@ -25,25 +25,13 @@ The execution backlog is the IMP-001 to IMP-016 increments below (Deliver the fi
 
 The implementation driver produces evidence; the maintainer approves consequential defaults, changes to accepted contracts, product acceptance and release go/no-go. Work in an isolated branch per reviewable increment. Do not merge prototype branches wholesale. New native production components are built against the accepted contracts, not by promoting permissive fixture brokers.
 
-## 3. Initial technical contract proposal
+## 3. Technical contract
 
-These decisions make the first increment concrete. They are **implementation proposals for review**, not assertions about existing code. IMP-001 ratifies the wire envelope and toolchain; each storage/security/Git increment ratifies its bounded protocol before effects.
+The contracts are defined by the documents of the parts that implement them: the [wire contract](protocol-v1.md) (envelope, framing, identities, decoded bounds, duplicate operations, error outcomes), the [service](service.md) ([admission](service.md#admission-transport), [records and durability](service.md#storage), [restart recovery](service.md#restart-recovery)) and the [architecture](../../architecture.md#4-durable-commands-artifacts-and-recovery) (command order, reconciliation, host authority), with [build commands](build.md). The [performance budgets](../planning/performance-budgets.md) are the only numeric target table, and the [readiness policies](../planning/implementation-readiness.md#accepted-release-boundary-diagnostics-storage-and-execution-policies) govern hard limits, storage pressure and diagnostics. Independent wire/security sign-off remains pending. `contracts/v1/schema.json` specifies the actual envelope. Current implementation coverage and remaining gates are recorded in [acceptance status](acceptance-status.md).
 
-The foundational DTO/schema, framing, identities and decoded bounds are defined in the [wire contract](protocol-v1.md), with [build commands](build.md) and [service admission](service.md#admission-transport). Independent wire/security sign-off remains pending. `contracts/v1/schema.json` specifies the actual envelope. Current implementation coverage and remaining gates are recorded in [acceptance status](acceptance-status.md).
+### Exact inspection and drafts
 
-### 3.1 Identity and command envelope
-
-Propose protocol major version 1. Use opaque typed IDs with explicit validation; UUIDv4 is the proposed generated-ID representation. Carry integer revisions/sequence values as bounded decimal strings across Rust/TypeScript to avoid numeric precision loss. Do not encode authorization in an ID. Git identities carry the repository object-format algorithm and complete object ID; do not assume every repository uses SHA-1.
-
-Client frames: four-byte unsigned big-endian UTF-8 JSON body length, followed by exactly that body. Worker frames: one UTF-8 JSON object per byte LF. Escape embedded newlines; do not split JSONL on Unicode U+2028/U+2029. Both instantiate the already accepted 1 MiB encoded-body cap. Reserve control capacity and apply the canonical frame, queue and replay limits **before** unbounded allocation. Define bounded JSON depth/collections/strings in IMP-001; an encoded-size check alone is insufficient.
-
-The service derives caller authority from the admitted channel, never a payload `actor`, `role` or `approved` field. Service/association/execution generations reject stale requests but are not secrets. A separate authenticated connection/control capability protocol must prevent workers from impersonating the single controlling client.
-
-Response families: rejection with typed reason; durable acceptance with input/operation identity; query result; ordered state/event projection. Operation completion is a separate result. After lost acknowledgement query `operation.get`; do not submit the action as a new operation to make the error disappear. Matching duplicate operation/payload returns the original input outcome; mismatched reuse rejects.
-
-Large logical pi messages/images/tool results are paged or referenced through authorized artifacts, not truncated to 1 MiB; no single payload is split over several frames. Streaming visual projections may be coalesced; accepted input, evidence, protected transitions and pi semantics may not be silently dropped. A slow client resynchronizes from a snapshot and paged history; a worker has a bounded drain/spool or explicit failure path, never unbounded disk buffering.
-
-### 3.2 Exact inspection and drafts
+These rules are **implementation proposals for review**, not assertions about existing code; each storage, security and Git increment ratifies its part before effects.
 
 Propose an immutable content manifest with: artifact ID, content digest/length, repository-relative path representation, file kind/mode, capture kind, source Git identity where applicable, Objective/session association, comparison target and diff side. Use SHA-256 for owned byte-content identities as an implementation proposal, distinct from Git's object IDs. Specify canonical manifest serialization before relying on its hash.
 
@@ -52,34 +40,6 @@ Selections use zero-based half-open **byte offsets in exact retained content**. 
 A live capture proves the displayed bytes, not an atomic multi-file state. A frozen candidate requires writer exclusion, coherent manifest construction and target association. Symlink handling, modes, deletes, renames, untracked files, binary content, capture races and Git object retention are explicit IMP-004/009 acceptance cases.
 
 Draft revisions use compare-and-set updates. Return the acknowledged durable revision; a newer edit never becomes Saved because an older write completed. A stale item blocks its **whole** batch until explicit update/removal, including if it becomes stale between durable acceptance and dispatch. Accepted input remains immutable; a corrected submission is linked new input. Missing/stale destination or generation never triggers silent rerouting.
-
-### 3.3 Records and durability
-
-Define migrations for these record families, not separate databases per module:
-
-| Record family | Required identity/invariant |
-| --- | --- |
-| Workspace, Objective, intent | Stable IDs, repository association, explicit human-owned intent and accepted lifecycle |
-| Session association and execution | Pi-native ID/file reference, association revision, execution generation and lifecycle |
-| Draft and batch | Monotonic draft revision, exact retained context, submitted-input association |
-| Accepted input and operation | Immutable canonical payload, operation identity, acceptance fact and distinct delivery/result state |
-| Candidate, verification, approval | Exact manifest/target, evidence provenance, override reason where allowed; consumable invalidatable approval |
-| Grant, extension trust and pending interaction | Execution-bound authority versus immutable-code trust; request validity and expiry |
-| Artifact and reference ownership | Immutable identity, durable bytes, retention references and bounded temporary state |
-
-SQLite WAL/FULL, explicit dependency injection and artifact-before-reference ordering are the proposed architecture implementation, not a new durability promise. IMP-003/004 must prove crash outcomes and migrations before these paths are used. State-changing operations use short explicit transactions; cross-module atomic association must not be split by generic independent repositories. No transaction spans Git, the pi session files and the product database.
-
-Durable dispatch intent is not a generic retrying outbox. Record known phases; a write to a worker pipe followed by failure may remain uncertain. Reconcile and surface that state without replay. Distinguish reversible product bookkeeping from non-retractable external effects.
-
-### 3.4 Contract error outcomes
-
-Define typed errors for unauthorized caller, stale service/association/execution/reference/candidate/target, invalid lifecycle, unsupported content/version, durability failure, permission/limit denial, interrupted/unknown operation and expired replay cursor. Preserve a safe action: refresh, inspect previous context, query operation, retry an idempotent read or request explicit continuation. Do not mark every error automatically retryable. No raw secret, prompt or source content in default diagnostics.
-
-### 3.5 Safety prerequisites and numeric sources
-
-The accepted [performance/transport budgets](../planning/performance-budgets.md) are the only runtime target table. Their fixture-derived targets are not observed production performance, kill thresholds or permission to reduce pi compatibility. Four workers is a measurement point, not a product concurrency limit. First-slice and concurrency issues use the exact reference workloads, accounting, repeats, latency definitions and soak criterion from that document.
-
-Hard execution CPU/memory/process-thread/writable-storage limits, capture/spool/history reserves and diagnostic rotation defaults remain explicit approval gates. IMP-004/006 proposes finite defaults with units, aggregate accounting, mechanism and exhaustion tests; the maintainer approves before the affected boundary or untrusted execution. An unspecified quota or disk monitor alone does not satisfy hard storage enforcement. Do not substitute cgroups for disk quotas, automatically expand limits, or delete retained history under pressure.
 
 ## 4. Backlog and dependency graph
 
