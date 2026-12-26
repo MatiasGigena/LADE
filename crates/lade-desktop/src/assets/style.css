@@ -439,7 +439,8 @@ label.text-placeholder { color: @ink_metadata; padding: 8px 10px; margin: 1px; }
 .rail .group-heading { margin-bottom: 2px; }
 .rail .archive > button.disclosure-toggle { margin-left: 0; }
 .rail .archive > button.disclosure-toggle label { font-size: 12px; color: @ink_metadata; }
-.rail button.icon-button { min-width: 26px; min-height: 26px; }
+/* 32 by 32 with its one-pixel border. */
+.rail button.icon-button { min-width: 30px; min-height: 30px; }
 .rail button.icon-button:focus:focus-visible {
   outline: none;
   box-shadow: inset 0 0 0 2px @focus_ring;

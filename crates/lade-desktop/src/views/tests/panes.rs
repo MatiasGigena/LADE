@@ -229,6 +229,43 @@ fn the_inspector_tabs_show_the_objective_its_checks_and_its_drafts() {
 
 #[test]
 #[ignore = "requires a graphical display"]
+fn every_icon_button_is_at_least_32_by_32() {
+    gtk::test_synced(|| {
+        for (width, expected) in [
+            (1440, ["Keyboard shortcuts and Exit", "New Objective"]),
+            (800, ["Keyboard shortcuts and Exit", "Search"]),
+        ] {
+            let (app, _) = build(ConnectionState::Connected);
+            app.window.set_default_size(width, 900);
+            app.present();
+            settle_until("the window is laid out", || laid_out(&app.header.root));
+            let buttons: Vec<gtk::Widget> = descendants(app.window.upcast_ref())
+                .into_iter()
+                .filter(|w| w.has_css_class("icon-button") && w.is_mapped())
+                .collect();
+            for name in expected {
+                assert!(
+                    buttons
+                        .iter()
+                        .any(|b| b.tooltip_text().is_some_and(|t| t.starts_with(name))),
+                    "{name} is shown at {width}"
+                );
+            }
+            for button in buttons {
+                let bounds = button.compute_bounds(&button).expect("a border box");
+                assert!(
+                    bounds.width() >= 32.0 && bounds.height() >= 32.0,
+                    "{:?}: {bounds:?}",
+                    button.tooltip_text()
+                );
+            }
+            app.window.close();
+        }
+    });
+}
+
+#[test]
+#[ignore = "requires a graphical display"]
 fn a_change_set_too_large_to_list_says_how_many_files_are_missing() {
     gtk::test_synced(|| {
         let (app, _) = connected(1440, 900);
