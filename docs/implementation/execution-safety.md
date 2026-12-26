@@ -271,8 +271,8 @@ HTTP `CONNECT` proxy on the per-launch Unix socket; the worker's undici dispatch
   only through `NODE_EXTRA_CA_CERTS`: `fetch`, `https.get` and a `wss://` WebSocket echo complete over TLS; a port
   outside the policy is refused for all three), `packages/pi-worker/test/worker-gateway.test.ts` (`node:http`
   through the agent, a `ws://` echo through the tunnel, refusal, no network for `fetch`, `http` and `WebSocket`),
-  `supervision_launcher.rs::probe_sees_only_allowlisted_env_files_and_network` (inside the sandbox a raw socket and
-  Node's WebSocket without the gateway installed cannot connect).
+  `supervision_launcher.rs::probe_sees_only_allowlisted_env_files_and_network` (inside the sandbox a direct
+  connection fails with `ENETUNREACH`; Node's WebSocket would use the same network namespace).
 - WebSockets in the pinned provider contract: in pi-ai 1.11.0 only the `openai-codex-responses` API (provider
   `openai-codex`, ChatGPT Plus/Pro, an interactive OAuth login and therefore restricted) opens a WebSocket, through
   `globalThis.WebSocket` (undici's after `install()`), falling back to SSE over `fetch`. No supported provider
