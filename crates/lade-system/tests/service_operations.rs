@@ -13,7 +13,7 @@ use lade_protocol::client::{
     ActionName, Badge, Basis, DeliveryState, DraftDeleteCommand, DraftRevision, DraftSaveCommand,
     DraftsListQuery, Empty, ErrorCode, ExecutionState, FeedbackSubmitCommand, InputsListQuery,
     ObjectiveCreateCommand, ObjectiveSelector, OperationGetQuery, OperationState, Outcome,
-    Reference, ReferenceVersion, ReplyData, Request, Side, Start,
+    Reference, ReferenceVersion, ReplyData, Request, RequestFrame, SafeAction, Side, Start,
 };
 use lade_protocol::types::{Counter, DeliveryMode, Digest, Id, PageLimit, WirePath};
 use service_support::*;
@@ -115,6 +115,44 @@ fn duplicate_operations_replay_the_recorded_outcome() {
     let r1 = client.call_op(bad.clone(), missing.clone()).unwrap_err();
     let r2 = client.call_op(bad, missing).unwrap_err();
     assert_eq!(r1, r2);
+    drop(client);
+    service.shutdown();
+}
+
+#[test]
+fn a_reused_request_id_replays_the_same_content_and_refuses_any_other() {
+    let env = Env::new("svc-request-id");
+    let service = env.start(FakeLauncher::shared());
+    let mut client = env.connect();
+    let ws = open_workspace(&mut client, &env.repo);
+    let (request_id, operation) = (new_id(), new_id());
+    let mut resend = |operation: &Id, title: &str| {
+        let request = create_command(&ws.workspace_id, title);
+        client.send_frame(
+            RequestFrame::new(request_id.clone(), Some(operation.clone()), request).unwrap(),
+        );
+        result(client.wait_reply(&request_id))
+    };
+    let first = resend(&operation, "First").unwrap();
+    assert_eq!(resend(&operation, "First").unwrap(), first);
+
+    // A new operation id leaves only the request id to conflict, so the journal cannot refuse it.
+    let other = new_id();
+    for title in ["Other", "First"] {
+        let conflict = resend(&other, title).unwrap_err();
+        assert_eq!(conflict.code, ErrorCode::DuplicateConflict);
+        assert_eq!(conflict.action, SafeAction::None);
+    }
+    match client.call(Request::Snapshot(Empty {})) {
+        Ok(ReplyData::Snapshot(s)) => assert_eq!(s.objectives.len(), 1),
+        other => panic!("{other:?}"),
+    }
+    match client.call(Request::OperationGet(OperationGetQuery {
+        operation_id: other,
+    })) {
+        Ok(ReplyData::OperationGet(status)) => assert_eq!(status.state, OperationState::Unknown),
+        other => panic!("{other:?}"),
+    }
     drop(client);
     service.shutdown();
 }
