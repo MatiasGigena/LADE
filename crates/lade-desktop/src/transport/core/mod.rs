@@ -15,7 +15,7 @@ use super::requests::{self, Context, Effects};
 use crate::presentation::controller::intents::Intent;
 use crate::presentation::state::model::{
     ConnectionState, Draft, DraftId, InputId, InputSummary, NoticeLevel, NoticeScope, ObjectiveId,
-    ReportCode, ServiceNotice,
+    Refusal, ReportCode, ServiceNotice,
 };
 use crate::presentation::state::store::StoreUpdate;
 
@@ -71,8 +71,23 @@ fn notice(level: NoticeLevel, code: ReportCode, message: String) -> ServiceNotic
     }
 }
 
-/// Reports an intent that produced no request; a draft save also marks the draft as failed.
+/// Reports an intent that produced no request; a draft save also marks the draft as failed, and
+/// the dialog that saves the verification commands is told instead of a notice.
 fn not_sent(intent: &Intent, code: ReportCode, reason: &str, draft_message: String) -> Step {
+    let message = format!("{} was not sent: {reason}.", intent.label());
+    if let Intent::SaveVerificationCommands { commands } = intent {
+        return Step {
+            updates: vec![StoreUpdate::VerificationCommandsRefused {
+                commands: commands.clone(),
+                refusal: Refusal {
+                    code,
+                    message,
+                    details: String::new(),
+                },
+            }],
+            frames: Vec::new(),
+        };
+    }
     let mut updates = Vec::new();
     if let Intent::SaveDraft { draft_id, .. } = intent {
         updates.push(StoreUpdate::DraftSaveFailed {
@@ -83,7 +98,7 @@ fn not_sent(intent: &Intent, code: ReportCode, reason: &str, draft_message: Stri
     updates.push(StoreUpdate::Notice(notice(
         NoticeLevel::Warning,
         code,
-        format!("{} was not sent: {reason}.", intent.label()),
+        message,
     )));
     Step {
         updates,

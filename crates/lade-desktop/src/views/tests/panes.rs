@@ -936,6 +936,108 @@ fn a_check_error_goes_when_the_corrected_command_runs() {
 
 #[test]
 #[ignore = "requires a graphical display"]
+fn the_verification_commands_are_edited_beside_their_presets() {
+    gtk::test_synced(|| {
+        let (app, sink) = connected(1440, 900);
+        app.controller.set_inspector_tab(InspectorTab::Evidence);
+        let root = app.inspector.root.upcast_ref::<gtk::Widget>();
+        const EDIT: &str = "Edit verification commands…";
+        settle_until("the evidence is shown", || {
+            button_named(root, EDIT).is_some()
+        });
+        assert!(!shows(root, "Not run for the current candidate"));
+        let open = || {
+            button_named(root, EDIT).unwrap().emit_clicked();
+            let window = toplevel("Verification commands").expect("the dialog opens");
+            settle_until("the dialog is laid out", || laid_out(&window));
+            window
+        };
+        let entries = |window: &gtk::Window| -> Vec<gtk::Entry> {
+            descendants(window.upcast_ref())
+                .into_iter()
+                .filter_map(|w| w.downcast().ok())
+                .collect()
+        };
+        let texts = |window: &gtk::Window| -> Vec<String> {
+            entries(window).iter().map(|e| e.text().into()).collect()
+        };
+        let window = open();
+        assert_eq!(
+            texts(&window),
+            ["git diff --check", "npm test -- --runInBand"]
+        );
+        button_named(&window, "Remove").unwrap().emit_clicked();
+        button_named(&window, "Add command").unwrap().emit_clicked();
+        entries(&window)[1].set_text("cargo 'test");
+        let save = button_named(&window, "Save commands").unwrap();
+        save.emit_clicked();
+        settle_until("the unclosed quote is explained", || {
+            shows(&window, "Command 2: Unclosed single quote")
+        });
+        entries(&window)[1].set_text("cargo test");
+        sink.intents.borrow_mut().clear();
+        save.emit_clicked();
+        let commands = vec![
+            ["npm", "test", "--", "--runInBand"]
+                .map(String::from)
+                .to_vec(),
+            ["cargo", "test"].map(String::from).to_vec(),
+        ];
+        assert_eq!(
+            sink.intents.borrow().as_slice(),
+            [Intent::SaveVerificationCommands {
+                commands: commands.clone()
+            }]
+        );
+        assert!(!save.is_sensitive(), "one save at a time");
+        app.store.apply(StoreUpdate::VerificationCommandsRefused {
+            commands: commands.clone(),
+            refusal: Refusal {
+                code: ReportCode::Rejected(ErrorCode::LimitReached),
+                message: "Couldn't save verification commands.".into(),
+                details: String::new(),
+            },
+        });
+        settle_until("the refusal is shown in the dialog", || {
+            shows(&window, "Couldn't save verification commands.")
+        });
+        assert_eq!(texts(&window), ["npm test -- --runInBand", "cargo test"]);
+        save.emit_clicked();
+        let mut settings = app.store.state().settings.clone();
+        settings.verification_commands = commands.clone();
+        app.store.apply_all(vec![
+            StoreUpdate::Settings(settings),
+            StoreUpdate::VerificationCommandsSaved(commands),
+        ]);
+        assert!(!window.is_visible());
+        settle_until("the new command is listed as not run", || {
+            shows(root, "Not run for the current candidate")
+        });
+        button_named(root, "cargo test")
+            .expect("a preset")
+            .emit_clicked();
+        sink.intents.borrow_mut().clear();
+        button_named(root, "Run check").unwrap().emit_clicked();
+        assert!(matches!(
+            sink.intents.borrow().as_slice(),
+            [Intent::Verify { argv, .. }] if argv == &["cargo", "test"]
+        ));
+
+        let window = open();
+        for _ in 0..2 {
+            button_named(&window, "Remove").unwrap().emit_clicked();
+        }
+        settle_until("the emptied list says so", || {
+            shows(&window, "No commands.")
+        });
+        window.close();
+        assert!(toplevel("Verification commands").is_none());
+        app.window.close();
+    });
+}
+
+#[test]
+#[ignore = "requires a graphical display"]
 fn an_extension_dialog_keeps_a_refused_answer_until_the_service_closes_it() {
     gtk::test_synced(|| {
         let (app, sink) = connected(1440, 900);

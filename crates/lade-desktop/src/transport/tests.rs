@@ -755,6 +755,23 @@ fn real_service_workspace_objective_execution_and_change_set() {
     };
     assert!(workspace.branches.contains(&"main".to_owned()));
 
+    let commands = vec![vec![
+        "test".to_owned(),
+        "-f".into(),
+        "hello world.txt".into(),
+    ]];
+    send(Intent::SaveVerificationCommands {
+        commands: commands.clone(),
+    });
+    wait_for(
+        &updates,
+        "stored verification commands",
+        |u| matches!(u, StoreUpdate::Settings(s) if s.verification_commands == commands),
+    );
+    wait_for(&updates, "verification commands saved", |u| {
+        u == &StoreUpdate::VerificationCommandsSaved(commands.clone())
+    });
+
     let (tx2, updates2) = start(&runtime, None);
     wait_for(&updates2, "lease held", |u| {
         u == &StoreUpdate::Connection(ConnectionState::LeaseHeld)

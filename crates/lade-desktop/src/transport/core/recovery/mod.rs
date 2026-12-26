@@ -8,7 +8,7 @@ use lade_protocol::client::{
 
 use super::{Core, MAX_RECHECKS, Operation, Pending, Step, notice};
 use crate::presentation::controller::intents::Intent;
-use crate::presentation::state::model::{NoticeLevel, ReportCode};
+use crate::presentation::state::model::{NoticeLevel, Refusal, ReportCode};
 use crate::presentation::state::store::StoreUpdate;
 use crate::transport::requests::{self, Context};
 
@@ -72,7 +72,29 @@ impl Core {
             None => {}
         }
         let mut step = Step::default();
+        let saved_commands = match &operation.context {
+            Context::VerificationCommands(commands) => Some(commands.clone()),
+            _ => None,
+        };
         let (level, code, message) = self.unresolved(operation, state, note, &mut step);
+        if let Some(commands) = saved_commands
+            && code != ReportCode::CheckingOutcome
+        {
+            // A completed save is already in the snapshot loaded on reconnecting.
+            step.updates.push(if code == ReportCode::Recovered {
+                StoreUpdate::VerificationCommandsSaved(commands)
+            } else {
+                StoreUpdate::VerificationCommandsRefused {
+                    commands,
+                    refusal: Refusal {
+                        code,
+                        message,
+                        details: String::new(),
+                    },
+                }
+            });
+            return step;
+        }
         let note = notice(level, code, message);
         if let Some(o) = &objective {
             step.updates.push(StoreUpdate::CommandStatus {

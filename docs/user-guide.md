@@ -319,7 +319,10 @@ commits and branch changes are LADE's (freeze and integrate). The prompt starts 
    shows exactly what the revision changed.
 4. **Verify.** *Run check* runs a command (for example `cargo test` or `git diff --check`; the program must live in
    `/usr/bin` or `/bin`) in a sandboxed disposable copy of the candidate. Its exit status and output are recorded by
-   LADE; agent claims are never treated as verification.
+   LADE; agent claims are never treated as verification. *Edit verification commands…* below it keeps up to 32
+   commands, shared by every repository: Evidence offers each as a button that fills in the command, and lists the
+   ones that haven't run on the current candidate as *Not run*. LADE never starts them by itself, and approval does
+   not wait for a command that was not run. Quotes group words; there is no shell, so pipes and variables don't work.
 5. **Approve.** Approval binds the exact candidate and the current target commit. It requires passing checks or an
    explicit written override reason. If the target branch moves, the approval is invalidated: *Refresh* rebuilds the
    candidate on the new target (or reports a conflict), then verify and approve again.

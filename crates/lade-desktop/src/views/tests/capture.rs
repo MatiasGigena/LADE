@@ -6,7 +6,7 @@ use crate::presentation::state::model::{
 };
 use crate::presentation::state::store::{InspectorTab, MainView};
 use crate::presentation::test_fixture;
-use crate::views::tests::{build, settle, toplevel};
+use crate::views::tests::{build, button_named, settle, toplevel};
 use crate::views::*;
 
 /// How long each step lets GTK lay out and draw before it is checked.
@@ -223,6 +223,15 @@ fn capture_fixture_views() {
                 settle(SETTLE);
                 let dialog = toplevel("New Objective").expect("Objective form");
                 shoot(&dialog, &dir, "new-objective");
+                dialog.close();
+                app.controller.set_inspector_tab(InspectorTab::Evidence);
+                settle(SETTLE);
+                button_named(&app.inspector.root, "Edit verification commands…")
+                    .expect("edit action")
+                    .emit_clicked();
+                settle(SETTLE);
+                let dialog = toplevel("Verification commands").expect("commands form");
+                shoot(&dialog, &dir, "verification-commands");
                 dialog.close();
             }
             app.window.close();

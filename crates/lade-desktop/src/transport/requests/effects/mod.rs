@@ -114,7 +114,12 @@ pub fn reply_effects(context: &Context, data: &ReplyData) -> Effects {
         ReplyData::ReviewVerify(v) => {
             updates.push(StoreUpdate::VerificationChanged(convert::verification(v)));
         }
-        ReplyData::SettingsUpdate(s) => updates.push(StoreUpdate::Settings(convert::settings(s))),
+        ReplyData::SettingsUpdate(s) => {
+            updates.push(StoreUpdate::Settings(convert::settings(s)));
+            if let Context::VerificationCommands(commands) = context {
+                updates.push(StoreUpdate::VerificationCommandsSaved(commands.clone()));
+            }
+        }
         ReplyData::TerminalOpen(info) => match context {
             Context::Terminal { objective_id, .. } => {
                 updates.push(terminal_opened(objective_id, info));

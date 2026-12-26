@@ -18,10 +18,12 @@ use crate::presentation::state::model::{
 };
 use crate::presentation::state::store::{Change, InspectorTab};
 
+mod commands;
 mod evidence;
 mod feedback;
 mod overview;
 
+use commands::CommandsDialog;
 use feedback::DraftWidgets;
 
 pub struct Inspector {
@@ -41,6 +43,7 @@ pub struct Inspector {
     last_error: RefCell<Option<String>>,
     check_error: RefCell<Option<String>>,
     check_entry: gtk::Entry,
+    commands_dialog: RefCell<Option<Rc<CommandsDialog>>>,
     on_draft_edit: RefCell<Option<Rc<dyn Fn()>>>,
     dialogs: session::DialogHost,
     more_open: Cell<bool>,
@@ -114,6 +117,7 @@ impl Inspector {
             last_error: RefCell::new(None),
             check_error: RefCell::new(None),
             check_entry,
+            commands_dialog: RefCell::new(None),
             on_draft_edit: RefCell::new(None),
             dialogs: session::DialogHost::default(),
             more_open: Cell::new(false),
@@ -184,6 +188,13 @@ impl Inspector {
                     submit = true;
                 }
                 Change::InspectorTab => self.sync_tab(),
+                Change::CommandsSave => {
+                    let dialog = self.commands_dialog.borrow().clone();
+                    if let Some(dialog) = dialog {
+                        let save = self.controller.store.state().commands_save.clone();
+                        dialog.sync(&save);
+                    }
+                }
                 Change::Dialogs => self.dialogs.sync(&self.root, &self.controller),
                 _ => {}
             }

@@ -6,10 +6,10 @@ use super::update::StoreUpdate;
 use super::{Change, PresentationState};
 use crate::presentation::state::drafts::DraftEditor;
 use crate::presentation::state::model::{
-    ActionSurface, Basis, ChangeList, ConnectionState, Draft, DraftId, DraftState, FileContent,
-    FileDiff, FilePage, InputSummary, Load, NoticeLevel, NoticeScope, ObjectiveDetail, ObjectiveId,
-    ObjectiveSummary, PageError, Refusal, RepoPath, ReportCode, ServiceNotice, Settings, Side,
-    VerificationSummary, Workspace,
+    ActionSurface, Basis, ChangeList, CommandsSave, ConnectionState, Draft, DraftId, DraftState,
+    FileContent, FileDiff, FilePage, InputSummary, Load, NoticeLevel, NoticeScope, ObjectiveDetail,
+    ObjectiveId, ObjectiveSummary, PageError, Refusal, RepoPath, ReportCode, ServiceNotice,
+    Settings, Side, VerificationSummary, Workspace,
 };
 use crate::presentation::terminal::{TerminalEnd, TerminalMode, TerminalSession, TerminalStatus};
 
@@ -184,6 +184,20 @@ impl PresentationState {
                 let mut changes = vec![Change::Workspaces];
                 changes.extend(self.ui.selected.clone().map(Change::Detail));
                 changes
+            }
+            StoreUpdate::VerificationCommandsSaved(commands) => {
+                if self.commands_save != CommandsSave::Saving(commands) {
+                    return Vec::new();
+                }
+                self.commands_save = CommandsSave::Saved;
+                vec![Change::CommandsSave]
+            }
+            StoreUpdate::VerificationCommandsRefused { commands, refusal } => {
+                if self.commands_save != CommandsSave::Saving(commands) {
+                    return self.warn(refusal);
+                }
+                self.commands_save = CommandsSave::Refused(refusal);
+                vec![Change::CommandsSave]
             }
             StoreUpdate::Select(objective_id) => self.apply_select(&objective_id),
             StoreUpdate::CommandStatus {

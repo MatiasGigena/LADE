@@ -280,6 +280,12 @@ fn session_intents() -> Vec<(Intent, Option<RequestName>)> {
             Some(N::SettingsUpdate),
         ),
         (
+            I::SaveVerificationCommands {
+                commands: vec![vec!["git".into(), "diff".into(), "--check".into()]],
+            },
+            Some(N::SettingsUpdate),
+        ),
+        (
             I::LoadModels {
                 provider: Some("lade-fixture".into()),
             },
@@ -523,6 +529,23 @@ fn payload_fields_follow_the_intent() {
         wire::Start::Commit {
             commit: GitId::new(GitAlgorithm::Sha1, "a".repeat(40)).unwrap()
         }
+    );
+}
+
+#[test]
+fn saving_verification_commands_leaves_the_default_model_alone() {
+    let commands = vec![vec!["cargo".to_owned(), "test".to_owned()]];
+    let (request, _) = request(&Intent::SaveVerificationCommands {
+        commands: commands.clone(),
+    })
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        request,
+        Request::SettingsUpdate(wire::SettingsUpdateCommand {
+            default_model: None,
+            verification_commands: Some(commands),
+        })
     );
 }
 

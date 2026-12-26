@@ -50,6 +50,8 @@ pub enum Context {
         objective_id: ObjectiveId,
     },
     Stop,
+    /// Replacing the verification commands with this list; its dialog waits for the outcome.
+    VerificationCommands(Vec<Vec<String>>),
     /// Deleting this draft. A delete names no objective; the draft's own state carries it.
     DraftDelete {
         label: &'static str,
@@ -90,6 +92,7 @@ impl Context {
             | Self::Models(_)
             | Self::Resources
             | Self::DraftDelete { .. }
+            | Self::VerificationCommands(_)
             | Self::Stop => None,
             Self::Tree(o)
             | Self::Terminal {
@@ -124,6 +127,7 @@ impl Context {
             Self::Command { label, .. }
             | Self::Terminal { label, .. }
             | Self::DraftDelete { label, .. } => label,
+            Self::VerificationCommands(_) => "Save verification commands",
             Self::Stop => "Exit and stop the service",
         }
     }

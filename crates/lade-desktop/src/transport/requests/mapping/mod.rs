@@ -108,6 +108,13 @@ pub fn request(intent: &Intent) -> Result<Option<(Request, Context)>, Invalid> {
             }),
             Context::command(label, None, None),
         ),
+        I::SaveVerificationCommands { commands } => (
+            Request::SettingsUpdate(wire::SettingsUpdateCommand {
+                default_model: None,
+                verification_commands: Some(commands.clone()),
+            }),
+            Context::VerificationCommands(commands.clone()),
+        ),
         I::StopService { reason } => (
             Request::ServiceStop(wire::ServiceStopCommand { reason: *reason }),
             Context::Stop,

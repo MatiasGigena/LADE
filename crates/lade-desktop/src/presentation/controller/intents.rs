@@ -159,6 +159,10 @@ pub enum Intent {
     UpdateSettings {
         default_model: ModelRef,
     },
+    /// Replaces the verification commands with this list of argument vectors.
+    SaveVerificationCommands {
+        commands: Vec<Vec<String>>,
+    },
     LoadModels {
         provider: Option<String>,
     },
@@ -266,6 +270,7 @@ impl Intent {
             Self::Cleanup { .. } => "Clean up",
             Self::DeleteHistory { .. } => "Delete Git history",
             Self::UpdateSettings { .. } => "Save default model",
+            Self::SaveVerificationCommands { .. } => "Save verification commands",
             Self::LoadModels { .. } => "Load models",
             Self::LoadSessionTree { .. } => "Load session tree",
             Self::NavigateSession { .. } => "Go to session entry",

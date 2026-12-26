@@ -30,6 +30,6 @@ pub use review::{
     FilePage, PageError, Reference, ReferenceVersion,
 };
 pub use service::{
-    ConnectionState, Load, NoticeScope, ReportCode, SearchResult, SearchResults, ServiceNotice,
-    Settings,
+    CommandsSave, ConnectionState, Load, NoticeScope, ReportCode, SearchResult, SearchResults,
+    ServiceNotice, Settings,
 };

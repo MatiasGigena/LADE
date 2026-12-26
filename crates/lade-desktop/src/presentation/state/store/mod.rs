@@ -8,9 +8,9 @@ use std::rc::Rc;
 use super::agent_session::AgentSessionState;
 use super::drafts::DraftEditor;
 use super::model::{
-    ActionSurface, Attention, ChangeList, ConnectionState, DraftId, DraftState, InputSummary, Load,
-    ObjectiveDetail, ObjectiveId, ObjectiveSummary, Refusal, SearchResults, ServiceNotice,
-    Settings, Workspace, WorkspaceId,
+    ActionSurface, Attention, ChangeList, CommandsSave, ConnectionState, DraftId, DraftState,
+    InputSummary, Load, ObjectiveDetail, ObjectiveId, ObjectiveSummary, Refusal, SearchResults,
+    ServiceNotice, Settings, Workspace, WorkspaceId,
 };
 use crate::presentation::terminal::{TerminalSession, TerminalStatus};
 
@@ -55,6 +55,7 @@ pub enum Change {
     Session(ObjectiveId),
     Resources,
     Dialogs,
+    CommandsSave,
     Terminal(ObjectiveId),
     Lifetime,
     DesktopAttention,
@@ -80,6 +81,7 @@ pub struct PresentationState {
     pub workspaces: Vec<Workspace>,
     pub active_workspace: Option<WorkspaceId>,
     pub settings: Settings,
+    pub commands_save: CommandsSave,
     pub objectives: Vec<ObjectiveSummary>,
     pub details: HashMap<ObjectiveId, Load<ObjectiveDetail>>,
     pub activity: HashMap<ObjectiveId, ActivityLog>,

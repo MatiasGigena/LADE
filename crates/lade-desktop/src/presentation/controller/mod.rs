@@ -15,12 +15,14 @@ mod commands;
 mod feedback;
 pub mod intents;
 mod review;
+mod settings;
 mod terminal;
 #[cfg(test)]
 mod tests;
 
 pub use agent_session::SessionUse;
 pub use feedback::{FeedbackBatch, MAX_FEEDBACK_BATCH, UnsavedDraft};
+pub use settings::MAX_COMMANDS;
 
 pub struct Controller {
     pub store: Rc<Store>,

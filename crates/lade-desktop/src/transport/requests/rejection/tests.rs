@@ -152,6 +152,25 @@ fn commands_without_an_objective_still_use_the_notice() {
 }
 
 #[test]
+fn refused_verification_commands_go_to_the_dialog_that_sent_them() {
+    let effects = rejection_effects(
+        &context_of(&Intent::SaveVerificationCommands {
+            commands: Vec::new(),
+        }),
+        &Rejection::new(
+            ErrorCode::InvalidRequest,
+            SafeAction::None,
+            "verification commands need a program and no NUL bytes",
+        ),
+    );
+    assert!(matches!(
+        effects.updates.as_slice(),
+        [StoreUpdate::VerificationCommandsRefused { refusal: r, .. }]
+            if r.message == "Couldn't save verification commands. Verification commands need a program and no NUL bytes."
+    ));
+}
+
+#[test]
 fn a_failed_workspace_open_is_scoped_and_explains_the_folder() {
     let effects = rejection_effects(
         &context_of(&Intent::OpenWorkspace {

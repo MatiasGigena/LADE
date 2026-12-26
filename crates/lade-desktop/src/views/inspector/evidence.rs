@@ -6,8 +6,8 @@ use gtk::prelude::*;
 use gtk4 as gtk;
 
 use crate::presentation::state::model::{
-    ActionName, ActionSurface, CandidateStatus, CandidateSummary, ObjectiveDetail,
-    VerificationState, VerificationSummary,
+    ActionAvailability, ActionName, ActionSurface, CandidateStatus, CandidateSummary,
+    ObjectiveDetail, VerificationState, VerificationSummary,
 };
 use crate::presentation::text::format;
 use crate::views::widgets::{
@@ -15,6 +15,7 @@ use crate::views::widgets::{
     set_accessible_label, set_focus_key, space, vbox,
 };
 
+use super::commands::CommandsDialog;
 use super::{Inspector, section};
 
 impl Inspector {
@@ -91,7 +92,36 @@ impl Inspector {
         if let Some(refusal) = self.refusal(&detail.summary.objective_id, ActionSurface::Checks) {
             run.append(&refusal);
         }
+        run.append(&self.edit_commands());
         run
+    }
+
+    fn edit_commands(self: &Rc<Self>) -> gtk::Box {
+        let availability = if self.controller.store.state().connection.is_connected() {
+            ActionAvailability::Enabled
+        } else {
+            ActionAvailability::Disabled {
+                reason: "Not connected to the service".to_owned(),
+            }
+        };
+        let this = Rc::downgrade(self);
+        let edit = widgets::list_action_row(
+            "Edit verification commands…",
+            &availability,
+            false,
+            move |button| {
+                let Some(this) = this.upgrade() else { return };
+                let owner = Rc::downgrade(&this);
+                let dialog = CommandsDialog::open(button, &this.controller, move || {
+                    if let Some(owner) = owner.upgrade() {
+                        owner.commands_dialog.replace(None);
+                    }
+                });
+                this.commands_dialog.replace(Some(dialog));
+            },
+        );
+        widgets::explain_action(&edit, "The commands offered here in every repository");
+        edit
     }
 }
 

@@ -779,6 +779,41 @@ fn settings_repaint_the_workspaces_and_the_selected_detail() {
 }
 
 #[test]
+fn a_save_of_the_commands_settles_only_while_its_dialog_waits() {
+    let refusal = Refusal {
+        code: ReportCode::NotConnected,
+        message: "not sent".into(),
+        details: String::new(),
+    };
+    let sent = vec![vec!["make".to_owned()]];
+    let refused = || StoreUpdate::VerificationCommandsRefused {
+        commands: sent.clone(),
+        refusal: refusal.clone(),
+    };
+    let mut state = PresentationState {
+        commands_save: CommandsSave::Saving(sent.clone()),
+        ..PresentationState::default()
+    };
+    assert_eq!(state.apply(refused()), [Change::CommandsSave]);
+    assert_eq!(state.commands_save, CommandsSave::Refused(refusal.clone()));
+    assert!(state.notices.is_empty());
+
+    let reopened = CommandsSave::Saving(vec![vec!["cargo".to_owned()]]);
+    for waiting in [CommandsSave::Idle, reopened] {
+        state.commands_save = waiting.clone();
+        state.notices.clear();
+        assert!(
+            state
+                .apply(StoreUpdate::VerificationCommandsSaved(sent.clone()))
+                .is_empty()
+        );
+        assert_eq!(state.apply(refused()), [Change::Notices]);
+        assert_eq!(state.notices[0].message, "not sent");
+        assert_eq!(state.commands_save, waiting);
+    }
+}
+
+#[test]
 fn an_objective_older_than_the_one_held_is_dropped() {
     let mut state = PresentationState::new(ConnectionState::Connected);
     let o = ObjectiveId::new("o");

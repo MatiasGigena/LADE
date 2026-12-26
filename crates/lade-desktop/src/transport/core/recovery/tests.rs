@@ -97,6 +97,36 @@ fn unknown_operation_is_reported_not_resent() {
 }
 
 #[test]
+fn a_save_of_the_verification_commands_always_reaches_its_dialog() {
+    let save = || Intent::SaveVerificationCommands {
+        commands: vec![vec!["make".into()]],
+    };
+    for (operation, expected) in [
+        (OperationState::Completed, None),
+        (OperationState::Unknown, Some(ReportCode::NotReceived)),
+        (OperationState::Uncertain, Some(ReportCode::Uncertain)),
+    ] {
+        let (mut core, _) = connected();
+        core.submit(save());
+        core.on_link_lost();
+        let step = core.submit(save());
+        assert!(matches!(
+            step.updates.as_slice(),
+            [StoreUpdate::VerificationCommandsRefused { refusal: r, .. }] if r.code == ReportCode::NotConnected
+        ));
+        let recover = core.on_welcome(epoch()).frames.last().unwrap().clone();
+        let step = core.on_reply(ok(&recover, status(operation, None)));
+        match (step.updates.as_slice(), expected) {
+            ([StoreUpdate::VerificationCommandsSaved(_)], None) => {}
+            ([StoreUpdate::VerificationCommandsRefused { refusal: r, .. }], Some(code)) => {
+                assert_eq!(r.code, code);
+            }
+            (updates, _) => panic!("{operation:?}: {updates:?}"),
+        }
+    }
+}
+
+#[test]
 fn running_operation_is_rechecked_on_tick() {
     let (mut core, _) = connected();
     let recover = recovering(&mut core);

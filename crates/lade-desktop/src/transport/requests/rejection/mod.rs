@@ -129,6 +129,12 @@ pub fn rejection_effects(context: &Context, rejection: &Rejection) -> Effects {
         | Context::Models(_)
         | Context::Tree(_)
         | Context::Resources => updates.push(notice(NoticeScope::General, refused)),
+        Context::VerificationCommands(commands) => {
+            updates.push(StoreUpdate::VerificationCommandsRefused {
+                commands: commands.clone(),
+                refusal: refused,
+            });
+        }
         Context::DraftDelete { draft_id, .. } => updates.push(StoreUpdate::DraftDeleteRefused {
             draft_id: draft_id.clone(),
             refusal: refused,

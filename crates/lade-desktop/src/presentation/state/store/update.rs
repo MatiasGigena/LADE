@@ -103,6 +103,12 @@ pub enum StoreUpdate {
     },
     Notice(ServiceNotice),
     Settings(Settings),
+    /// The service stored this list.
+    VerificationCommandsSaved(Vec<Vec<String>>),
+    VerificationCommandsRefused {
+        commands: Vec<Vec<String>>,
+        refusal: Refusal,
+    },
     Select(ObjectiveId),
     CommandStatus {
         objective_id: ObjectiveId,

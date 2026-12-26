@@ -3,6 +3,7 @@
 use lade_protocol::client::{ErrorCode, NoticeCode, NoticeLevel, SearchResultKind, SearchScope};
 
 use super::ids::{ModelRef, ObjectiveId, RepoPath};
+use super::objective::Refusal;
 use super::review::Basis;
 
 /// The stable code of a refusal or notice: the service's own, or one the desktop gives a
@@ -99,6 +100,18 @@ pub struct ServiceNotice {
 pub struct Settings {
     pub default_model: Option<ModelRef>,
     pub verification_commands: Vec<Vec<String>>,
+}
+
+/// Where a save of the verification commands stands, for the dialog that waits for it.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub enum CommandsSave {
+    /// No dialog waits for a save.
+    #[default]
+    Idle,
+    /// This list was sent and is not settled; outcomes of any other list are not the dialog's.
+    Saving(Vec<Vec<String>>),
+    Saved,
+    Refused(Refusal),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
