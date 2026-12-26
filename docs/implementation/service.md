@@ -83,9 +83,11 @@ repository's `.gitignore`/`info/exclude` and the **user's own** global excludes 
 `~/.gitconfig` / `$XDG_CONFIG_HOME/git/config` or the default `$XDG_CONFIG_HOME/git/ignore`), but never a
 `core.excludesFile` from the repository configuration (it could hide new files from review). An untracked nested
 repository without a checked-out commit (which Git cannot record) is excluded and reported (≤ 64 per capture) instead
-of failing the capture; one with a commit is recorded as a gitlink. Branch names that are not UTF-8 are listed in a
-lossless escaped form (`\xHH` per invalid byte; Git forbids `\` in ref names) and refused as integration targets
-(`unsupported_content`).
+of failing the capture; one with a commit is recorded as a gitlink. The gitlinks of the checked-out commit are left
+out of `git add` and updated with `git update-index`, because `git add` runs `git status` inside a checked-out
+submodule, where the filters of that repository's own configuration, which the agent can write, would run. Branch
+names that are not UTF-8 are listed in a lossless escaped form (`\xHH` per invalid byte; Git forbids `\` in ref names)
+and refused as integration targets (`unsupported_content`).
 
 ## Storage
 

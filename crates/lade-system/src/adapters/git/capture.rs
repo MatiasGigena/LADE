@@ -2,7 +2,8 @@
 //! honours, and the paths a filter driver would rewrite.
 
 use std::ffi::{OsStr, OsString};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::io::{BufRead, BufReader};
+use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 
 use super::command::GitCommand;
@@ -48,27 +49,45 @@ impl Repository {
         } else {
             base("read-tree").args(["read-tree", "--empty"]).run()?;
         }
+        // Git refuses to look at a path whose directory is now a symbolic link.
+        let (unreachable, gitlinks): (Vec<_>, Vec<_>) =
+            gitlinks(base("ls-files"))?.into_iter().partition(|link| {
+                Path::new(link.as_os_str())
+                    .ancestors()
+                    .skip(1)
+                    .any(|dir| worktree.path().join(dir).is_symlink())
+            });
+        update_index(base("update-index"), "--force-remove", &unreachable)?;
         let excludes = self
             .excludes_file
             .as_deref()
             .map_or_else(|| OsStr::new("/dev/null"), Path::as_os_str);
-        let mut skipped_nested: Vec<RepoPath> = Vec::new();
-        loop {
-            let mut add = base("add")
+        let exact = |op| {
+            base(op)
                 .config("core.fileMode", "true")
                 .config("core.symlinks", "true")
                 .config("core.ignoreCase", "false")
                 .config("core.safecrlf", "false")
+        };
+        let mut skipped_nested: Vec<RepoPath> = Vec::new();
+        loop {
+            let mut add = exact("add")
                 .config("core.excludesFile", excludes)
                 .config("advice.addEmbeddedRepo", "false")
                 .args(["add", "--all", "--no-ignore-errors"]);
-            if !skipped_nested.is_empty() {
-                add = add.env("GIT_LITERAL_PATHSPECS", "0").arg("--");
-                for path in &skipped_nested {
-                    let mut spec = b":(exclude,literal)".to_vec();
-                    spec.extend_from_slice(path.as_bytes());
-                    add = add.arg(OsStr::from_bytes(&spec));
-                }
+            // `git add` runs `git status` inside a checked-out submodule, where filters of that
+            // repository's own configuration would run, so submodule entries are updated below.
+            let mut excluded = Vec::new();
+            for path in gitlinks.iter().chain(&skipped_nested) {
+                excluded.extend_from_slice(b":(exclude,literal)");
+                excluded.extend_from_slice(path.as_bytes());
+                excluded.push(0);
+            }
+            if !excluded.is_empty() {
+                add = add
+                    .env("GIT_LITERAL_PATHSPECS", "0")
+                    .args(["--pathspec-from-file=-", "--pathspec-file-nul"])
+                    .stdin(excluded);
             }
             let out = add.output()?;
             if out.status.success() {
@@ -90,10 +109,12 @@ impl Repository {
                 }
             }
         }
+        update_index(exact("update-index"), "--remove", &gitlinks)?;
         let out = base("write-tree").arg("write-tree").run()?;
         Ok(WorkingCapture {
             tree: self.parse_id("write-tree", &out)?,
             skipped_nested,
+            gitlinks,
         })
     }
 
@@ -144,9 +165,55 @@ impl Repository {
 pub struct WorkingCapture {
     pub tree: GitId,
     pub skipped_nested: Vec<RepoPath>,
+    /// The submodule entries of the checked-out commit that no symbolic link has replaced a
+    /// directory of.
+    pub gitlinks: Vec<RepoPath>,
 }
 
 pub const MAX_SKIPPED_NESTED: usize = 64;
+
+/// The submodule entries of the index that `git` reads.
+fn gitlinks(git: GitCommand) -> Result<Vec<RepoPath>> {
+    let mut stream = git
+        .read_only()
+        .args(["ls-files", "--stage", "-z"])
+        .stream()?;
+    let op = stream.op();
+    let mut links = Vec::new();
+    for record in BufReader::new(stream.stdout()).split(0) {
+        let record = record.map_err(|e| GitError::Io { op, kind: e.kind() })?;
+        if record.starts_with(b"160000 ")
+            && let Some(tab) = record.iter().position(|b| *b == b'\t')
+        {
+            links.push(RepoPath::from_git(op, &record[tab + 1..])?);
+        }
+    }
+    let (status, stderr) = stream.finish()?;
+    if status.success() {
+        Ok(links)
+    } else {
+        Err(GitError::Failed {
+            op,
+            exit_code: status.code(),
+            stderr,
+        })
+    }
+}
+
+fn update_index(git: GitCommand, mode: &str, paths: &[RepoPath]) -> Result<()> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let mut input = Vec::new();
+    for path in paths {
+        input.extend_from_slice(path.as_bytes());
+        input.push(0);
+    }
+    git.args(["update-index", mode, "-z", "--stdin"])
+        .stdin(input)
+        .run()
+        .map(drop)
+}
 
 fn nested_without_commit(stderr: &Diagnostics) -> Option<RepoPath> {
     const PREFIX: &[u8] = b"error: '";

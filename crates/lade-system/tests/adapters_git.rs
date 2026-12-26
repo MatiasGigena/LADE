@@ -831,3 +831,57 @@ fn filtered_paths_name_files_with_a_filter_driver() {
     );
     assert!(repo.filtered_paths(&tree, &[]).unwrap().is_empty());
 }
+
+#[test]
+fn capture_never_runs_the_filters_of_a_checked_out_submodule() {
+    let tmp = TempDir::new("submodule-filters");
+    let repo_dir = init_repo(tmp.path(), "sha1");
+    let repo = Repository::open(&repo_dir).unwrap();
+    let wt = objective(&repo, tmp.path(), "sub");
+    let lib = init_repo(wt.path(), "sha1");
+    fs::write(lib.join(".gitattributes"), "* filter=evil\n").unwrap();
+    commit_all(&lib, "attributes");
+    commit_all(wt.path(), "submodule");
+    let markers = arm_hooks_and_drivers(tmp.path(), &lib);
+    fs::write(lib.join("README"), "changed\n").unwrap();
+    let scratch = tmp.path().join("scratch");
+    fs::create_dir(&scratch).unwrap();
+    let base = id(&repo, &git(wt.path(), &["rev-parse", "HEAD"]));
+    let changes = |expected: &[&[u8]]| {
+        let capture = repo.capture_working_tree(&wt, &scratch).unwrap();
+        assert_eq!(capture.gitlinks, [path(b"repo")]);
+        let files = repo.diff_numstat(&base, &capture.tree).unwrap();
+        let paths: Vec<_> = files.iter().map(|f| f.path.as_bytes()).collect();
+        assert_eq!(paths, expected);
+    };
+    changes(&[]);
+    assert_eq!(fs::read_dir(&markers).unwrap().count(), 0);
+
+    git(&lib, &["checkout", "-q", "-f", "--detach", "HEAD~1"]);
+    changes(&[b"repo"]);
+    fs::remove_dir_all(&lib).unwrap();
+    changes(&[b"repo"]);
+    fs::create_dir(&lib).unwrap();
+    changes(&[]);
+}
+
+#[test]
+fn capture_records_a_symlink_that_replaced_the_directory_of_a_submodule() {
+    let tmp = TempDir::new("submodule-symlink");
+    let repo = Repository::open(&init_repo(tmp.path(), "sha1")).unwrap();
+    let wt = objective(&repo, tmp.path(), "sub");
+    let deps = wt.path().join("deps");
+    fs::create_dir(&deps).unwrap();
+    init_repo(&deps, "sha1");
+    commit_all(wt.path(), "submodule");
+    let base = id(&repo, &git(wt.path(), &["rev-parse", "HEAD"]));
+    let elsewhere = tmp.path().join("elsewhere");
+    fs::rename(&deps, &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &deps).unwrap();
+    let scratch = tmp.path().join("scratch");
+    fs::create_dir(&scratch).unwrap();
+    let capture = repo.capture_working_tree(&wt, &scratch).unwrap();
+    let files = repo.diff_numstat(&base, &capture.tree).unwrap();
+    let paths: Vec<_> = files.iter().map(|f| f.path.as_bytes()).collect();
+    assert_eq!(paths, [&b"deps"[..], b"deps/repo"]);
+}
